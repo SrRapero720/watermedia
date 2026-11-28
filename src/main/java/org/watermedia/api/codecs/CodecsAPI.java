@@ -699,9 +699,6 @@ public final class CodecsAPI extends WaterMedia.Module {
         }
     }
 
-    // FFMPEG'S LOG IN THE WATERMEDIA LOGGER UNDER THE FFmpeg MARKER. THE PRESET'S C TRAMPOLINE FORMATS EVERY LINE AND FILTERS BY LEVEL
-    // NATIVELY (NO va_list EVER CROSSES INTO JAVA), AND THE CALLBACK ONLY QUEUES IT: LOG4J AND THE REDACTION RUN ON ONE JAVA THREAD,
-    // NEVER ON A NATIVE FFMPEG THREAD WITH A SMALL STACK
     private static final class NativeLog extends LogCallback {
         private static final Marker FFMPEG = MarkerManager.getMarker("FFmpeg");
         private static final int CAPACITY = 4_096; // LINES WAITING FOR THE LOG THREAD; PAST IT A LINE IS DROPPED, NEVER WAITED FOR
