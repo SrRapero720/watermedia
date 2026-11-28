@@ -330,11 +330,15 @@ Package map (`src/main/java/org/watermedia`):
    wrapper jar and `ffmpeg-manifest.properties` (DEFLATE 9, SHA-256 per native).
 - `ffmpeg-headers.patch` makes libavformat send `Authorization`, `Proxy-Authorization`, `Cookie`, `Cookie2`,
   `X-WaterMedia-Token` and a custom `Host` only to the original origin across redirects and nested HLS/DASH reads.
-- `ffmpeg-http-keepalive.patch` (`ffmpeg_keepalive_patch_sha256`, manifest `keepalive.patch.sha256`, five commits of
-  `http.c`): the backport of FFmpeg b66d2aca0f (a connection is reused only for its own host, a credential leak 9.0.2
-  carries), a resend once when a kept connection dies before any reply, no reuse of a half-read reply, a second kept
-  connection for the other host of a redirect and the 302's own connection kept when its body is complete. An HLS
-  segment googlevideo redirects costs one handshake instead of two (it closes on the 302, so not zero).
+- `ffmpeg-http-keepalive.patch` (`ffmpeg_keepalive_patch_sha256`, manifest `keepalive.patch.sha256`, 14 changes of
+  `http.c`, `http.h` and `protocols.texi` listed in its header): the backport of FFmpeg b66d2aca0f (a connection is
+  reused only for its own host, a credential leak 9.0.2 carries), a resend once when a kept connection dies before any
+  reply, no reuse of a half-read reply, a second kept connection for the other host of a redirect and the 302's own
+  connection kept when its body is complete. Audit fixes: proxy connections reused per origin, `ff_http_do_new_request2`
+  serves only the previous request's hosts, per-reply reset of gzip input, ICY interval and Retry-After, no reply
+  without a status line, chunk-size overflow refused, kept 401/407 connections, a new connection after
+  `Connection: close`, idle connection closed when unused, kept connections polled before reuse, non-blocking CONNECT
+  tunnels. An HLS segment googlevideo redirects costs one handshake instead of two (it closes on the 302, so not zero).
   ⚠ Added to the recipe on 2026-11-27, the installed natives predate it until the next rebuild.
 
 ### CI (`.github/workflows`)
