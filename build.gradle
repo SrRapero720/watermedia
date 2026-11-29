@@ -1,6 +1,19 @@
+import com.sun.source.tree.ClassTree
+import com.sun.source.tree.CompilationUnitTree
+import com.sun.source.tree.MethodTree
+import com.sun.source.tree.Tree
+import com.sun.source.tree.VariableTree
+import com.sun.source.util.DocTrees
+import com.sun.source.util.JavacTask
+import com.sun.source.util.TreePath
+import com.sun.source.util.TreePathScanner
 import groovy.json.JsonOutput
 import me.modmuss50.mpp.platforms.curseforge.AdditionalFileOptions
 
+import javax.lang.model.element.Modifier
+import javax.tools.ToolProvider
+import java.nio.charset.StandardCharsets
+import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.jar.JarEntry
 import java.util.jar.JarFile
@@ -215,37 +228,78 @@ tasks.named('build') { dependsOn gradle.includedBuild('binaries').task(':build')
 check.dependsOn tasks.named('compileToolsJava')
 
 // ==== MAINTENANCE ====
-// LISTS PUBLIC METHODS WITHOUT JAVADOC IN THE PUBLIC API PACKAGES OF gradle.properties, SKIPPING OVERRIDES.
-def inventorySources = sourceSets.main.java
+// CHECKS EVERY JAVA SOURCE WITH THE JAVAC PARSER: NO JAVADOC ON PRIVATE OR PACKAGE-PRIVATE DECLARATIONS, NONE WITHOUT
+// A DESCRIPTION, AND ONE ON EACH PUBLIC METHOD OF THE public_packages THAT OVERRIDES NOTHING
+def inventorySources = files(['src', 'binaries/src', 'binaries/tools', 'modloaders/src'].collect { fileTree(dir: it, include: '**/*.java') })
 def inventoryRoot = layout.projectDirectory.asFile.toPath()
 def inventoryPackages = public_packages.split(',')*.trim() as Set
 tasks.register('javadocInventory') {
     group = 'documentation'
-    description = 'Lists public methods without local Javadoc in public API packages, excluding overrides'
+    description = 'Lists Javadoc on private or package-private declarations, Javadoc without a description and public API methods without Javadoc'
     doLast {
-        def declaration = ~/^\s*public\s+(?:(?:static|final|synchronized|abstract|native|default)\s+)*(?!class\b|interface\b|enum\b|record\b)[\w<>?,.\[\] ]+\s+(\w+)\s*\(/
-        def (included, excluded) = inventorySources.files.sort { it.path }.collect { [it, it.readLines('UTF-8')] }
-                .split { File file, List<String> lines -> lines.any { line -> inventoryPackages.any { line.startsWith("package $it;") } } }
-        int missing = 0
-        included.each { File file, List<String> lines ->
-            lines.eachWithIndex { line, i ->
-                def match = line =~ declaration
-                if (!match.find()) return
-                // CLIMB OVER BLANK LINES AND ANNOTATIONS TO THE TEXT ABOVE THE DECLARATION
-                int previous = i - 1
-                boolean override = false
-                while (previous >= 0 && (lines[previous].trim().isEmpty() || lines[previous].trim().startsWith('@'))) {
-                    override |= lines[previous--].trim().startsWith('@Override')
+        def compiler = ToolProvider.systemJavaCompiler
+        def manager = compiler.getStandardFileManager(null, null, StandardCharsets.UTF_8)
+        def sources = inventorySources.files.sort { it.path }
+        def javac = compiler.getTask(null, manager, null, ['-proc:none'], null, manager.getJavaFileObjectsFromFiles(sources)) as JavacTask
+        def docs = DocTrees.instance(javac)
+        def candidates = []
+        javac.parse().each { CompilationUnitTree unit ->
+            def file = inventoryRoot.relativize(Path.of(unit.sourceFile.toUri())).toString().replace('\\', '/')
+            def api = file.startsWith('src/main/java/') && inventoryPackages.contains(unit.packageName?.toString())
+            new TreePathScanner<Void, Void>() {
+                // DECLARED ACCESS: INTERFACE AND ANNOTATION MEMBERS ARE PUBLIC UNLESS PRIVATE, ENUM CONSTRUCTORS ARE PRIVATE
+                String access(TreePath path) {
+                    def flags = path.leaf.modifiers.flags
+                    def owner = path.parentPath.leaf instanceof ClassTree ? path.parentPath.leaf.kind : null
+                    if (flags.contains(Modifier.PUBLIC)) return 'public'
+                    if (flags.contains(Modifier.PROTECTED)) return 'protected'
+                    if (flags.contains(Modifier.PRIVATE)) return 'private'
+                    if (owner in [Tree.Kind.INTERFACE, Tree.Kind.ANNOTATION_TYPE]) return 'public'
+                    return owner == Tree.Kind.ENUM && path.leaf instanceof MethodTree && path.leaf.name.contentEquals('<init>') ? 'private' : 'package-private'
                 }
-                // A COMMENT ENDING THERE DOCUMENTS IT WHEN ITS OPENER IS /**; MIME PATTERNS INSIDE JAVADOC ARE ORDINARY TEXT.
-                boolean documented = previous >= 0 && lines[previous].trim().endsWith('*/') &&
-                        (previous..0).collect { lines[it].stripLeading() }.find { it.startsWith('/*') }?.startsWith('/**')
-                if (override || documented) return
-                logger.lifecycle(inventoryRoot.relativize(file.toPath()).toString().replace('\\', '/') + ":${i + 1}:${match.group(1)}")
-                missing++
-            }
+                // REACHABLE FROM OUTSIDE ITS PACKAGE: EVERY ENCLOSING TYPE IS PUBLIC OR PROTECTED, NONE LOCAL OR ANONYMOUS
+                boolean exported(TreePath path) {
+                    def owner = path.parentPath
+                    while (owner.leaf instanceof ClassTree) {
+                        if (!(access(owner) in ['public', 'protected'])) return false
+                        owner = owner.parentPath
+                    }
+                    return owner.leaf instanceof CompilationUnitTree
+                }
+                void check(String kind, String name, boolean method) {
+                    def path = currentPath
+                    def doc = docs.getDocCommentTree(path)
+                    def access = access(path)
+                    def line = unit.lineMap.getLineNumber(docs.sourcePositions.getStartPosition(unit, path.leaf))
+                    if (doc != null && access in ['private', 'package-private'])
+                        candidates << "$file:$line: Javadoc on the $access $kind $name"
+                    if (doc != null && doc.fullBody.isEmpty())
+                        candidates << "$file:$line: Javadoc without a description on the $kind $name"
+                    if (doc == null && method && api && access == 'public' && exported(path)
+                            && !path.leaf.modifiers.annotations.any { it.annotationType.toString() in ['Override', 'java.lang.Override'] })
+                        candidates << "$file:$line: No Javadoc on the public method $name"
+                }
+                @Override
+                Void visitClass(ClassTree node, Void unused) {
+                    check(node.kind.name().toLowerCase().replace('_type', ''), node.simpleName.toString(), false)
+                    return super.visitClass(node, unused)
+                }
+                @Override
+                Void visitMethod(MethodTree node, Void unused) {
+                    def constructor = node.name.contentEquals('<init>')
+                    check(constructor ? 'constructor' : 'method', constructor ? currentPath.parentPath.leaf.simpleName.toString() : node.name.toString(), !constructor)
+                    return super.visitMethod(node, unused)
+                }
+                @Override
+                Void visitVariable(VariableTree node, Void unused) {
+                    if (currentPath.parentPath.leaf instanceof ClassTree) check('field', node.name.toString(), false)
+                    return super.visitVariable(node, unused)
+                }
+            }.scan(unit, null)
         }
-        logger.lifecycle("Javadoc inventory: $missing candidates; ${included.size()} included files; ${excluded.size()} excluded files.")
+        manager.close()
+        candidates.each { logger.lifecycle(it) }
+        logger.lifecycle("Javadoc inventory: ${candidates.size()} candidates in ${sources.size()} files.")
     }
 }
 
