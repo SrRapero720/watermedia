@@ -149,26 +149,19 @@ The generic version of these rules lives in AGENTS.md → "Code pattern"; this i
 - Class order: `private static final Marker IT = MarkerManager.getMarker(X.class.getSimpleName())`, constants grouped
   under uppercase section comments, static state, fields, constructor, public API, protected hooks, private helpers and
   a trailing `// UTILITY` section.
-  - Section dividers (owner rule, 2026-11-01): one look everywhere, the three-line box of 81 columns
-    (`// ====...====` / `// TITLE` / `// ====...====`, four-space indent). Every class but a tiny single-section one
-    (under ~80 lines) is split by visibility in this order: header without a box (`IT`, constants, static state, fields,
-    constructors), `PUBLIC API`, `INTERNAL API` (protected and package-private), `HELPERS` (private), `UTILITY`
-    (static helpers), `NESTED TYPES` (always last). Long classes keep topic boxes (`DEMUX THREAD`, `MODE 1: STATIC
-    IMAGE`, `PUBLIC API: FFMPEG`) ordered inside that sequence instead of a `HELPERS` box. No one-line
-    `// ==== X ====` banners and no plain `// UTILITY` comments remain. ⚠ No em or en dashes anywhere in the sources,
-    comments and log messages included (0 left on 2026-11-01).
-    ⚠ `PUBLIC API` boxes belong only to the `public_packages` (owner rule, 2026-11-05). `api.codecs` is experimental
-    public API (breaking changes skip the version schema) through `CodecsAPI`, `ImageReader` (the decoder) and `Encoder`
-    (the encoder); its subpackages are internal. Internal code (`tools`, `bootstrap/**`, `api.platform.web`,
-    `api.codecs.*`, Binaries) and tests drop the plain box, so public members follow the header directly; topic boxes
-    keep only the topic (`PIXELS`, `NATIVE TLS`, `WRITER SIDE (DECODE THREAD)`), and a private section repeating a
-    public topic becomes `HELPERS: X` (`OpenGLRenderBackend`, `VulkanRenderBackend`).
+  - Section comments are one uppercase line each. The divider boxes of 2026-11-01 were collapsed into them on
+    2026-11-29, so classes keep that order: header (`IT`, constants, static state, fields, constructors), `PUBLIC API`
+    (only in the `public_packages`), `INTERNAL API`, `HELPERS`, `UTILITY`, `NESTED TYPES`, with topics such as
+    `DEMUX THREAD` or `HELPERS: X` inside it. ⚠ No em or en dashes anywhere in the sources, comments and log messages
+    included.
+  - `api.codecs` is experimental public API (breaking changes skip the version schema) through `CodecsAPI`,
+    `ImageReader` (the decoder) and `Encoder` (the encoder). Its subpackages are internal.
   - A marker is shared across a package only for decoder families: `VP8LosslessDecoder.IT` (used by
     `HuffmanDecoder`) and `VP8LossyDecoder.IT` (used by `VP8BoolDecoder`).
   - Modules are the classes themselves: `WaterMediaConfig`, `WaterMediaBinaries`, `NetworkAPI`, `CodecsAPI` and
     `PlayerAPI` extend `WaterMedia.Module`, guard a public constructor with `private static final AtomicBoolean
     LOADED` (`compareAndSet(false, true)` or a coded ISE "Failed to load X, it is already loaded"; Binaries keeps an
-    uncoded "X is already loaded") and override `protected start(...)` in their `INTERNAL API` box. Utility classes are
+    uncoded "X is already loaded") and override `protected start(...)` in their `INTERNAL API` section. Utility classes are
     `final` with `private X() {}` (e.g. `DataTool`, `PlatformAPI`, `RenderSystem`).
 - Shared counters are guarded by the owning state monitor; read them under the lock and log outside it.
 - Logging
@@ -205,9 +198,13 @@ The generic version of these rules lives in AGENTS.md → "Code pattern"; this i
   constant, never between another comment and a Javadoc.
 - Javadoc: one line (`/** Returns|Creates|Reads ... */`) by default; multi-line `@param`/`@return`/`@throws` only for
   complex contracts such as the `MediaPlayer` control surface; never `/** @return ... */` one-liners; none on private
-  or package-private members (plain comments instead). `gradle javadocInventory` checks only `public_packages`.
+  or package-private members (plain comments instead). `gradle javadocInventory` parses `src`, `binaries/src`,
+  `binaries/tools` and `modloaders/src` with javac and lists Javadoc on private or package-private declarations
+  (enum constructors count as private, interface members as public), Javadoc without a description, and public
+  methods without Javadoc in the main sources of the `public_packages` (overrides and types that are local, anonymous
+  or nested in a non-public type are left out).
 - Tests: test methods carry no `test` prefix and `@Nested` groups no `Tests` suffix; a class with a single topic
-  stays flat; boxes are `INTERNAL API` (hooks and probe `main`s), `UTILITY` and `NESTED TYPES`.
+  stays flat; sections are `INTERNAL API` (hooks and probe `main`s), `UTILITY` and `NESTED TYPES`.
   `public class XTest` with a class Javadoc starting with "Verifies", `@DisplayName` on class and methods,
   explicit static `Assertions` imports, `@Nested` groups; shared helpers in `src/test/java/org/watermedia/test/support`;
   timing assertions bracket the measured call with `System.nanoTime()` instead of fixed tolerances.
@@ -265,7 +262,7 @@ Package map (`src/main/java/org/watermedia`):
   `fabric.mod.json`, 1980 stamps, writes `metadata.json`), `bootstrapProperties` (launcher catalog with versions, nested
   file list and SHA-256 of every `launcher` jar → `build/bootstrap/bootstrap.properties`), `jar` (Main-Class `AppBootstrap`, merges `include`,
   excludes `META-INF/versions/`, `META-INF/maven/**/*.xml`, `org/watermedia/binaries/**`), `sourcesJar` (same
-  exclusion), `javadocInventory` (documentation), `removeSemicolonSpace` (formatting; enhanced-for colons of `src`, `binaries/src`
+  exclusion), `javadocInventory` (documentation, the Javadoc check of §2), `removeSemicolonSpace` (formatting; enhanced-for colons of `src`, `binaries/src`
   and `binaries/tools`, never the ternaries of counted `for` lines), `test` (JUnit Platform,
   `maxHeapSize=test_max_heap`, `-XX:MaxDirectMemorySize=test_max_direct_memory`, `--enable-native-access=ALL-UNNAMED`,
   `--sun-misc-unsafe-memory-access=allow` on Java ≥ 23, properties `watermedia.test.requireNatives`,
@@ -848,7 +845,7 @@ requested, and SVG yields RGBA when RGBA is requested (everything else is conver
   `ServerMediaPlayer` checks nothing. ⚠ Every concrete constructor ends with `arm()` (no gate: it only publishes the
   player to the ticker and backdates the seek cooldown; the before-load refusal lives in `PlayerAPI.mrl`, §5); the
   shared 50 ms `MediaSync` ticker (`TICK_MS=50`, single daemon thread) only ticks armed players.
-- Site lists (owner, 2026-11-17): `static checkSite(URI)` (box `UTILITY: SITE LISTS`, helpers `host`, `listed`,
+- Site lists (owner, 2026-11-17): `static checkSite(URI)` (section `UTILITY: SITE LISTS`, helpers `host`, `listed`,
   `local`) judges a link against `player.blacklist` and `player.whitelist` by the host it was written with, never by
   the hosts a platform, playlist or redirect leads to. Callers: `MRL.doLoad` before `PlatformAPI.fetch` (no request
   reaches a refused site) and the constructor again (the config can change after an MRL resolved), where a refusal
