@@ -15,6 +15,15 @@ Quick notes, pending tasks and reminders of the owner and the agents. The owner 
   across googlevideo's intermittent redirect, is in the natives recipe (`binaries/tools/ffmpeg-http-keepalive.patch`)
   but the natives are not rebuilt yet. It carries the backport of upstream b66d2aca0f (a connection reused for another
   host sent it the credentials), a fix n9.0.2 lacks.
+- 2026-11-28: FFmpeg 9.1 recipe, local and unpushed. The presets fork commit `912b86ba9c` (branch
+  `ffmpeg-watermedia-custom`) ports `ffmpeg.patch`, `ffmpeg-vulkan.patch`, the v4l2-request series and
+  `ffmpeg-tls.patch` to 9.1, and Binaries `bc4183e` pins it with the 9.1 headers and keep-alive patches and
+  `--disable-libcurl`. Binaries `6338426` fixes the Windows rebuild that failed past MAX_PATH after the repository rename
+  (run 46205116537: the four other platforms passed with the 9.0.2 keep-alive patch). Until a 9.1 rebuild is repacked, `binaries/libs/ffmpeg-9.1-1.5.14.jar` is an untracked local
+  stand-in (javac of the fork's Java sources, manifest "local stand-in") that only keeps `:binaries:compileToolsJava`
+  building; never commit it. The core's `ffmpeg_version` and the gitlink stay on 9.0.2 until then. Push
+  order: the fork first, then Binaries, rebuild, repack, then the core. `ffmpeg_source_sha256` reproduces GitHub's
+  archive (`TZ='PST+8' git -c core.autocrlf=false archive --format=zip`) and must be checked after the push.
 
 ## SCRAPPED IDEAS
 
@@ -322,7 +331,8 @@ Package map (`src/main/java/org/watermedia`):
 ### Native rebuild pipeline (`binaries/tools`, workflow `binaries/.github/workflows/ffmpeg-rebuild.yml`)
 1. `SetupJava.ps1 -Platform <p>` (pinned Microsoft JDK), `SetupNativeTools.ps1` (Maven, CMake, Meson on Linux),
    `SetupLinuxNative.ps1` (Raspberry Pi userland, linux-arm64 only).
-2. `RebuildFFmpeg.ps1 -Platform <p>`: downloads and verifies sources into `build/nr`, patches `cppbuild.sh`/`pom.xml`
+2. `RebuildFFmpeg.ps1 -Platform <p>` (on CI Windows from a `subst W:` drive, the script refuses a source prefix past 53
+   characters): downloads and verifies sources into `build/nr`, patches `cppbuild.sh`/`pom.xml`
    (LGPL/GPL switch, no OpenCL, `ffmpeg-headers.patch`, then `ffmpeg-http-keepalive.patch`), `mvn package` of the preset, import-closure check, smoke DASH
    fixture, `VerifyFFmpeg.java` (versions, Vulkan bindings, `libplacebo`, `libkvazaar`, licenses) and `VerifyTLS.java`
    (~35 HTTPS/HLS/DASH trust and header-isolation cases) in clean JVMs → `build/rebuilt/<platform>/`.
@@ -691,6 +701,11 @@ requested, and SVG yields RGBA when RGBA is requested (everything else is conver
     reaches segment connections and a segment whose download was cut (server reset or a silent router drop while
     paused) was skipped without any error (watermedia#275). ⚠ No `reconnect_streamed` there: it would restart a
     segment served without ranges at byte 0, so that reconnect resumes only the segments served with ranges.
+    ⚠ Open bug watermedia#280: FFmpeg 9.0.2 takes the clean end of a reply without a length (chunked, on a persistent
+    HLS/DASH connection) as premature, so `reconnect` asks for the rest 3 times (0 + 1 + 3 s) and the server answers
+    200 from byte 0. Amazon IVS (Twitch, Kick) serves every live segment chunked with `Accept-Ranges` and ignores
+    `Range`: about 4 s lost per 2 s segment, the player buffers every few seconds. Upstream fix 6865eb18f8 (master),
+    released in n9.0.3 as ac1c6e003f, missing from n9.1. `reconnect_max_retries=1` still rebuffered on Kick.
     `seg_max_retry=2`: an HLS segment that fails to open is asked for twice more before the demuxer skips it (the
     open of a segment nothing fetched ahead; hls.c asks for the next segment on every read of the current one).
     `request_size` = `YOUTUBE_REQUEST_BYTES` (10 MiB) only when the host is `YOUTUBE_CDN` (`googlevideo.com` and its
