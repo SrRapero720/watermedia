@@ -696,12 +696,12 @@ requested, and SVG yields RGBA when RGBA is requested (everything else is conver
     reaches segment connections and a segment whose download was cut (server reset or a silent router drop while
     paused) was skipped without any error (watermedia#275). ⚠ No `reconnect_streamed` there: it would restart a
     segment served without ranges at byte 0, so that reconnect resumes only the segments served with ranges.
-    ⚠ Open bug watermedia#280: FFmpeg 9.0.2 takes the clean end of a reply without a length (chunked, on a persistent
-    HLS/DASH connection) as premature, so `reconnect` asks for the rest 3 times (0 + 1 + 3 s) and the server answers
-    200 from byte 0. Amazon IVS (Twitch, Kick) serves every live segment chunked with `Accept-Ranges` and ignores
-    `Range`: about 4 s lost per 2 s segment, the player buffers every few seconds. Upstream fix 6865eb18f8 (master),
-    released in n9.0.3 as ac1c6e003f, missing from n9.1. `reconnect_max_retries=1` still rebuffered on Kick. The
-    9.0.3 natives (Binaries `a1c61fd`, core `aa173e80`) carry it.
+    ⚠ watermedia#280: FFmpeg 9.0.2 took the clean end of a reply without a length (chunked, on a persistent HLS/DASH
+    connection) as premature, so `reconnect` asked for the rest 3 times (0 + 1 + 3 s) and the server answered 200
+    from byte 0. Amazon IVS (Twitch, Kick) serves every live segment chunked with `Accept-Ranges` and ignores
+    `Range`: about 4 s lost per 2 s segment, the player buffered every few seconds. Fixed by ac1c6e003f in n9.0.3
+    (upstream 6865eb18f8, missing from n9.1), shipped in the 9.0.3 natives (Binaries `a1c61fd`, core `aa173e80`) and
+    pinned by `FFDecoderTest$SegmentRetries`. Natives without it must not keep this `reconnect`.
     `seg_max_retry=2`: an HLS segment that fails to open is asked for twice more before the demuxer skips it (the
     open of a segment nothing fetched ahead; hls.c asks for the next segment on every read of the current one).
     `request_size` = `YOUTUBE_REQUEST_BYTES` (10 MiB) only when the host is `YOUTUBE_CDN` (`googlevideo.com` and its
@@ -1809,7 +1809,9 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
   requests for any other host, the socket buffer for `udp` and `rtp` alone, RTMP without `timeout`
   and an RTMP input that connects; `IdleConnections`: a segment download reset or left silent in the middle of its
   body while the demuxer is held is asked for again and every frame decodes, the silent one after the real 10 s
-  timeout; `SegmentRetries`: a first segment refused twice still decodes; `Abort`, `EmbeddedAudio`,
+  timeout; `SegmentRetries`: a first segment refused twice still decodes, and TS segments sent chunked on a kept
+  connection with `Accept-Ranges` that ignore `Range` (Amazon IVS) are each asked for once (watermedia#280: 9.0.2
+  asked 4 times); `Abort`, `EmbeddedAudio`,
   `SeparateTracks` (track choice and fallback, plus the video beside a track: every frame decodes while nobody takes
   the sound and its queue stays full, and a track paced at twice its bitrate still feeds the video faster than it
   plays; a seek between two cues of an Opus WebM track lands on its target; an HLS main input whose origin holds the

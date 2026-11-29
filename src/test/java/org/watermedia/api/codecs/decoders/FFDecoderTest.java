@@ -28,6 +28,7 @@ import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.Origin;
 import org.watermedia.test.support.PlayerWait;
 
+import java.io.OutputStream;
 import java.lang.reflect.Method;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -43,6 +44,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -79,10 +81,11 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * Verifies {@link FFDecoder}: the shared input options (the configured probe policy and the I/O timeout on the main
  * input and a separate track, the reconnect policy of HLS and DASH segments, headers only when present, bounded
  * requests on YouTube's CDN alone, an RTMP input that connects instead of listening), HLS segment downloads that resume
- * after a reset or a silent connection, a refused segment asked for again, aborts that cut every blocked open and read
- * short without passing for the end of the input, the audio stream an {@link AudioChoice} decodes among the main
- * input's streams, HLS renditions and separate tracks while the others are discarded, a video that keeps coming beside
- * a separate track whose queue is full or whose download is paced, the quad order of four channels and the language match.
+ * after a reset or a silent connection, a refused segment asked for again, a chunked segment asked for once, aborts
+ * that cut every blocked open and read short without passing for the end of the input, the audio stream an
+ * {@link AudioChoice} decodes among the main input's streams, HLS renditions and separate tracks while the others are
+ * discarded, a video that keeps coming beside a separate track whose queue is full or whose download is paced, the quad
+ * order of four channels and the language match.
  */
 @DisplayName("FFDecoder")
 public class FFDecoderTest {
@@ -665,6 +668,55 @@ public class FFDecoderTest {
                     Arrays.fill(whole, SEGMENT_SECONDS * 10); // Fixtures.segment WRITES 100 ms PACKETS, ONE FRAME EACH
                     assertArrayEquals(whole, frames, "the refused segment must decode whole, frames per segment: " + Arrays.toString(frames));
                     assertEquals(3, asked.get(), "the refused segment must be asked for until it opens");
+                } finally {
+                    decoder.close();
+                }
+            } finally {
+                workers.shutdownNow();
+            }
+        }
+
+        @Test
+        @DisplayName("An HLS segment sent chunked on a kept connection, advertising ranges it ignores, is asked for once and decodes whole (watermedia#280)")
+        void chunkedSegmentIsAskedForOnce(@TempDir final Path directory) throws Exception {
+            final Map<String, byte[]> bodies = new HashMap<>();
+            final Map<String, AtomicInteger> asked = new ConcurrentHashMap<>();
+            final StringBuilder playlist = new StringBuilder("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:" + SECONDS + "\n#EXT-X-MEDIA-SEQUENCE:0\n");
+            // TRANSPORT STREAM AS IVS SENDS IT: A MATROSKA SEGMENT OF UNKNOWN LENGTH ENDS THE CONCATENATED INPUT AT THE NEXT ONE
+            final List<Path> segments = Fixtures.transportSegments(directory, 64, 40, FPS, SECONDS, SEGMENTS, 8);
+            for (int i = 0; i < SEGMENTS; i++) {
+                bodies.put("/segment" + i + ".ts", Files.readAllBytes(segments.get(i)));
+                asked.put("/segment" + i + ".ts", new AtomicInteger());
+                playlist.append("#EXTINF:").append(SECONDS).append(".0,\nsegment").append(i).append(".ts\n");
+            }
+            final byte[] list = playlist.append("#EXT-X-ENDLIST\n").toString().getBytes(StandardCharsets.UTF_8);
+
+            // LIKE AMAZON IVS (TWITCH, KICK): EVERY SEGMENT GOES CHUNKED WITHOUT A LENGTH, WITH Accept-Ranges, FROM BYTE 0 WHATEVER Range ASKS
+            final ExecutorService workers = Executors.newCachedThreadPool();
+            try (final LocalHttp origin = LocalHttp.start("/", exchange -> {
+                final String path = exchange.getRequestURI().getPath();
+                if (path.equals("/media.m3u8")) {
+                    LocalHttp.respond(exchange, "application/vnd.apple.mpegurl", list, 0);
+                    return;
+                }
+                asked.get(path).incrementAndGet();
+                exchange.getResponseHeaders().set("Content-Type", "video/mp2t");
+                exchange.getResponseHeaders().set("Accept-Ranges", "bytes");
+                exchange.sendResponseHeaders(200, 0);
+                try (final OutputStream out = exchange.getResponseBody()) { out.write(bodies.get(path)); }
+            }, workers)) {
+                final Recorder host = new Recorder(new FFDecoder.Pcm(SampleType.S16, 1));
+                final FFDecoder decoder = new FFDecoder("FFThread-Chunked", origin.uri("/media.m3u8"), new HttpHeaders(), true, null, host);
+                try {
+                    decoder.start();
+                    assertTrue(host.opened.await(OPEN_TIMEOUT_MS, TimeUnit.MILLISECONDS), "the playlist must open");
+                    assertNull(host.failure, "the playlist must open without a failure");
+
+                    final int whole = SEGMENTS * SECONDS * FPS;
+                    assertEquals(whole, videoFrames(decoder, whole, DRAIN_TIMEOUT_MS), "every frame of every segment must decode");
+                    // THE CLEAN END OF A CHUNKED REPLY TAKEN AS A CUT ASKS FOR THE REST THREE TIMES, 4 s LOST PER SEGMENT
+                    for (final Map.Entry<String, AtomicInteger> entry: asked.entrySet())
+                        assertEquals(1, entry.getValue().get(), () -> entry.getKey() + " must be asked for once, requests: " + asked);
                 } finally {
                     decoder.close();
                 }
