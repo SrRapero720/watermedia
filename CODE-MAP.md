@@ -13,17 +13,15 @@ Quick notes, pending tasks and reminders of the owner and the agents. The owner 
   options, follower landing and aim, then generations, floors, a reader per input, landings, buffering by the least
   buffered stream, the follower's guide and catch-up). F5, the FFmpeg patch that keeps an HLS segment's connection
   across googlevideo's intermittent redirect, is in the natives recipe (`binaries/tools/ffmpeg-http-keepalive.patch`)
-  but the natives are not rebuilt yet. It carries the backport of upstream b66d2aca0f (a connection reused for another
-  host sent it the credentials), a fix n9.0.2 lacks.
-- 2026-11-28: FFmpeg 9.1 recipe, local and unpushed. The presets fork commit `912b86ba9c` (branch
-  `ffmpeg-watermedia-custom`) ports `ffmpeg.patch`, `ffmpeg-vulkan.patch`, the v4l2-request series and
-  `ffmpeg-tls.patch` to 9.1, and Binaries `bc4183e` pins it with the 9.1 headers and keep-alive patches and
-  `--disable-libcurl`. Binaries `6338426` fixes the Windows rebuild that failed past MAX_PATH after the repository rename
-  (run 46205116537: the four other platforms passed with the 9.0.2 keep-alive patch). Until a 9.1 rebuild is repacked, `binaries/libs/ffmpeg-9.1-1.5.14.jar` is an untracked local
-  stand-in (javac of the fork's Java sources, manifest "local stand-in") that only keeps `:binaries:compileToolsJava`
-  building; never commit it. The core's `ffmpeg_version` and the gitlink stay on 9.0.2 until then. Push
-  order: the fork first, then Binaries, rebuild, repack, then the core. `ffmpeg_source_sha256` reproduces GitHub's
-  archive (`TZ='PST+8' git -c core.autocrlf=false archive --format=zip`) and must be checked after the push.
+  but its natives are not installed yet.
+- 2026-11-28: the owner chose FFmpeg 9.0.3 over 9.1 for stability (9.0.3 carries the #280 fix, 9.1 does not). Fork
+  `d5abfe5798` and Binaries `95f0a76` (after the MAX_PATH fix `4f09105`) are pushed, rebuild run 46219205569. Until
+  its repack lands, `binaries/libs/ffmpeg-9.0.3-1.5.14.jar` is an untracked copy of the 9.0.2 API jar that only keeps
+  `:binaries:compileToolsJava` building (never commit it), Binaries' `building-test` stays red on GitHub, and the core's
+  `ffmpeg_version` and gitlink stay on 9.0.2. The unpushed 9.1 port (fork patches, headers and keep-alive patches,
+  `--disable-libcurl` with its probe) is kept as `git am` patches in `A:\dev\cpp\ffmpeg-9.1-recipe`. It misses the
+  bump of the fork's root `platform/pom.xml`. `ffmpeg_source_sha256` reproduces GitHub's archive (`TZ='PST+8'`, or
+  `'PDT+7'` in summer, `git -c core.autocrlf=false archive --format=zip`) and must be checked after the push.
 
 ## SCRAPPED IDEAS
 
@@ -325,7 +323,7 @@ Package map (`src/main/java/org/watermedia`):
   `org.watermedia.libs.xz`; `jar` disabled. `processResources` adds `tools/ffmpeg-manifest.properties` under `META-INF`.
   Publication `binaries`: the `shadowJar` alone, artifactId `slug` (`watermedia-binaries`, the repository name).
 - `binaries/gradle.properties`: id `watermedia_binaries`, `watermediaversions`, FFmpeg provenance (`ffmpeg_version`
-  `9.0.2-1.5.14`, `ffmpeg_variant=lgpl`, `ffmpeg_source_*` of the fork `SrRapero720/javacpp-presets` branch
+  `9.0.3-1.5.14`, `ffmpeg_variant=lgpl`, `ffmpeg_source_*` of the fork `SrRapero720/javacpp-presets` branch
   `ffmpeg-watermedia-custom`, SHA pins of FFmpeg, libxml2, OpenSSL, Vulkan headers, Maven, CMake, Meson, Microsoft JDK).
 
 ### Native rebuild pipeline (`binaries/tools`, workflow `binaries/.github/workflows/ffmpeg-rebuild.yml`)
@@ -340,10 +338,9 @@ Package map (`src/main/java/org/watermedia`):
    wrapper jar and `ffmpeg-manifest.properties` (DEFLATE 9, SHA-256 per native).
 - `ffmpeg-headers.patch` makes libavformat send `Authorization`, `Proxy-Authorization`, `Cookie`, `Cookie2`,
   `X-WaterMedia-Token` and a custom `Host` only to the original origin across redirects and nested HLS/DASH reads.
-- `ffmpeg-http-keepalive.patch` (`ffmpeg_keepalive_patch_sha256`, manifest `keepalive.patch.sha256`, 14 changes of
-  `http.c`, `http.h` and `protocols.texi` listed in its header): the backport of FFmpeg b66d2aca0f (a connection is
-  reused only for its own host, a credential leak 9.0.2 carries), a resend once when a kept connection dies before any
-  reply, no reuse of a half-read reply, a second kept connection for the other host of a redirect and the 302's own
+- `ffmpeg-http-keepalive.patch` (`ffmpeg_keepalive_patch_sha256`, manifest `keepalive.patch.sha256`, 13 changes of
+  `http.c`, `http.h` and `protocols.texi` listed in its header, on top of 9.0.3's e7e9e6399c that reuses a connection
+  only for its own host): a resend once when a kept connection dies before any reply, no reuse of a half-read reply, a second kept connection for the other host of a redirect and the 302's own
   connection kept when its body is complete. Audit fixes: proxy connections reused per origin, `ff_http_do_new_request2`
   serves only the previous request's hosts, per-reply reset of gzip input, ICY interval and Retry-After, no reply
   without a status line, chunk-size overflow refused, kept 401/407 connections, a new connection after
@@ -705,7 +702,8 @@ requested, and SVG yields RGBA when RGBA is requested (everything else is conver
     HLS/DASH connection) as premature, so `reconnect` asks for the rest 3 times (0 + 1 + 3 s) and the server answers
     200 from byte 0. Amazon IVS (Twitch, Kick) serves every live segment chunked with `Accept-Ranges` and ignores
     `Range`: about 4 s lost per 2 s segment, the player buffers every few seconds. Upstream fix 6865eb18f8 (master),
-    released in n9.0.3 as ac1c6e003f, missing from n9.1. `reconnect_max_retries=1` still rebuffered on Kick.
+    released in n9.0.3 as ac1c6e003f, missing from n9.1. `reconnect_max_retries=1` still rebuffered on Kick. The
+    Binaries recipe is on 9.0.3 since `95f0a76`, so the bug closes once those natives are installed.
     `seg_max_retry=2`: an HLS segment that fails to open is asked for twice more before the demuxer skips it (the
     open of a segment nothing fetched ahead; hls.c asks for the next segment on every read of the current one).
     `request_size` = `YOUTUBE_REQUEST_BYTES` (10 MiB) only when the host is `YOUTUBE_CDN` (`googlevideo.com` and its
