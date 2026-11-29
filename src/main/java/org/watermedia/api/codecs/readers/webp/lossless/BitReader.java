@@ -20,14 +20,12 @@ final class BitReader {
     }
 
     // INTERNAL API
-    // PEEKS UP TO 24 BITS WITHOUT CONSUMING THEM; NEAR EOF THE MISSING HIGH BITS READ AS ZERO
+    // PEEKS UP TO 24 BITS WITHOUT CONSUMING THEM. NEAR EOF THE MISSING HIGH BITS READ AS ZERO, BECAUSE THE
+    // ACCUMULATOR ONLY EVER HOLDS ZEROS ABOVE ITS VALID BITS
     int peek(final int bits) throws CodecException {
-        if (bits == 0) return 0;
         if (bits > MAX_BURST_BITS) throw new CodecException(DataTool.errCode(WaterMedia.ERR_VP8L_BITS_PEEK_BURST) + "Failed to peek the VP8L bitstream due to more than " + MAX_BURST_BITS + " bits at once");
-        final int available = this.ensureBits(bits);
-        if (available == 0) return 0;
-        final int actualBits = Math.min(bits, available);
-        return (int) (this.bitBuf & ((1L << actualBits) - 1L));
+        this.ensureBits(bits);
+        return (int) (this.bitBuf & ((1L << bits) - 1L));
     }
 
     // READS AND CONSUMES UP TO 24 BITS; RUNNING OUT OF DATA IS TRUNCATION
@@ -51,18 +49,15 @@ final class BitReader {
         return result;
     }
 
-    // DROPS BITS WITHOUT BOUNDS CHECKS: ONLY AFTER A peek() THAT RETURNED AT LEAST THAT MANY
-    void consume(final int bits) {
+    // DROPS PEEKED BITS, AND A CODE LONGER THAN THE BITS LEFT IS TRUNCATION
+    void consume(final int bits) throws CodecException {
+        if (bits > this.bitsAvail) throw new CodecException(DataTool.errCode(WaterMedia.ERR_VP8L_BITS_CONSUME_EOF) + "Failed to read the VP8L bitstream due to unexpected end of data: needed " + bits + " bits, only " + this.bitsAvail + " available");
         this.bitBuf >>>= bits;
         this.bitsAvail -= bits;
     }
 
     int bitsAvail() { return this.bitsAvail; }
     int remaining() { return this.buf.remaining(); } // UNREAD SOURCE BYTES, EXCLUDING THE ACCUMULATOR
-
-    String snapshot() {
-        return "bytes=" + this.buf.remaining() + ",bitsAvail=" + this.bitsAvail + ",bitBuf=0x" + Long.toHexString(this.bitBuf);
-    }
 
     // HELPERS
     // TOPS THE ACCUMULATOR UP TO AT LEAST bits WHEN THE SOURCE ALLOWS: 32-BIT REFILLS FIRST, THEN BYTE BY BYTE NEAR EOF.

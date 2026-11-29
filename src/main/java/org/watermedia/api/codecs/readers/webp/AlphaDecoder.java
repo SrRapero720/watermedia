@@ -51,9 +51,9 @@ public final class AlphaDecoder {
             buffer.get(alpha);
         } else if (compMeth == COMPRESS_LOSSLESS) {
             // VP8L COMPRESSED WITHOUT ITS HEADER: THE GREEN CHANNEL CARRIES THE ALPHA
-            final int[] argb = VP8LosslessDecoder.decode(buffer, w, h);
+            final int[] argb = VP8LosslessDecoder.decode(buffer, w, h, null);
             alpha = new byte[w * h];
-            for (int i = 0; i < argb.length; i++) alpha[i] = (byte) ((argb[i] >> 8) & 0xFF);
+            for (int i = 0; i < alpha.length; i++) alpha[i] = (byte) (argb[i] >> 8);
         } else {
             throw new UnsupportedFormatException(DataTool.errCode(WaterMedia.ERR_WEBP_ALPHA_COMPRESSION) + "Failed to decode ALPH due to unsupported compression method: " + compMeth);
         }
@@ -66,12 +66,6 @@ public final class AlphaDecoder {
     public static void applyAlpha(final int[] argb, final byte[] alpha) {
         final int len = Math.min(argb.length, alpha.length);
         for (int i = 0; i < len; i++) argb[i] = ((alpha[i] & 0xFF) << 24) | (argb[i] & 0x00FFFFFF);
-    }
-
-    /** Replaces the alpha byte of each BGRA pixel up to the shorter buffer capacity or alpha plane. */
-    public static void applyAlpha(final ByteBuffer bgra, final byte[] alpha) {
-        final int pixelCount = Math.min(bgra.capacity() / 4, alpha.length);
-        for (int i = 0; i < pixelCount; i++) bgra.put(i * 4 + 3, alpha[i]);
     }
 
     // UTILITY

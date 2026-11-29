@@ -37,16 +37,16 @@ final class Predictor {
                 final int xStart = Math.max(1, blockX << blockBits);
                 final int xEnd = Math.min(width, (blockX + 1) << blockBits);
                 if (xStart >= xEnd) continue;
-                applyTileRow(pixels, mode, yOff, prevRow, width, xStart, xEnd);
+                applyTileRow(pixels, mode, yOff, prevRow, xStart, xEnd);
             }
         }
     }
 
     // UTILITY
+    // TR OF THE RIGHTMOST PIXEL IS THE FIRST PIXEL OF ITS OWN ROW (RFC 9649), WHICH IS EXACTLY prevRow + x + 1 THERE
     private static void applyTileRow(final int[] pixels, final int mode,
-                                     final int yOff, final int prevRow, final int width,
+                                     final int yOff, final int prevRow,
                                      final int xStart, final int xEnd) {
-        final int lastX = width - 1;
         switch (mode) {
             case 1 -> {
                 for (int x = xStart; x < xEnd; x++) pixels[yOff + x] = addPixels(pixels[yOff + x], pixels[yOff + x - 1]);
@@ -55,10 +55,7 @@ final class Predictor {
                 for (int x = xStart; x < xEnd; x++) pixels[yOff + x] = addPixels(pixels[yOff + x], pixels[prevRow + x]);
             }
             case 3 -> {
-                for (int x = xStart; x < xEnd; x++) {
-                    final int tr = (x < lastX) ? pixels[prevRow + x + 1] : pixels[yOff];
-                    pixels[yOff + x] = addPixels(pixels[yOff + x], tr);
-                }
+                for (int x = xStart; x < xEnd; x++) pixels[yOff + x] = addPixels(pixels[yOff + x], pixels[prevRow + x + 1]);
             }
             case 4 -> {
                 for (int x = xStart; x < xEnd; x++) pixels[yOff + x] = addPixels(pixels[yOff + x], pixels[prevRow + x - 1]);
@@ -67,7 +64,7 @@ final class Predictor {
                 for (int x = xStart; x < xEnd; x++) {
                     final int L = pixels[yOff + x - 1];
                     final int T = pixels[prevRow + x];
-                    final int TR = (x < lastX) ? pixels[prevRow + x + 1] : pixels[yOff];
+                    final int TR = pixels[prevRow + x + 1];
                     pixels[yOff + x] = addPixels(pixels[yOff + x], avg2(avg2(L, TR), T));
                 }
             }
@@ -88,9 +85,7 @@ final class Predictor {
             }
             case 9 -> {
                 for (int x = xStart; x < xEnd; x++) {
-                    final int T = pixels[prevRow + x];
-                    final int TR = (x < lastX) ? pixels[prevRow + x + 1] : pixels[yOff];
-                    pixels[yOff + x] = addPixels(pixels[yOff + x], avg2(T, TR));
+                    pixels[yOff + x] = addPixels(pixels[yOff + x], avg2(pixels[prevRow + x], pixels[prevRow + x + 1]));
                 }
             }
             case 10 -> {
@@ -98,7 +93,7 @@ final class Predictor {
                     final int L = pixels[yOff + x - 1];
                     final int T = pixels[prevRow + x];
                     final int TL = pixels[prevRow + x - 1];
-                    final int TR = (x < lastX) ? pixels[prevRow + x + 1] : pixels[yOff];
+                    final int TR = pixels[prevRow + x + 1];
                     pixels[yOff + x] = addPixels(pixels[yOff + x], avg2(avg2(L, TL), avg2(T, TR)));
                 }
             }

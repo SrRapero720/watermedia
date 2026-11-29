@@ -8,6 +8,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 
 import static org.watermedia.test.support.ImageBytes.deflate;
 import static org.watermedia.test.support.ImageBytes.ihdr;
@@ -137,8 +138,32 @@ public final class MaliciousImages {
                 .raw(vp8lSingleSymbolGroup())
                 .bytes())));
 
+        // THE SAME ZERO-BIT FILL BEHIND A 2-COLOUR PALETTE, WHICH PACKS 8 PIXELS PER CODED PIXEL: THE CODED 1024x8192 FITS
+        // THE FILL CAP WHILE THE UNPACKED PICTURE IS 67 MILLION PIXELS, SO THE BOUND COUNTS OUTPUT PIXELS
+        final ImageBytes.Bits palette = new ImageBytes.Bits();
+        palette.put(1, 1).put(3, 2).put(1, 8);    // COLOR_INDEXING TRANSFORM WITH 2 COLOURS
+        palette.put(0, 1);                         // PALETTE IMAGE: NO COLOR CACHE
+        for (final int symbol: new int[] { 0, 0, 0, 255, 0 }) {
+            palette.put(1, 1).put(0, 1);           // SIMPLE CODE, ONE SYMBOL
+            if (symbol < 2) palette.put(0, 1).put(symbol, 1);
+            else palette.put(1, 1).put(symbol, 8);
+        }
+        palette.put(0, 1).put(0, 1).put(0, 1);     // NO MORE TRANSFORMS, NO COLOR CACHE, NO META HUFFMAN
+        for (int table = 0; table < 5; table++) palette.put(1, 1).put(0, 1).put(0, 1).put(0, 1);
+        write(dir, "vp8l-palette-fill.webp", riff(webpChunk("VP8L", new ImageBytes()
+                .u8(0x2F)
+                .le32(0x07FFDFFF)                  // 8192 x 8192
+                .raw(palette.bytes())
+                .bytes())));
+
+        // AN EXIF CHUNK OF 5 BYTES THAT SPELL "Exif\0": ITS PAD BYTE COMPLETES THE 6-BYTE JPEG PREFIX, SO A PREFIX CHECK
+        // BOUNDED BY THE BUFFER INSTEAD OF THE CHUNK SKIPS 6 OF 5 BYTES (NegativeArraySizeException). THE PICTURE DECODES
+        write(dir, "exif-short-prefix.webp", riff(webpChunk("VP8X", vp8x(0x08, 1, 1)),
+                webpChunk("EXIF", new byte[] { 'E', 'x', 'i', 'f', 0 }),
+                webpChunk("VP8L", new ImageBytes().u8(0x2F).le32(0).raw(vp8lSingleSymbolGroup()).bytes())));
+
         // AN 8192x8192 KEY FRAME WITH A 2-BYTE PARTITION 0, A FULL FRAME DECODED FROM 52 BYTES IF THE BOOL DECODER READ
-        // IMPLICIT ZEROS (CVE-2018-25009/25010/25012/25014); ITS EOF FLAG REFUSES THE FIRST MACROBLOCK PAST THE DRY PARTITION
+        // IMPLICIT ZEROS (CVE-2018-25009/25010/25012/25014). THE PARTITION 0 FLOOR REFUSES IT BEFORE ANY PLANE IS ALLOCATED
         write(dir, "vp8-booldecoder-eof.webp", riff(
                 webpChunk("VP8X", vp8x(0x10, 8_192, 8_192)), // ALPHA FLAG FORCES THE BGRA PATH
                 webpChunk("VP8 ", new ImageBytes()
@@ -150,7 +175,7 @@ public final class MaliciousImages {
                         .bytes())));
 
         // A 1x1 IMAGE WHOSE ENTROPY IMAGE ENCODES green | (red << 8) = 4096 HUFFMAN GROUPS (~13 MB OF TABLES FROM ~10 KB);
-        // A 1x1 ENTROPY IMAGE CAN NAME ONE GROUP, SO THE GROUP GATE REFUSES THE COUNT BEFORE ANY TABLE IS BUILT
+        // A 1x1 ENTROPY IMAGE CAN NAME ONE GROUP, SO THE GROUP CAP REFUSES THE COUNT BEFORE ANY TABLE IS BUILT
         write(dir, "vp8l-huffman-group-bomb.webp", riff(webpChunk("VP8L", new ImageBytes()
                 .u8(0x2F)
                 .le32(0)                            // 1x1 IMAGE: ALL THE COST IS IN THE GROUP TABLES
@@ -206,7 +231,7 @@ public final class MaliciousImages {
         for (int g = 0; g < groups; g++) {
             for (int table = 0; table < 5; table++) bits.put(1, 1).put(0, 1).put(0, 1).put(0, 1);
         }
-        return bits.fill(0x00, 64).bytes(); // SLACK SO THE FEASIBILITY GATE SEES ENOUGH BITS
+        return bits.fill(0x00, 64).bytes(); // SLACK SO THE FEASIBILITY BOUND SEES ENOUGH BITS
     }
 
     // SVG
@@ -436,7 +461,7 @@ public final class MaliciousImages {
                 .bytes());
 
         // 500 AC REFINEMENT SCANS WITH NO FIRST PASS: ONE 15-BIT EOB SYMBOL BUYS 16384 BLOCKS OF 63 ITERATIONS, AND 4096x4096
-        // IS 16 x 16384 BLOCKS, SO 30 ZERO BYTES PER SCAN; THE SCAN-ORDERING GATE REFUSES THE FIRST REFINEMENT WITHOUT ITS FIRST PASS
+        // IS 16 x 16384 BLOCKS, SO 30 ZERO BYTES PER SCAN. THE SCAN-ORDERING CHECK REFUSES THE FIRST REFINEMENT WITHOUT ITS FIRST PASS
         final ImageBytes eob = new ImageBytes()
                 .raw(0xFF, 0xD8)
                 .raw(segment(0xDB, new ImageBytes().u8(0).fill(0x01, 64).bytes()))
@@ -604,6 +629,70 @@ public final class MaliciousImages {
         for (int i = 0; i < 2_048; i++) meta.raw(0x21, 0xFF, 0x0B).ascii("METADATA1.0").u8(0x00); // HEADER BLOCK, NO PAYLOAD
         for (int i = 0; i < 256; i++) meta.raw(minimalGifFrame());
         write(dir, "metadata-accumulation.gif", meta.u8(0x3B).bytes());
+
+        // A 1x8192 SCREEN UNDER 4096 FRAMES OF 8192x8192 THAT CARRY NO LZW DATA: THE TRUNCATION ZERO-FILL PAINTED 2^26 INDICES
+        // PER 12-BYTE FRAME (MINUTES PER PASS WHILE readAll() CHARGED 32 KiB A FRAME). A STREAM THAT ENDS EARLY PAINTS NOTHING MORE
+        final ImageBytes empty = new ImageBytes()
+                .ascii("GIF89a")
+                .le16(1).le16(8_192)
+                .u8(0x80).u8(0x00).u8(0x00)
+                .raw(0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF);
+        for (int i = 0; i < 4_096; i++) empty.u8(0x2C).le16(0).le16(0).le16(8_192).le16(8_192).u8(0x00).u8(0x02).u8(0x00);
+        write(dir, "empty-oversized-frames.gif", empty.u8(0x3B).bytes());
+
+        // THE SAME SCREEN UNDER TWO 8192x8192 FRAMES OF BEST-RATIO LZW (ABOUT 27 KB EACH FOR 2^26 INDICES): readAll() SEES
+        // 32 KiB OF CANVAS PER FRAME, SO ONLY THE PER-PASS LZW BUDGET SEES THE WORK AND REFUSES THE SECOND FRAME
+        final byte[] lzw = bestRatioLzw(8_192L * 8_192);
+        final ImageBytes runs = new ImageBytes()
+                .ascii("GIF89a")
+                .le16(1).le16(8_192)
+                .u8(0x80).u8(0x00).u8(0x00)
+                .raw(0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF);
+        for (int i = 0; i < 2; i++) {
+            runs.u8(0x2C).le16(0).le16(0).le16(8_192).le16(8_192).u8(0x00).u8(0x02);
+            for (int at = 0; at < lzw.length; at += 255) {
+                final int size = Math.min(255, lzw.length - at);
+                runs.u8(size).raw(Arrays.copyOfRange(lzw, at, at + size));
+            }
+            runs.u8(0x00);
+        }
+        write(dir, "lzw-run-overhang.gif", runs.u8(0x3B).bytes());
+
+        // 14 BYTES DECLARING AN 8192x8192 SCREEN WITH NO FRAME, WHICH USED TO BUY A 256 MiB CANVAS AND A 256 MiB DIRECT BUFFER
+        // AT CONSTRUCTION, WHILE THE CANVAS NOW WAITS FOR THE FIRST FRAME
+        write(dir, "frameless-canvas.gif", new ImageBytes()
+                .ascii("GIF89a")
+                .le16(8_192).le16(8_192)
+                .u8(0x00).u8(0x00).u8(0x00)
+                .u8(0x3B)
+                .bytes());
+
+        // A 4096x4096 SCREEN UNDER 64 1x1 FRAMES ASKING FOR DISPOSAL 3: EACH SNAPSHOT COPIED THE WHOLE 64 MiB CANVAS (AND ITS
+        // FIRST ONE ALLOCATED ANOTHER 64 MiB) FOR ONE PIXEL, WHILE THE SNAPSHOT NOW COVERS ONLY THE FRAME RECTANGLE
+        final ImageBytes previous = new ImageBytes()
+                .ascii("GIF89a")
+                .le16(4_096).le16(4_096)
+                .u8(0x80).u8(0x00).u8(0x00)
+                .raw(0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF);
+        for (int i = 0; i < 64; i++) previous.raw(0x21, 0xF9, 0x04, 0x0C, 0x02, 0x00, 0x00, 0x00).raw(minimalGifFrame());
+        write(dir, "disposal-snapshot-bomb.gif", previous.u8(0x3B).bytes());
+    }
+
+    // LZW AT ITS BEST RATIO WITH A 2-BIT MINIMUM CODE SIZE: LITERAL 0, THEN CODES 6..4095 EACH NAMING THE ENTRY THE DECODER
+    // IS ABOUT TO ADD (RUNS OF 2..4091 ZEROS), THEN CODE 4095 UNTIL indices ARE OUT, THEN END OF INFORMATION
+    private static byte[] bestRatioLzw(final long indices) {
+        final ImageBytes.Bits bits = new ImageBytes.Bits().put(0, 3);
+        long emitted = 1;
+        int codeSize = 3;
+        int available = 6;
+        for (int code = 6; code < 4_096 && emitted < indices; code++) {
+            bits.put(code, codeSize);
+            emitted += code - 4;
+            available++;
+            if ((available & ((1 << codeSize) - 1)) == 0 && available < 4_096) codeSize++;
+        }
+        for (; emitted < indices; emitted += 4_091) bits.put(4_095, 12);
+        return bits.put(5, codeSize).bytes();
     }
 
     // SMALLEST LEGAL FRAME: A 1x1 IMAGE DESCRIPTOR WITH AN EMPTY LZW SUB-BLOCK CHAIN. TWELVE

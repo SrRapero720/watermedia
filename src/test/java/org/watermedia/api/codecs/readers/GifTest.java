@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -31,7 +32,8 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
 /**
  * Verifies the GIF decoder: the three bundled animations (scanned shape, tightly packed frames and byte-identical
- * reset() replays with stable metadata), plus hand-built streams for clipping and off-canvas disposal, stray bytes,
+ * reset() replays with stable metadata), plus hand-built streams for clipping, off-canvas disposal, frames that end
+ * early, partial hand-offs, stray bytes,
  * still images, delays, loop counts and the metadata records with their cap.
  */
 @DisplayName("GIF decoder")
@@ -88,6 +90,39 @@ public class GifTest {
                 assertEquals(3, image.frames().length, "disposal " + disposal);
                 assertArrayEquals(PamImage.argb(image, 0), PamImage.argb(image, 2), "disposal " + disposal);
             }
+        }
+
+        @Test
+        @DisplayName("A frame whose LZW data ends early paints only the pixels it decoded, like browsers")
+        void truncatedFrameKeepsCanvas() throws IOException {
+            // A RED 2x2 FRAME, THEN A 2x2 FRAME WHOSE DATA STOPS AFTER ONE BLACK PIXEL: THE OTHER THREE KEEP THE RED
+            final ImageData image = CodecsAPI.decode(new Gif(2, 2).gce(5, 0).frame(0, 0, 2, 2).frame(0, 0, 2, 2, 0, 1).bytes());
+            assertEquals(2, image.frames().length);
+            assertArrayEquals(new int[] { 0xFF000000, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000 }, PamImage.argb(image, 1));
+        }
+
+        @Test
+        @DisplayName("Frames that change a few rows hand off the same canvas a full repaint would")
+        void partialFramesMatchFullCanvas() throws IOException {
+            // DISPOSALS 2 AND 3 TOUCH ROWS OUTSIDE THE NEXT FRAME, SO THE ROWS HANDED OFF MUST INCLUDE THEIRS
+            final byte[] gif = new Gif(4, 6).frame(0, 0, 4, 6)
+                    .gce(5, 2).frame(1, 1, 2, 1, 1, 2)
+                    .gce(5, 3).frame(0, 4, 4, 1, 0, 4)
+                    .gce(5, 0).frame(3, 0, 1, 1, 0, 1)
+                    .bytes();
+            final ImageData image = CodecsAPI.decode(gif);
+            final int red = 0xFFFF0000;
+            final int black = 0xFF000000;
+            final int[] third = new int[24];
+            Arrays.fill(third, red);
+            third[5] = black; // DISPOSAL 2 OF THE SECOND FRAME CLEARED (1,1) AND (2,1) TO THE BLACK BACKGROUND
+            third[6] = black;
+            for (int x = 0; x < 4; x++) third[16 + x] = black;
+            assertArrayEquals(third, PamImage.argb(image, 2), "the third frame paints row 4 over the disposed second frame");
+            final int[] fourth = third.clone();
+            for (int x = 0; x < 4; x++) fourth[16 + x] = red; // DISPOSAL 3 RESTORED ROW 4
+            fourth[3] = black;
+            assertArrayEquals(fourth, PamImage.argb(image, 3), "the fourth frame sees row 4 restored by disposal 3");
         }
     }
 
@@ -239,15 +274,20 @@ public class GifTest {
             return this;
         }
 
-        // A CLEAR CODE BEFORE EVERY 3-BIT LITERAL KEEPS THE LZW CODE SIZE FIXED; END OF INFORMATION CLOSES THE DATA
         Gif frame(final int left, final int top, final int width, final int height) {
+            return this.frame(left, top, width, height, 1, width * height);
+        }
+
+        // A CLEAR CODE BEFORE EVERY 3-BIT LITERAL KEEPS THE LZW CODE SIZE FIXED. END OF INFORMATION CLOSES THE DATA AFTER
+        // painted PIXELS OF THE PALETTE INDEX, SO A COUNT BELOW THE FRAME AREA IS A STREAM THAT ENDS EARLY
+        Gif frame(final int left, final int top, final int width, final int height, final int index, final int painted) {
             this.raw(0x2C, left & 0xFF, left >> 8, top & 0xFF, top >> 8, width & 0xFF, width >> 8, height & 0xFF, height >> 8, 0, 2);
             final ByteArrayOutputStream lzw = new ByteArrayOutputStream();
-            final int codes = width * height * 2 + 1;
+            final int codes = painted * 2 + 1;
             long acc = 0L;
             int bits = 0;
             for (int i = 0; i < codes; i++) {
-                acc |= (long) (i == codes - 1 ? 5 : (i & 1) == 0 ? 4 : 1) << bits;
+                acc |= (long) (i == codes - 1 ? 5 : (i & 1) == 0 ? 4 : index) << bits;
                 bits += 3;
                 while (bits >= 8) {
                     lzw.write((int) acc & 0xFF);

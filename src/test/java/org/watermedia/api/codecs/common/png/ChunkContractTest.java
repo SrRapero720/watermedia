@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.watermedia.api.codecs.CodecException;
 import org.watermedia.test.support.ImageBytes;
 
+import java.io.ByteArrayInputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -22,8 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Verifies the PNG {@link IChunk} contract: {@code toChunk()} wraps exactly the {@code toBytes()} data with a
  * valid CRC, every typed {@code read(ByteBuffer)} parses the written envelope through the same {@code convert},
- * and {@link PngChunk#calculateCRC()} / {@link PngChunk#corrupted()} match the reference CRC-32 vectors that
- * drive PNG {@code failOnCorruptedData}.
+ * both wire reads refuse chunk types that are not four ASCII letters, and {@link PngChunk#calculateCRC()} /
+ * {@link PngChunk#corrupted()} match the reference CRC-32 vectors that drive PNG {@code failOnCorruptedData}.
  */
 @DisplayName("PNG chunk contract")
 public class ChunkContractTest {
@@ -249,6 +250,20 @@ public class ChunkContractTest {
         }
 
         @Test
+        @DisplayName("Rejects type bytes outside A-Z and a-z on both wire reads and accepts every letter")
+        void rejectsNonLetterTypeBytes() throws IOException {
+            // A LINE FEED, THEN THE BYTES RIGHT OUTSIDE BOTH LETTER RANGES: '@', '[', '`' AND '{'
+            for (final int bad: new int[] { 0x0A, '@', '[', '`', '{' }) {
+                final byte[] wire = new ImageBytes().be32(1).raw(bad, 'A', 'B', 'C').u8(1).be32(0).bytes();
+                final String expected = String.format("(wm_err:4449) Failed to read the chunk due to invalid type bytes: 0x%02X414243", bad);
+                assertEquals(expected, assertThrows(CodecException.class, () -> PngChunk.read(ByteBuffer.wrap(wire))).getMessage(), "buffer read");
+                assertEquals(expected, assertThrows(CodecException.class, () -> PngChunk.read(new ByteArrayInputStream(wire))).getMessage(), "stream read");
+            }
+            final int letters = ('A' << 24) | ('Z' << 16) | ('a' << 8) | 'z';
+            assertEquals(letters, PngChunk.read(envelope(letters, new byte[] { 1 })).type(), "both case boundaries are letters");
+        }
+
+        @Test
         @DisplayName("Rejects a wrong next chunk on the wire as a codec error")
         void rejectsWrongWireType() {
             final TEXT text = new TEXT(TEXT.KEYWORD_TITLE, "value");
@@ -307,7 +322,7 @@ public class ChunkContractTest {
             final ByteBuffer flipped = envelope(text);
             flipped.put(flipped.limit() - 1, (byte) (flipped.get(flipped.limit() - 1) ^ 0x01));
             assertTrue(PngChunk.read(flipped.duplicate()).corrupted(), "a flipped wire CRC is flagged corrupted");
-            // PngReader GATES THE CRC THROUGH failOnCorruptedData, SO THE TYPED PARSER MUST NOT DECIDE IT
+            // PngReader CHECKS THE CRC ONLY UNDER failOnCorruptedData, SO THE TYPED PARSER MUST NOT DECIDE IT
             assertEquals(text, TEXT.read(flipped));
         }
     }

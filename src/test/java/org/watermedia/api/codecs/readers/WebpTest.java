@@ -16,6 +16,7 @@ import org.watermedia.test.support.FrameReplay;
 import org.watermedia.test.support.ImageBytes;
 import org.watermedia.test.support.PamImage;
 import org.watermedia.test.support.PixelDiff;
+import org.watermedia.tools.DataTool;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -192,6 +193,23 @@ public class WebpTest {
                     for (int y = 0; y < w; y++)
                         for (int x = 0; x < h; x++) expected[y * h + x] = source[(h - 1 - x) * w + y];
                     assertArrayEquals(expected, PamImage.argb(turned, f), fixture + " frame " + f);
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("Every EXIF orientation of an animation re-orients only what each frame changed and matches DataTool.orient")
+        void everyOrientationOfAnAnimation() throws IOException {
+            final byte[] plain = Fixtures.readAll(Fixtures.WEBP_ANIMATED);
+            final ImageData upright = CodecsAPI.decode(plain, PixelFormat.BGRA);
+            final int w = upright.width(), h = upright.height();
+            for (int orientation = 2; orientation <= 8; orientation++) {
+                final ImageData turned = CodecsAPI.decode(withExif(plain, ImageBytes.exif(orientation), w, h), PixelFormat.BGRA);
+                assertEquals(upright.frames().length, turned.frames().length, "orientation " + orientation + " frames");
+                for (int f = 0; f < upright.frames().length; f++) {
+                    final ByteBuffer expected = ByteBuffer.allocate(w * h * 4);
+                    DataTool.orient(upright.frames()[f], expected, w, h, 4, orientation);
+                    assertEquals(expected, turned.frames()[f].duplicate(), "orientation " + orientation + " frame " + f);
                 }
             }
         }

@@ -7,6 +7,8 @@ import org.watermedia.tools.DataTool;
 import java.io.Closeable;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -26,7 +28,8 @@ import java.util.NoSuchElementException;
  * {@link #addFilter(ReaderFilter)} transform it first, so {@link #frameWidth()} and
  * {@link #frameHeight()} carry the geometry of what {@code next()} actually returned.
  * The frame buffer is owned by the reader and reused across calls; a caller that needs to retain
- * a frame copies it out before the next {@code next()}. The source buffer is shared, not copied:
+ * a frame copies it out before the next {@code next()}, and never writes into it, because animated
+ * readers only rewrite the rows the next frame changes. The source buffer is shared, not copied:
  * its contents must not change until the reader is closed.
  *
  * <p>A reader is used from one thread at a time. {@link #close()} is the only method safe to call
@@ -209,7 +212,7 @@ public abstract class ImageReader implements Closeable {
      * Decodes the next frame, converts it to {@link #pixelFormat()} when a layout was requested and
      * runs it through the filter chain.
      *
-     * @return the frame buffer, positioned at zero and ready to read
+     * @return the frame buffer, positioned at zero, ready to read and read-only for the caller
      * @throws NoSuchElementException when no frame remains
      * @throws IOException on I/O error or malformed bitstream
      * @throws IllegalStateException when the reader is closed
@@ -217,16 +220,22 @@ public abstract class ImageReader implements Closeable {
     public final ByteBuffer next() throws IOException {
         this.checkOpen();
         if (!this.hasMore()) throw new NoSuchElementException(DataTool.errCode(WaterMedia.ERR_IMAGEREADER_NO_MORE) + "Failed to read the next frame due to no more " + this.name() + " frames");
-        final ByteBuffer decoded;
-        final ByteBuffer delivered;
+        ByteBuffer decoded = null;
+        ByteBuffer delivered = null;
+        RuntimeException failure = null;
         try {
             decoded = this.decode();
             delivered = this.requestedFormat == null ? decoded : this.convert(decoded, this.decodedFormat(), this.requestedFormat);
-        } catch (final RuntimeException failure) {
-            // A CONCURRENT close() DROPS THE BUFFERS UNDER THE DECODER: THAT IS A STATE ERROR, NOT A CODEC FAULT
-            if (this.closed) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_IMAGEREADER_CLOSED_DECODING) + "Failed to read the next frame, the " + this.name() + " reader was closed while decoding", failure);
-            throw failure;
+        } catch (final RuntimeException e) {
+            failure = e;
         }
+        // A CONCURRENT close() DROPS THE BUFFERS UNDER THE DECODER, OR LETS IT ALLOCATE THEM AGAIN AFTER dispose(): A STATE
+        // ERROR, NOT A CODEC FAULT, AND WHATEVER THE DECODER BUILT AFTER THE CLOSE IS DROPPED AGAIN
+        if (this.closed) {
+            this.dispose();
+            throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_IMAGEREADER_CLOSED_DECODING) + "Failed to read the next frame, the " + this.name() + " reader was closed while decoding", failure);
+        }
+        if (failure != null) throw failure;
         ReaderFilter.Frame f = new ReaderFilter.Frame(delivered, this.width(), this.height(), this.pixelFormat());
         // EACH FILTER CONSUMES THE PREVIOUS OUTPUT'S GEOMETRY; A NO-OP CHAIN HANDS BACK THE READER'S REUSED BUFFER
         for (final ReaderFilter filter: this.filters) f = filter.compute(f);
@@ -238,7 +247,7 @@ public abstract class ImageReader implements Closeable {
 
     @Override
     public final void close() {
-        // THE TRANSITION IS ATOMIC SO TWO CLOSERS NEVER BOTH REACH dispose(); A next() IN FLIGHT FAILS AS A STATE ERROR
+        // THE TRANSITION IS ATOMIC SO TWO CLOSERS NEVER BOTH REACH dispose(). A next() IN FLIGHT DISPOSES AGAIN AND FAILS AS A STATE ERROR
         synchronized (this) {
             if (this.closed) return;
             this.closed = true;
@@ -263,7 +272,8 @@ public abstract class ImageReader implements Closeable {
     /** Decodes the next frame (the base class verified one remains) into a reused direct buffer in {@link #decodedFormat()}, positioned at zero. */
     protected abstract ByteBuffer decode() throws IOException;
 
-    // RELEASES WHAT THE READER HOLDS BEYOND ITS BUFFERS; RUNS ONCE, ON THE CLOSING THREAD
+    // RELEASES WHAT THE READER HOLDS BEYOND ITS BUFFERS ON THE CLOSING THREAD, AND AGAIN ON THE DECODING THREAD WHEN A next()
+    // RACED THE CLOSE, SO IT MUST BE IDEMPOTENT
     protected void dispose() {}
 
     // HELPERS
@@ -280,22 +290,24 @@ public abstract class ImageReader implements Closeable {
         ByteBuffer out = this.converted;
         if (out == null || out.capacity() < bytes) this.converted = out = ByteBuffer.allocateDirect(bytes).order(decoded.order());
         out.clear().limit(bytes);
+        // WHOLE PIXELS GO THROUGH LITTLE-ENDIAN INT VIEWS: BYTE 0 IS THE LOW BYTE ON EVERY HOST, SO SWAPPING BYTES 0 AND 2 SWAPS RED AND BLUE
         if (from != PixelFormat.GRAY && to != PixelFormat.GRAY) {
-            for (int o = 0; o < bytes; o += 4)
-                out.put(o, decoded.get(o + 2)).put(o + 1, decoded.get(o + 1)).put(o + 2, decoded.get(o)).put(o + 3, decoded.get(o + 3));
-        } else if (from == PixelFormat.GRAY) {
-            for (int i = 0, o = 0; i < pixels; i++, o += 4) {
-                final byte luma = decoded.get(i);
-                out.put(o, luma).put(o + 1, luma).put(o + 2, luma).put(o + 3, (byte) 0xFF);
+            final IntBuffer src = decoded.duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
+            final IntBuffer dst = out.duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
+            for (int i = 0; i < pixels; i++) {
+                final int p = src.get(i);
+                dst.put(i, (p & 0xFF00FF00) | ((p >>> 16) & 0xFF) | ((p & 0xFF) << 16));
             }
+        } else if (from == PixelFormat.GRAY) {
+            final IntBuffer dst = out.duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
+            for (int i = 0; i < pixels; i++) dst.put(i, 0xFF000000 | ((decoded.get(i) & 0xFF) * 0x010101));
         } else {
-            final int red = from == PixelFormat.BGRA ? 2 : 0;
-            final int blue = from == PixelFormat.BGRA ? 0 : 2;
-            for (int i = 0, o = 0; i < pixels; i++, o += 4) {
-                final int r = decoded.get(o + red) & 0xFF;
-                final int g = decoded.get(o + 1) & 0xFF;
-                final int b = decoded.get(o + blue) & 0xFF;
-                out.put(i, (byte) ((77 * r + 150 * g + 29 * b + 128) >> 8));
+            final IntBuffer src = decoded.duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
+            final int red = from == PixelFormat.BGRA ? 16 : 0;
+            final int blue = from == PixelFormat.BGRA ? 0 : 16;
+            for (int i = 0; i < pixels; i++) {
+                final int p = src.get(i);
+                out.put(i, (byte) ((77 * ((p >>> red) & 0xFF) + 150 * ((p >>> 8) & 0xFF) + 29 * ((p >>> blue) & 0xFF) + 128) >> 8));
             }
         }
         return out;

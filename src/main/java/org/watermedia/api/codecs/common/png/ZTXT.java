@@ -16,7 +16,7 @@ import java.nio.charset.StandardCharsets;
 public record ZTXT(String keyword, int compressionMethod, byte[] compressedText) implements IChunk {
     public static final int SIGNATURE = 0x7A_54_58_74; // "zTXt"
     // CAP DECOMPRESSED TEXT: A FEW COMPRESSED BYTES CAN INFLATE TO GIGABYTES (DECOMPRESSION BOMB)
-    private static final int MAX_DECOMPRESSED_BYTES = 2 * 1_024 * 1_024;
+    public static final int MAX_DECOMPRESSED_BYTES = 2 * 1_024 * 1_024;
 
     /** Reads a complete zTXt chunk (length, type, data and CRC) from the buffer. */
     public static ZTXT read(final ByteBuffer buffer) throws IOException {

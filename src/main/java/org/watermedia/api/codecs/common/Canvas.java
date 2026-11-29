@@ -19,7 +19,21 @@ public final class Canvas {
         for (int row = y0; row < y1; row++) Arrays.fill(canvas, row * stride + x0, row * stride + x1, argb);
     }
 
-    /** Restores the rectangle, clipped to the canvas, from a saved copy of the whole canvas. */
+    /** Copies the rectangle, clipped to the canvas, into a packed snapshot and returns it, grown when {@code saved} is too small. */
+    public static int[] save(final int[] canvas, final int[] saved, final int stride, final int height, final int x, final int y,
+                             final int w, final int h) {
+        final int x0 = Math.max(0, x);
+        final int y0 = Math.max(0, y);
+        final int x1 = Math.min(stride, x + w);
+        final int y1 = Math.min(height, y + h);
+        if (x1 <= x0 || y1 <= y0) return saved;
+        final int cw = x1 - x0;
+        final int[] out = saved != null && saved.length >= cw * (y1 - y0) ? saved : new int[cw * (y1 - y0)];
+        for (int row = y0, o = 0; row < y1; row++, o += cw) System.arraycopy(canvas, row * stride + x0, out, o, cw);
+        return out;
+    }
+
+    /** Restores the rectangle, clipped to the canvas, from the packed snapshot {@link #save} took of the same rectangle. */
     public static void restore(final int[] canvas, final int[] saved, final int stride, final int height, final int x, final int y,
                                final int w, final int h) {
         final int x0 = Math.max(0, x);
@@ -27,14 +41,23 @@ public final class Canvas {
         final int x1 = Math.min(stride, x + w);
         final int y1 = Math.min(height, y + h);
         if (x1 <= x0 || y1 <= y0) return;
-        for (int row = y0; row < y1; row++) System.arraycopy(saved, row * stride + x0, canvas, row * stride + x0, x1 - x0);
+        final int cw = x1 - x0;
+        for (int row = y0, o = 0; row < y1; row++, o += cw) System.arraycopy(saved, o, canvas, row * stride + x0, cw);
     }
 
-    /** Hands the ARGB canvas over as packed little-endian BGRA bytes, positioned at zero and ready to read. */
-    public static void write(final int[] canvas, final int pixels, final IntBuffer ints, final ByteBuffer bytes) {
-        bytes.clear();
-        ints.clear();
-        ints.put(canvas, 0, pixels);
-        bytes.position(0).limit(pixels * 4);
+    /** Hands the clipped rectangle of the ARGB canvas over as little-endian BGRA, keeping what the previous hand-off wrote elsewhere. */
+    public static void write(final int[] canvas, final int width, final int height, final int x, final int y,
+                             final int w, final int h, final IntBuffer ints, final ByteBuffer bytes) {
+        final int x0 = Math.max(0, x);
+        final int y0 = Math.max(0, y);
+        final int x1 = Math.min(width, x + w);
+        final int y1 = Math.min(height, y + h);
+        if (x1 > x0 && y1 > y0) {
+            // FULL ROWS ARE ONE CONTIGUOUS COPY, A NARROWER RECTANGLE COPIES ONLY ITS SPAN OF EACH ROW
+            if (x0 == 0 && x1 == width) ints.put(y0 * width, canvas, y0 * width, (y1 - y0) * width);
+            else for (int row = y0, o = y0 * width + x0; row < y1; row++, o += width) ints.put(o, canvas, o, x1 - x0);
+        }
+        // THE BUFFER IS ALWAYS HANDED OFF WHOLE, POSITIONED AT ZERO AND READY TO READ
+        bytes.position(0).limit(width * height * 4);
     }
 }

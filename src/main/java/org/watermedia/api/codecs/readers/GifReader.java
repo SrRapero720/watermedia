@@ -43,9 +43,6 @@ public final class GifReader extends ImageReader {
     private static final Marker IT = MarkerManager.getMarker(GifReader.class.getSimpleName());
 
     // SECURITY CAPS
-    // A FRAME COSTS A FULL-CANVAS COMPOSITE AND COPY REGARDLESS OF ITS DESCRIPTOR SIZE, YET IS ONLY
-    // 12 FILE BYTES. BOUNDED PER PASS: reset() STARTS A NEW PASS, SO LOOPING PLAYBACK IS UNAFFECTED
-    private static final int MAX_FRAMES = 4_096;
     // COMMENTS AND APPLICATION EXTENSIONS LIVE AS LONG AS THE READER: RECORDS PAST EITHER CAP ARE SKIPPED
     private static final int MAX_METADATA_RECORDS = 1_024;
     private static final int MAX_METADATA_BYTES = 8 << 20;
@@ -65,15 +62,14 @@ public final class GifReader extends ImageReader {
     // LZW
     private static final int MIN_LZW_CODE_SIZE = 2;
     private static final int MAX_LZW_CODE_SIZE = 8;
-    private static final int MAX_STACK_SIZE = 4_096;
-    private static final int STACK_BUFFER_SIZE = 4_097;
+    private static final int MAX_CODES = 4_096; // 12-BIT CODES
+    private static final int SHORT_RUN = 16; // SHORTER STRINGS ARE COPIED BY HAND, LONGER ONES BY System.arraycopy
 
     // INTERLACED RENDERING
     private static final int[] PASS_STARTS = {0, 4, 2, 1};
     private static final int[] PASS_INCREMENTS = {8, 8, 4, 2};
 
-    private static final int DELAY_UNIT_MS = 10; // GCE DELAYS COUNT CENTISECONDS
-    private static final long BROWSER_DELAY_MS = 100L;
+    private static final long DELAY_UNIT_MS = 10L; // GCE DELAYS COUNT CENTISECONDS
     private static final int OPAQUE_BLACK = 0xFF000000;
 
     // PARSED HEADER STATE
@@ -83,21 +79,21 @@ public final class GifReader extends ImageReader {
     private final int bodyStart;           // FIRST BLOCK AFTER THE GLOBAL COLOR TABLE; reset() REPLAYS FROM HERE
     private final ImageData.Scan scan;
 
-    // CANVAS STATE
-    private final int[] canvas;
-    private int[] restoreFrame;            // CANVAS SAVED FOR DISPOSAL METHOD 3
-    private final ByteBuffer directOut;    // BGRA OUTPUT BUFFER (REUSED)
-    private final IntBuffer directOutInts;
+    // CANVAS STATE: ALLOCATED ON THE FIRST FRAME, SO A STREAM WITHOUT FRAMES NEVER PAYS FOR IT
+    private int[] canvas;
+    private int[] restoreFrame;            // PACKED SNAPSHOT OF THE FRAME RECTANGLE FOR DISPOSAL METHOD 3
+    private ByteBuffer directOut;          // BGRA OUTPUT BUFFER (REUSED)
+    private IntBuffer directOutInts;
 
     // STREAMING STATE
     private boolean done;
     private boolean nextReady;             // AN IMAGE SEPARATOR WAS CONSUMED AND ITS FRAME AWAITS decode()
     private int frames;                    // FRAMES YIELDED IN THE CURRENT PASS
+    private long decodedIndices;           // LZW INDICES DECODED IN THE CURRENT PASS
     private byte[] subBlockBuffer = new byte[4_096];
     private byte[] lzwIndexScratch = new byte[0];
-    private final short[] lzwPrefix = new short[MAX_STACK_SIZE];
-    private final byte[] lzwSuffix = new byte[MAX_STACK_SIZE];
-    private final byte[] lzwPixelStack = new byte[STACK_BUFFER_SIZE];
+    private final int[] lzwOffset = new int[MAX_CODES]; // WHERE THE STRING OF EACH CODE WAS WRITTEN IN THE INDEX SCRATCH
+    private final int[] lzwLength = new int[MAX_CODES];
 
     // FRAME CONTROL BETWEEN CONSECUTIVE FRAMES
     private GraphicExtension gce;          // APPLIES TO THE NEXT IMAGE ONLY
@@ -119,10 +115,6 @@ public final class GifReader extends ImageReader {
                 ? this.globalColorTable.colors()[this.lsd.backgroundColorIndex()] : OPAQUE_BLACK;
         this.bodyStart = this.data.position();
         this.scan = this.scan(this.data.duplicate());
-
-        this.canvas = new int[this.lsd.width() * this.lsd.height()];
-        this.directOut = ByteBuffer.allocateDirect(this.canvas.length * 4).order(ByteOrder.LITTLE_ENDIAN);
-        this.directOutInts = this.directOut.asIntBuffer();
     }
 
     @Override public int width() { return this.lsd.width(); }
@@ -140,8 +132,8 @@ public final class GifReader extends ImageReader {
                 this.done = true;
             } else if (b == IMAGE_SEPARATOR) {
                 // COUNTED ONCE PER FRAME: nextReady ABSORBS REPEATED hasNext() CALLS
-                if (++this.frames > MAX_FRAMES)
-                    throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_FRAME_LIMIT) + "Failed to read GIF due to frame count over the limit: " + this.frames + " (max " + MAX_FRAMES + ")");
+                if (++this.frames > Limits.MAX_FRAMES)
+                    throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_FRAME_LIMIT) + "Failed to read GIF due to frame count over the limit: " + this.frames + " (max " + Limits.MAX_FRAMES + ")");
                 this.nextReady = true;
             } else if (b == EXTENSION_INTRODUCER) {
                 // THE GRAPHIC CONTROL EXTENSION DRIVES THE NEXT FRAME; scan() ALREADY READ EVERY OTHER EXTENSION
@@ -187,48 +179,83 @@ public final class GifReader extends ImageReader {
             }
         }
         needed *= id.width();
-        final byte[] indices = this.decompress(lzwMinCodeSize, this.subBlockBuffer, lzwDataLength, needed);
+        final int decoded = this.decompress(lzwMinCodeSize, this.subBlockBuffer, lzwDataLength, needed);
+        // THE readAll() BUDGET CHARGES CANVAS BYTES, SO A FRAME FAR LARGER THAN A TINY CANVAS WOULD HIDE ITS LZW WORK FROM IT.
+        // A PASS MAY DECODE TWO CANVASES PER FRAME PLUS ONE FRAME AT THE PIXEL CAP, WHICH NO REAL OVERHANG COMES NEAR
+        final int width = this.lsd.width();
+        final int height = this.lsd.height();
+        this.decodedIndices += decoded;
+        if (this.decodedIndices > Limits.MAX_PIXELS + 2L * this.frames * width * height)
+            throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_DECODE_BUDGET) + "Failed to read the GIF frame due to frames far larger than the canvas: " + this.decodedIndices
+                    + " indices over " + this.frames + " frames on a " + width + "x" + height + " canvas");
 
-        if (this.previousId == null) {
+        if (this.canvas == null) {
+            this.canvas = new int[width * height];
+            this.directOut = ByteBuffer.allocateDirect(this.canvas.length * 4).order(ByteOrder.LITTLE_ENDIAN);
+            this.directOutInts = this.directOut.asIntBuffer();
+        }
+        final ImageDescriptor p = this.previousId;
+        final boolean first = p == null;
+        boolean disposed = false;
+        if (first) {
             Arrays.fill(this.canvas, this.gce != null && this.gce.transparentColorFlag() ? 0 : this.backgroundColor);
         } else {
             // DISPOSE THE PREVIOUS FRAME'S RECTANGLE: 2 RESTORES THE BACKGROUND (TRANSPARENT WHEN THAT FRAME WAS),
-            // 3 THE CANVAS SAVED BEFORE IT WAS DRAWN
-            final ImageDescriptor p = this.previousId;
+            // 3 THE SNAPSHOT TAKEN BEFORE IT WAS DRAWN
             final int disposal = this.previousGce != null ? this.previousGce.disposalMethod() : 0;
             if (disposal == 2)
-                Canvas.fill(this.canvas, this.lsd.width(), this.lsd.height(), p.left(), p.top(), p.width(), p.height(),
+                Canvas.fill(this.canvas, width, height, p.left(), p.top(), p.width(), p.height(),
                         this.previousGce.transparentColorFlag() ? 0 : this.backgroundColor);
             else if (disposal == 3 && this.restoreFrame != null)
-                Canvas.restore(this.canvas, this.restoreFrame, this.lsd.width(), this.lsd.height(), p.left(), p.top(), p.width(), p.height());
+                Canvas.restore(this.canvas, this.restoreFrame, width, height, p.left(), p.top(), p.width(), p.height());
+            disposed = disposal == 2 || disposal == 3;
         }
-        if (this.gce != null && this.gce.disposalMethod() == 3) {
-            if (this.restoreFrame == null) this.restoreFrame = new int[this.canvas.length];
-            System.arraycopy(this.canvas, 0, this.restoreFrame, 0, this.canvas.length);
-        }
+        if (this.gce != null && this.gce.disposalMethod() == 3)
+            this.restoreFrame = Canvas.save(this.canvas, this.restoreFrame, width, height, id.left(), id.top(), id.width(), id.height());
 
-        this.renderImage(indices, needed, id, colorTable);
+        this.renderImage(this.lzwIndexScratch, decoded, id, colorTable);
         // A SINGLE-FRAME GIF IS A STILL IMAGE: ITS GCE DELAY TIMES NOTHING
-        this.delayMs = this.scan.frameCount() > 1 ? delayOf(this.gce != null ? this.gce.delayTime() : 0) : 0L;
+        this.delayMs = this.scan.frameCount() > 1 ? Limits.delay((this.gce != null ? this.gce.delayTime() : 0) * DELAY_UNIT_MS) : 0L;
         this.previousGce = this.gce;
         this.previousId = id;
         this.gce = null;
-        Canvas.write(this.canvas, this.canvas.length, this.directOutInts, this.directOut);
+
+        // ONLY THE RECTANGLES THE PREVIOUS DISPOSAL AND THIS FRAME TOUCHED ARE HANDED OFF AGAIN, EACH ON ITS OWN, SO TWO
+        // DISTANT RECTANGLES NEVER COST THE CANVAS BETWEEN THEM
+        if (first) {
+            Canvas.write(this.canvas, width, height, 0, 0, width, height, this.directOutInts, this.directOut);
+        } else {
+            if (disposed) Canvas.write(this.canvas, width, height, p.left(), p.top(), p.width(), p.height(), this.directOutInts, this.directOut);
+            Canvas.write(this.canvas, width, height, id.left(), id.top(), id.width(), id.height(), this.directOutInts, this.directOut);
+        }
         return this.directOut;
     }
 
     @Override
     protected boolean rewind() {
-        // THE CANVAS AND restoreFrame NEED NO CLEARING: FRAME 0 FULLY REFILLS THE CANVAS AND DISPOSAL-3
-        // SNAPSHOTS ARE ALWAYS SAVED BEFORE BEING RESTORED WITHIN THE SAME PASS
+        // THE CANVAS AND restoreFrame NEED NO CLEARING: FRAME 0 FULLY REFILLS AND HANDS OFF THE CANVAS, AND
+        // DISPOSAL-3 SNAPSHOTS ARE ALWAYS SAVED BEFORE BEING RESTORED WITHIN THE SAME PASS
         this.data.position(this.bodyStart);
         this.done = false;
         this.nextReady = false;
         this.gce = null;
         this.previousGce = null;
         this.previousId = null;
-        this.frames = 0; // THE FRAME CAP BOUNDS ONE PASS, NOT THE LIFETIME OF A FOREVER-LOOPING READER
+        // THE FRAME CAP AND THE DECODE BUDGET BOUND ONE PASS, NOT THE LIFETIME OF A FOREVER-LOOPING READER
+        this.frames = 0;
+        this.decodedIndices = 0L;
         return true;
+    }
+
+    @Override
+    protected void dispose() {
+        // A CLOSED READER THE HOST KEEPS AROUND MUST NOT PIN THE CANVAS, AND A next() IN FLIGHT FAILS AS A STATE ERROR
+        this.canvas = null;
+        this.restoreFrame = null;
+        this.directOut = null;
+        this.directOutInts = null;
+        this.subBlockBuffer = null;
+        this.lzwIndexScratch = null;
     }
 
     // FRAME DECODE
@@ -246,17 +273,9 @@ public final class GifReader extends ImageReader {
 
         // FAST PATH: THE IMAGE DESCRIPTOR COVERS THE WHOLE CANVAS EXACTLY, SO NO PIXEL NEEDS CLIPPING
         if (!id.interlacedFlag() && idLeft == 0 && idTop == 0 && idWidth == canvasWidth && idHeight == canvasHeight) {
-            if (transparentIndex < 0) {
-                for (int i = 0; i < pixelCount; i++) {
-                    final int ci = indexes[i] & 0xFF;
-                    if (ci < colorLen) canvas[i] = colors[ci];
-                }
-            } else {
-                for (int i = 0; i < pixelCount; i++) {
-                    final int ci = indexes[i] & 0xFF;
-                    if (ci == transparentIndex) continue;
-                    if (ci < colorLen) canvas[i] = colors[ci];
-                }
+            for (int i = 0; i < pixelCount; i++) {
+                final int ci = indexes[i] & 0xFF;
+                if (ci != transparentIndex && ci < colorLen) canvas[i] = colors[ci];
             }
             return;
         }
@@ -266,7 +285,6 @@ public final class GifReader extends ImageReader {
         final int clipYStart = Math.max(0, idTop);
         final int clipXEnd = Math.min(canvasWidth, idLeft + idWidth);
         final int clipYEnd = Math.min(canvasHeight, idTop + idHeight);
-        final boolean rowFullyVisible = (idLeft >= 0) && (idLeft + idWidth <= canvasWidth);
 
         int srcIdx = 0;
         if (id.interlacedFlag()) {
@@ -274,69 +292,56 @@ public final class GifReader extends ImageReader {
                 final int passStart = PASS_STARTS[pass];
                 final int passInc = PASS_INCREMENTS[pass];
                 for (int y = passStart; y < idHeight; y += passInc) {
-                    srcIdx = blitRow(indexes, srcIdx, idWidth, idLeft, idTop + y,
-                            canvas, canvasWidth, clipXStart, clipXEnd, clipYStart, clipYEnd,
-                            rowFullyVisible, colors, colorLen, transparentIndex);
+                    srcIdx = blitRow(indexes, srcIdx, Math.min(idWidth, pixelCount - srcIdx), idWidth, idLeft, idTop + y,
+                            canvas, canvasWidth, clipXStart, clipXEnd, clipYStart, clipYEnd, colors, colorLen, transparentIndex);
                     if (srcIdx >= pixelCount) return;
                 }
             }
         } else {
             for (int y = 0; y < idHeight; y++) {
-                srcIdx = blitRow(indexes, srcIdx, idWidth, idLeft, idTop + y,
-                        canvas, canvasWidth, clipXStart, clipXEnd, clipYStart, clipYEnd,
-                        rowFullyVisible, colors, colorLen, transparentIndex);
+                srcIdx = blitRow(indexes, srcIdx, Math.min(idWidth, pixelCount - srcIdx), idWidth, idLeft, idTop + y,
+                        canvas, canvasWidth, clipXStart, clipXEnd, clipYStart, clipYEnd, colors, colorLen, transparentIndex);
                 if (srcIdx >= pixelCount) return;
             }
         }
     }
 
-    private byte[] decompress(final int lzwMinCodeSize, final byte[] data,
-                              final int dataLength, final int expectedSize) throws CodecException {
+    // DECODES THE LZW STREAM INTO THE INDEX SCRATCH AND RETURNS HOW MANY INDICES IT WROTE, AT MOST expectedSize. A STREAM
+    // THAT ENDS EARLY LEAVES THE REST OF THE FRAME UNPAINTED, LIKE BROWSERS DO, SO MISSING DATA COSTS NO WORK
+    private int decompress(final int lzwMinCodeSize, final byte[] data, final int dataLength, final int expectedSize) throws CodecException {
         final int clearCode = 1 << lzwMinCodeSize;
         final int endOfInfoCode = clearCode + 1;
-        if (this.lzwIndexScratch.length < expectedSize) this.lzwIndexScratch = new byte[expectedSize];
+        // A CODE SPENDS AT LEAST minCodeSize + 1 BITS AND EMITS AT MOST MAX_CODES INDICES, SO THE SCRATCH NEVER OUTGROWS THE DATA
+        final int capacity = (int) Math.min(expectedSize, (long) dataLength * 8 / (lzwMinCodeSize + 1) * MAX_CODES);
+        if (this.lzwIndexScratch.length < capacity) this.lzwIndexScratch = new byte[capacity];
         final byte[] output = this.lzwIndexScratch;
-        final short[] prefix = this.lzwPrefix;
-        final byte[] suffix = this.lzwSuffix;
-        final byte[] pixelStack = this.lzwPixelStack;
+        final int[] offset = this.lzwOffset;
+        final int[] length = this.lzwLength;
+        Arrays.fill(length, 0, clearCode, 1);
 
-        for (int i = 0; i < clearCode; i++) {
-            prefix[i] = 0;
-            suffix[i] = (byte) i;
-        }
-
+        // EVERY STRING OF THE DICTIONARY WAS ALREADY WRITTEN TO THE OUTPUT ONCE, SO A CODE IS STORED AS WHERE ITS STRING
+        // SITS AND HOW LONG IT IS, AND DECODING IT IS ONE COPY OF THAT RUN. A NEW ENTRY IS THE PREVIOUS STRING PLUS THE
+        // FIRST INDEX OF THE CURRENT ONE, WHICH THE OUTPUT ALREADY HOLDS SIDE BY SIDE AT THE PREVIOUS STRING'S OFFSET
         int codeSize = lzwMinCodeSize + 1;
         int codeMask = (1 << codeSize) - 1;
         int available = clearCode + 2;
-
         int datum = 0;
         int bits = 0;
-        int oldCode = -1;
-        int first = 0;
-        int top = 0;
-        int pi = 0;
         int dataPos = 0;
-        int pixelsLeft = expectedSize;
+        int oldCode = -1;
+        int oldAt = 0;
+        int pi = 0;
 
-        outer:
-        while (pixelsLeft > 0) {
-            // DRAIN THE PENDING STACK FIRST, THE MOST COMMON HOT PATH
-            while (top > 0) {
-                output[pi++] = pixelStack[--top];
-                if (--pixelsLeft == 0) break outer;
-            }
-
-            // READ ENOUGH BITS FOR THE NEXT CODE
+        while (pi < capacity) {
             while (bits < codeSize) {
-                if (dataPos >= dataLength) break outer;
-                datum += (data[dataPos++] & 0xFF) << bits;
+                if (dataPos >= dataLength) return pi;
+                datum |= (data[dataPos++] & 0xFF) << bits;
                 bits += 8;
             }
-            int code = datum & codeMask;
+            final int code = datum & codeMask;
             datum >>>= codeSize;
             bits -= codeSize;
 
-            if (code > available || code == endOfInfoCode) break;
             if (code == clearCode) {
                 codeSize = lzwMinCodeSize + 1;
                 codeMask = (1 << codeSize) - 1;
@@ -344,43 +349,47 @@ public final class GifReader extends ImageReader {
                 oldCode = -1;
                 continue;
             }
+            if (code == endOfInfoCode || code > available) return pi;
             if (oldCode == -1) {
                 // THE FIRST CODE AFTER A CLEAR MUST BE A LITERAL. code == available (clearCode + 2) PASSES THE
                 // BOUNDS CHECK ABOVE AND WOULD READ A DICTIONARY SLOT THIS FRAME NEVER DEFINED; THE TABLE IS
                 // LONG-LIVED, SO THAT SLOT STILL HOLDS THE PREVIOUS FRAME'S DATA. REJECT INSTEAD OF LEAKING IT
                 if (code >= clearCode) throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_LZW_FIRST_CODE) + "Failed to decode LZW data due to first code referencing an undefined entry: " + code);
-                pixelStack[top++] = suffix[code];
                 oldCode = code;
-                first = code;
+                oldAt = pi;
+                output[pi++] = (byte) code;
                 continue;
             }
-            final int inCode = code;
-            if (code == available) {
-                pixelStack[top++] = (byte) first;
-                code = oldCode;
+
+            final int at = pi;
+            final int oldLength = length[oldCode];
+            if (code < clearCode) {
+                output[pi++] = (byte) code;
+            } else {
+                // A DEFINED CODE COPIES ITS RUN, AND code == available IS THE PREVIOUS STRING PLUS ITS OWN FIRST INDEX
+                final int from = code < available ? offset[code] : oldAt;
+                final int count = Math.min(code < available ? length[code] : oldLength, capacity - pi);
+                if (count < SHORT_RUN) {
+                    for (int i = 0; i < count; i++) output[pi + i] = output[from + i];
+                } else {
+                    System.arraycopy(output, from, output, pi, count);
+                }
+                pi += count;
+                if (code == available && pi < capacity) output[pi++] = output[oldAt];
             }
-            while (code > clearCode) {
-                if (top >= MAX_STACK_SIZE) throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_LZW_STACK) + "Failed to decode LZW data due to stack overflow");
-                pixelStack[top++] = suffix[code];
-                code = prefix[code];
-            }
-            first = suffix[code] & 0xFF;
-            pixelStack[top++] = (byte) first;
-            if (available < MAX_STACK_SIZE) {
-                prefix[available] = (short) oldCode;
-                suffix[available] = (byte) first;
+            if (available < MAX_CODES) {
+                offset[available] = oldAt;
+                length[available] = oldLength + 1;
                 available++;
-                if (((available & codeMask) == 0) && (available < MAX_STACK_SIZE)) {
+                if ((available & codeMask) == 0 && available < MAX_CODES) {
                     codeSize++;
-                    codeMask += available;
+                    codeMask = (1 << codeSize) - 1;
                 }
             }
-            oldCode = inCode;
+            oldCode = code;
+            oldAt = at;
         }
-        // TRUNCATED LZW DATA: ZERO-FILL THE UNWRITTEN TAIL SO MISSING PIXELS DECODE AS INDEX 0 INSTEAD
-        // OF STALE INDICES LEFT IN THE REUSED SCRATCH BY AN EARLIER (POSSIBLY LARGER) FRAME
-        if (pi < expectedSize) Arrays.fill(output, pi, expectedSize, (byte) 0);
-        return output;
+        return pi;
     }
 
     // CONCATENATES THE IMAGE DATA SUB-BLOCKS INTO subBlockBuffer; UNLIKE METADATA, A BROKEN CHAIN HERE FAILS THE FRAME
@@ -414,14 +423,14 @@ public final class GifReader extends ImageReader {
     private ImageData.Scan scan(final ByteBuffer buffer) {
         final List<Long> delays = new ArrayList<>();
         final Map<String, List<byte[]>> extensions = new LinkedHashMap<>();
-        long delay = BROWSER_DELAY_MS; // A FRAME WITHOUT A GCE PLAYS AT THE BROWSER FLOOR, LIKE delayOf(0)
+        long delay = Limits.delay(0L); // A FRAME WITHOUT A GCE PLAYS AT THE BROWSER FLOOR
         int loops = -1;
         int records = 0;
         int bytes = 0;
         int dropped = 0;
         try {
             // ONE FRAME PAST THE CAP IS ENOUGH: THE DECODER REFUSES THAT FRAME ANYWAY
-            while (buffer.hasRemaining() && delays.size() <= MAX_FRAMES) {
+            while (buffer.hasRemaining() && delays.size() <= Limits.MAX_FRAMES) {
                 final int introducer = buffer.get() & 0xFF;
                 if (introducer == TRAILER) break;
                 if (introducer == IMAGE_SEPARATOR) {
@@ -432,11 +441,11 @@ public final class GifReader extends ImageReader {
                     buffer.position(buffer.position() + skip);
                     skipBlocks(buffer);
                     delays.add(delay);
-                    delay = BROWSER_DELAY_MS;
+                    delay = Limits.delay(0L);
                 } else if (introducer == EXTENSION_INTRODUCER && buffer.hasRemaining()) {
                     final int label = buffer.get() & 0xFF;
                     if (label == GraphicExtension.GCE_LABEL) {
-                        delay = delayOf(GraphicExtension.read(buffer).delayTime());
+                        delay = Limits.delay(GraphicExtension.read(buffer).delayTime() * DELAY_UNIT_MS);
                         continue;
                     }
                     final int start = buffer.position();
@@ -484,49 +493,22 @@ public final class GifReader extends ImageReader {
     }
 
     // UTILITY
-    // BROWSERS STRETCH GCE DELAYS OF 10 MS OR LESS (INCLUDING A MISSING GCE) TO 100 MS; GIFS ARE AUTHORED AGAINST THAT RULE
-    private static long delayOf(final int centiseconds) {
-        final long ms = (long) centiseconds * DELAY_UNIT_MS;
-        return ms <= DELAY_UNIT_MS ? BROWSER_DELAY_MS : ms;
-    }
-
-    // PAINTS ONE DESCRIPTOR ROW ONTO THE CANVAS AND RETURNS THE INDEX OF THE NEXT ROW; A ROW OUTSIDE THE CLIP IS
-    // ONLY SKIPPED AND A TRANSPARENT INDEX LEAVES THE CANVAS PIXEL UNTOUCHED
-    private static int blitRow(final byte[] indexes, final int start, final int idWidth,
+    // PAINTS THE FIRST count INDICES OF ONE DESCRIPTOR ROW ONTO THE CANVAS AND RETURNS WHERE THE NEXT ROW STARTS. ONLY THE
+    // COLUMNS ON THE CANVAS ARE VISITED, AND A TRANSPARENT INDEX LEAVES THE CANVAS PIXEL UNTOUCHED
+    private static int blitRow(final byte[] indexes, final int start, final int count, final int idWidth,
                                final int idLeft, final int canvasY,
                                final int[] canvas, final int canvasWidth,
                                final int clipXStart, final int clipXEnd,
                                final int clipYStart, final int clipYEnd,
-                               final boolean rowFullyVisible,
                                final int[] colors, final int colorLen,
                                final int transparentIndex) {
         if (canvasY < clipYStart || canvasY >= clipYEnd) return start + idWidth;
-        int srcIdx = start;
-        final int rowOff = canvasY * canvasWidth;
-        if (rowFullyVisible) {
-            if (transparentIndex < 0) {
-                for (int x = 0; x < idWidth; x++) {
-                    final int ci = indexes[srcIdx++] & 0xFF;
-                    if (ci < colorLen) canvas[rowOff + idLeft + x] = colors[ci];
-                }
-            } else {
-                for (int x = 0; x < idWidth; x++) {
-                    final int ci = indexes[srcIdx++] & 0xFF;
-                    if (ci == transparentIndex) continue;
-                    if (ci < colorLen) canvas[rowOff + idLeft + x] = colors[ci];
-                }
-            }
-            return srcIdx;
+        final int rowOff = canvasY * canvasWidth + idLeft;
+        for (int x = Math.max(0, clipXStart - idLeft), end = Math.min(count, clipXEnd - idLeft); x < end; x++) {
+            final int ci = indexes[start + x] & 0xFF;
+            if (ci != transparentIndex && ci < colorLen) canvas[rowOff + x] = colors[ci];
         }
-        // PARTIAL HORIZONTAL CLIP: SKIP LEADING/TRAILING PIXELS THAT FALL OUTSIDE THE CANVAS
-        for (int x = 0; x < idWidth; x++) {
-            final int canvasX = idLeft + x;
-            if (canvasX < clipXStart || canvasX >= clipXEnd) { srcIdx++; continue; }
-            final int ci = indexes[srcIdx++] & 0xFF;
-            if (ci == transparentIndex) continue;
-            if (ci < colorLen) canvas[rowOff + canvasX] = colors[ci];
-        }
-        return srcIdx;
+        return start + idWidth;
     }
 
     // WALKS THE SUB-BLOCK CHAIN AT THE BUFFER POSITION PAST ITS TERMINATOR AND RETURNS ITS PAYLOAD SIZE, OR -1

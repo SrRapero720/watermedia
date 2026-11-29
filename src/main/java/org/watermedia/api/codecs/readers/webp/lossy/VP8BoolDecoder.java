@@ -4,84 +4,53 @@ import org.watermedia.WaterMedia;
 import org.watermedia.api.codecs.CodecException;
 import org.watermedia.tools.DataTool;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-
-import static org.watermedia.WaterMedia.LOGGER;
-import static org.watermedia.api.codecs.readers.webp.lossy.VP8LossyDecoder.IT;
-
-// RFC6386 SECTION 7: BOOLEAN ENTROPY DECODER
-// MAINTAINS 'VALUE' AND 'RANGE' TO TRACK CURRENT POSITION IN ARITHMETIC CODING INTERVAL
-// KEY CONSTRAINTS: 128 <= RANGE <= 255, VALUE CONTAINS AT LEAST 8 SIGNIFICANT BITS
+// RFC6386 SECTION 7: BOOLEAN ENTROPY DECODER IN THE LIBWEBP FORM. value HOLDS UP TO 64 LOADED BITS, REFILLED 7 BYTES AT
+// A TIME. THE 8-BIT WINDOW COMPARED WITH THE SPLIT SITS AT SHIFT bits, AND range IS STORED MINUS ONE (127 TO 254)
 final class VP8BoolDecoder {
     // BYTES THE DECODER MAY FABRICATE PAST ITS PARTITION END BEFORE THE STREAM COUNTS AS TRUNCATED: THE RENORMALIZER
     // RUNS UP TO TWO BYTES AHEAD AND ENCODERS FLUSH A SHORT ZERO TAIL, SO A FEW PHANTOM BYTES ARE NORMAL AT THE END
     // OF A VALID PARTITION, BUT A FRAME'S WORTH OF THEM IS NOT
     private static final int MAX_PAD_BYTES = 16;
+    private static final int REFILL_BYTES = 7;
 
-    private final ByteBuffer buf;
-    private int range;    // ALWAYS 128-255 PER RFC6386 7.2
-    private int val;      // CURRENT CODED VALUE
-    private int bitCnt;   // NUMBER OF BITS SHIFTED OUT, MAX 7
-    private int padBytes; // IMPLICIT ZERO BYTES CONSUMED PAST THE PARTITION END
-    private boolean eof;  // SET ONCE padBytes EXCEEDS THE TOLERATED FLUSH TAIL
+    private final byte[] src;
+    private final int start;
+    private final int end;
+    private int pos;     // NEXT BYTE TO LOAD, PAST end WHILE IMPLICIT ZERO BYTES ARE LOADED
+    private long value;  // LOADED BITS NOT CONSUMED YET
+    private int bits;    // SHIFT OF THE COMPARISON WINDOW IN value, NEGATIVE ONCE A REFILL IS DUE
+    private int range;   // RANGE MINUS ONE
 
-    // RFC6386 SECTION 7.3: DECODER INITIALIZATION
-    // READS FIRST TWO BYTES TO INITIALIZE VALUE, SETS RANGE = 255
-    VP8BoolDecoder(final ByteBuffer buffer) throws CodecException {
-        this.buf = buffer.slice().order(ByteOrder.LITTLE_ENDIAN);
-        if (this.buf.remaining() < 2) throw new CodecException(DataTool.errCode(WaterMedia.ERR_VP8_BOOL_SMALL) + "Failed to create the VP8 bool decoder due to small buffer");
-
-        // VALUE = FIRST 2 INPUT BYTES (BIG-ENDIAN ORDER)
-        this.val = (this.buf.get() & 0xFF) << 8;
-        this.val |= (this.buf.get() & 0xFF);
-        this.range = 255;
-        this.bitCnt = 0;
-
-        LOGGER.trace(IT, "Init: val=0x{}, range={}", Integer.toHexString(this.val), this.range);
+    // RFC6386 SECTION 7.3: DECODER INITIALIZATION OVER src[start, end), RANGE 255
+    VP8BoolDecoder(final byte[] src, final int start, final int end) throws CodecException {
+        if (end - start < 2) throw new CodecException(DataTool.errCode(WaterMedia.ERR_VP8_BOOL_SMALL) + "Failed to create the VP8 bool decoder due to small buffer");
+        this.src = src;
+        this.start = start;
+        this.end = end;
+        this.pos = start;
+        this.range = 254;
+        this.bits = -8;
+        this.load();
     }
 
     // INTERNAL API
-    // RFC6386 SECTION 7.3, READ_BOOL: prob IS P(FALSE) * 256, AND THE BIT IS VALUE >= SPLIT << 8
-    // WITH SPLIT = 1 + (((RANGE - 1) * PROB) >> 8) (EQ 7.1)
+    // RFC6386 SECTION 7.3, READ_BOOL: prob IS P(FALSE) * 256 AND THE BIT IS SET WHEN THE WINDOW REACHES
+    // SPLIT = 1 + (((RANGE - 1) * PROB) >> 8) (EQ 7.1), AND split HERE IS THAT VALUE MINUS ONE
     boolean readBool(final int prob) {
-        final int split = 1 + (((this.range - 1) * prob) >> 8);
-        final int bigSplit = split << 8;
-
-        int r;
-        int v = this.val;
-        final boolean bit;
-        if (v >= bigSplit) {
-            bit = true;
-            r = this.range - split;
-            v -= bigSplit;
+        if (this.bits < 0) this.load();
+        int r = this.range;
+        final int split = (r * prob) >>> 8;
+        final boolean bit = (int) (this.value >>> this.bits) > split;
+        if (bit) {
+            r -= split;
+            this.value -= (long) (split + 1) << this.bits;
         } else {
-            bit = false;
-            r = split;
+            r = split + 1;
         }
-
-        // RENORMALIZE IN ONE BATCHED SHIFT: shift IS THE LEFT SHIFTS THAT BRING range BACK TO >= 128
-        if (r < 128) {
-            final int shift = Integer.numberOfLeadingZeros(r) - 24;
-            r <<= shift;
-            v <<= shift;
-            int bc = this.bitCnt + shift;
-            // bc IS AT MOST 7 + 7 = 14, SO ONE BYTE REFILL IS ENOUGH
-            if (bc >= 8) {
-                bc -= 8;
-                if (this.buf.hasRemaining()) {
-                    v |= (this.buf.get() & 0xFF) << bc;
-                } else if (++this.padBytes > MAX_PAD_BYTES) {
-                    // NOTHING LEFT TO READ: EVERY FURTHER BIT IS INVENTED, NOT DECODED. WITHOUT THIS
-                    // FLAG A 2-BYTE PARTITION "DECODES" A FULL 64-MEGAPIXEL FRAME OUT OF ZEROS
-                    // (libwebp CVE-2018-25009 / 25010 / 25012 / 25014)
-                    this.eof = true;
-                }
-            }
-            this.bitCnt = bc;
-        }
-        this.range = r;
-        this.val = v;
+        // RENORMALIZE IN ONE BATCHED SHIFT: shift BRINGS THE RANGE BACK TO 128 OR MORE BY MOVING THE WINDOW DOWN
+        final int shift = Integer.numberOfLeadingZeros(r) - 24;
+        this.range = (r << shift) - 1;
+        this.bits -= shift;
         return bit;
     }
 
@@ -103,8 +72,29 @@ final class VP8BoolDecoder {
         return this.readBool() ? -mag : mag;
     }
 
-    // TRUE ONCE THE DECODER HAS RUN PAST ITS PARTITION BY MORE THAN A FLUSH TAIL
+    // TRUE ONCE THE DECODER HAS RUN PAST ITS PARTITION BY MORE THAN A FLUSH TAIL. A BYTE-AT-A-TIME READER HOLDS 2 BYTES
+    // AND READS ONE MORE PER 8 BITS SHIFTED OUT, SO ITS 17TH IMPLICIT ZERO BYTE COMES WHEN THE SHIFTED BITS REACH
+    // 8 * (LENGTH + 15). THAT BOUND DOES NOT DEPEND ON HOW FAR AHEAD THIS DECODER HAS LOADED
     boolean eof() {
-        return this.eof;
+        final long shifted = 8L * (this.pos - this.start) - 8 - this.bits;
+        return shifted >= 8L * (this.end - this.start + MAX_PAD_BYTES - 1);
+    }
+
+    // UTILITY
+    // REFILLS THE WINDOW: 7 BYTES BIG-ENDIAN WHILE THEY LAST, THEN ONE AT A TIME, THEN ZEROS PAST THE PARTITION END. THE
+    // WINDOW HOLDS FEWER THAN 8 BITS WHEN bits IS NEGATIVE, SO THE 56-BIT SHIFT NEVER REACHES THE SIGN BIT
+    private void load() {
+        final int p = this.pos;
+        if (p + REFILL_BYTES <= this.end) {
+            final byte[] s = this.src;
+            this.value = this.value << 56 | (s[p] & 0xFFL) << 48 | (s[p + 1] & 0xFFL) << 40 | (s[p + 2] & 0xFFL) << 32
+                    | (s[p + 3] & 0xFFL) << 24 | (s[p + 4] & 0xFFL) << 16 | (s[p + 5] & 0xFFL) << 8 | (s[p + 6] & 0xFFL);
+            this.bits += 56;
+            this.pos = p + REFILL_BYTES;
+        } else {
+            this.value = this.value << 8 | (p < this.end ? this.src[p] & 0xFF : 0);
+            this.bits += 8;
+            this.pos = p + 1;
+        }
     }
 }

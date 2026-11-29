@@ -1,7 +1,6 @@
 package org.watermedia.tools;
 
 import org.watermedia.WaterMedia;
-import org.watermedia.api.util.MathUtil;
 import org.watermedia.api.util.PixelFormat;
 
 import java.net.URI;
@@ -33,6 +32,12 @@ public final class DataTool {
     // LONG QUOTED VALUE ITERATIVE: A GREEDY GROUP RECURSES ONCE PER CHARACTER AND OVERFLOWS THE STACK
     private static final Pattern BARE_TOKEN = Pattern.compile("(?i)((?<![\\w?&-])token[ \\t]*=[ \\t]*)(?:\"(?:[^\"\\\\\\r\\n]|\\\\.)++\"|'[^'\\r\\n]+'|[\"']?[^\\s\"',&}]+)");
     private static final String SECRET_MASK = "********";
+    // PIXELS: 2^32 / d ROUNDED UP, SO (x * RECIPROCALS[d]) >>> 32 EQUALS x / d FOR EVERY BLEND NUMERATOR (AT MOST 2 * 255 * 255)
+    private static final long[] RECIPROCALS = new long[256];
+
+    static {
+        for (int d = 1; d < RECIPROCALS.length; d++) RECIPROCALS[d] = (1L << 32) / d + 1;
+    }
 
     private DataTool() {}
 
@@ -205,29 +210,6 @@ public final class DataTool {
     }
 
     // PIXELS
-    // CONVERTS BT.601 LIMITED-RANGE YUV 4:2:0 PLANES (VP8) TO PACKED OPAQUE ARGB INTS, WHICH LAND AS [B,G,R,A]
-    // BYTES ONCE WRITTEN LITTLE-ENDIAN. STRIDES MAY EXCEED THE WIDTH (MACROBLOCK PADDING)
-    public static int[] yuvToBgra(final byte[] yP, final byte[] uP, final byte[] vP, final int w, final int h, final int yS, final int uvS) {
-        final int[] bgra = new int[w * h];
-        for (int py = 0; py < h; py++) {
-            final int yRow = py * yS;
-            final int uvRow = (py >> 1) * uvS;
-            final int dstRow = py * w;
-            for (int px = 0; px < w; px++) {
-                final int y = yP[yRow + px] & 0xFF;
-                final int i = uvRow + (px >> 1);
-                final int u = uP[i] & 0xFF;
-                final int v = vP[i] & 0xFF;
-                final int c = y - 16, d = u - 128, e = v - 128;
-                final int r = MathUtil.clip255((298 * c + 409 * e + 128) >> 8);
-                final int g = MathUtil.clip255((298 * c - 100 * d - 208 * e + 128) >> 8);
-                final int b = MathUtil.clip255((298 * c + 516 * d + 128) >> 8);
-                bgra[dstRow + px] = (0xFF << 24) | (r << 16) | (g << 8) | b;
-            }
-        }
-        return bgra;
-    }
-
     // ONE BULK PUT OF THE PACKED ARGB CANVAS INTO A LITTLE-ENDIAN DIRECT BUFFER, SO EACH PIXEL LANDS AS [B,G,R,A] BYTES
     public static ByteBuffer bgraToBuffer(final int[] bgra) {
         final ByteBuffer buffer = ByteBuffer.allocateDirect(bgra.length * 4).order(ByteOrder.LITTLE_ENDIAN);
@@ -243,9 +225,11 @@ public final class DataTool {
         if (srcA == 0) return dst;
         final int dstW = (dst >>> 24) * (255 - srcA) / 255;
         final int outA = srcA + dstW;
-        final int r = (((src >> 16) & 0xFF) * srcA + ((dst >> 16) & 0xFF) * dstW) / outA;
-        final int g = (((src >> 8) & 0xFF) * srcA + ((dst >> 8) & 0xFF) * dstW) / outA;
-        final int b = ((src & 0xFF) * srcA + (dst & 0xFF) * dstW) / outA;
+        // ONE MULTIPLY BY THE CACHED RECIPROCAL PER CHANNEL INSTEAD OF A DIVISION, WITH THE SAME TRUNCATED RESULT
+        final long inverse = RECIPROCALS[outA];
+        final int r = (int) (((((src >> 16) & 0xFF) * srcA + ((dst >> 16) & 0xFF) * dstW) * inverse) >>> 32);
+        final int g = (int) (((((src >> 8) & 0xFF) * srcA + ((dst >> 8) & 0xFF) * dstW) * inverse) >>> 32);
+        final int b = (int) ((((src & 0xFF) * srcA + (dst & 0xFF) * dstW) * inverse) >>> 32);
         return (outA << 24) | (r << 16) | (g << 8) | b;
     }
 

@@ -29,7 +29,7 @@ public record PngChunk(int length, int type, byte[] data, int crc) {
             if (length < 0) throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNG_CHUNK_LENGTH_BUFFER) + "Failed to read the chunk due to invalid length: " + Integer.toUnsignedString(length));
             // LONG MATH: length+4 OVERFLOWS int FOR length >= 0x7FFFFFFC, BYPASSING THE EOF CHECK INTO A ~2GB ALLOC
             if (buffer.remaining() < (long) length + 4) throw new EOFException(DataTool.errCode(WaterMedia.ERR_PNG_CHUNK_DATA_BUFFER) + "Failed to read the chunk data due to truncated data");
-            final int type = buffer.getInt();
+            final int type = checkType(buffer.getInt());
             final byte[] data = new byte[length];
             buffer.get(data, 0, length);
             final int crc = buffer.getInt();
@@ -57,7 +57,7 @@ public record PngChunk(int length, int type, byte[] data, int crc) {
         if (length < 0) throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNG_CHUNK_LENGTH_STREAM) + "Failed to read the chunk due to invalid length: " + Integer.toUnsignedString(length));
         // NO STREAM LENGTH IS KNOWN HERE, SO A HARD SANITY CAP STOPS A ~2GB ALLOC FROM 4 ATTACKER BYTES
         if (length > MAX_CHUNK_BYTES) throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNG_CHUNK_SIZE) + "Failed to read the chunk due to excessive size: " + length + " bytes (max " + MAX_CHUNK_BYTES + ")");
-        final int type = readIntBE(in);
+        final int type = checkType(readIntBE(in));
         final byte[] data = new byte[length];
         int read = 0;
         while (read < length) {
@@ -101,6 +101,11 @@ public record PngChunk(int length, int type, byte[] data, int crc) {
         return typeName(this.type);
     }
 
+    /** Returns a chunk type as a 4-character string. */
+    public static String typeName(final int type) {
+        return String.valueOf(new char[] { (char) ((type >> 24) & 0xFF), (char) ((type >> 16) & 0xFF), (char) ((type >> 8) & 0xFF), (char) (type & 0xFF) });
+    }
+
     /** Returns whether this is a critical chunk (first byte uppercase). */
     public boolean isCritical() {
         return ((this.type >> 24) & 0x20) == 0;
@@ -134,8 +139,14 @@ public record PngChunk(int length, int type, byte[] data, int crc) {
         return (b1 << 24) | (b2 << 16) | (b3 << 8) | b4;
     }
 
-    // RENDERS THE FOUR BIG-ENDIAN ASCII BYTES OF A CHUNK TYPE
-    private static String typeName(final int type) {
-        return String.valueOf(new char[] { (char) ((type >> 24) & 0xFF), (char) ((type >> 16) & 0xFF), (char) ((type >> 8) & 0xFF), (char) (type & 0xFF) });
+    // THE SPEC ALLOWS ONLY ASCII LETTERS IN A TYPE, WHICH ALSO KEEPS CONTROL BYTES OUT OF MESSAGES, LOGS AND METADATA KEYS.
+    // OR-ING 0x20 FOLDS UPPERCASE ONTO LOWERCASE AND LEAVES EVERY OTHER BYTE OUTSIDE a-z
+    private static int checkType(final int type) throws CodecException {
+        for (int shift = 24; shift >= 0; shift -= 8) {
+            final int letter = ((type >>> shift) & 0xFF) | 0x20;
+            if (letter < 'a' || letter > 'z')
+                throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNG_CHUNK_TYPE_BYTES) + "Failed to read the chunk due to invalid type bytes: 0x" + String.format("%08X", type));
+        }
+        return type;
     }
 }

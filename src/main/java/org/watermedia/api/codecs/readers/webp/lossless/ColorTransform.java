@@ -41,50 +41,40 @@ final class ColorTransform {
         }
     }
 
-    // ADDS EACH PIXEL'S GREEN BACK INTO RED AND BLUE, MODULO 256, IN PLACE
-    public static void addGreen(final int[] pixels) {
-        for (int i = 0; i < pixels.length; i++) {
-            final int pixel = pixels[i];
-            final int a = (pixel >> 24) & 0xFF;
-            int r = (pixel >> 16) & 0xFF;
-            final int g = (pixel >> 8) & 0xFF;
-            int b = pixel & 0xFF;
-
-            r = (r + g) & 0xFF;
-            b = (b + g) & 0xFF;
-
-            pixels[i] = (a << 24) | (r << 16) | (g << 8) | b;
+    // ADDS EACH PIXEL'S GREEN BACK INTO RED AND BLUE, MODULO 256, OVER THE FIRST count PIXELS (SWAR: THE 0x00FF00FF
+    // LANES HOLD RED AND BLUE, AND THE MASK DROPS THE CARRY EACH SUM PUSHES INTO THE LANE ABOVE)
+    public static void addGreen(final int[] pixels, final int count) {
+        for (int i = 0; i < count; i++) {
+            final int argb = pixels[i];
+            final int green = (argb >> 8) & 0xFF;
+            pixels[i] = (argb & 0xFF00FF00) | (((argb & 0x00FF00FF) + ((green << 16) | green)) & 0x00FF00FF);
         }
     }
 
-    // EXPANDS GREEN-CHANNEL PALETTE INDEXES INTO ARGB; PACKED INPUT (bits > 0) YIELDS A NEW FULL-WIDTH ARRAY
-    public static int[] applyPalette(final int[] pixels, final int width, final int height, final int[] colorTable, final int bits) {
+    // EXPANDS GREEN-CHANNEL PALETTE INDEXES INTO width x height ARGB PIXELS IN PLACE. AN INDEX PAST THE TABLE IS
+    // TRANSPARENT BLACK (RFC 9649)
+    public static void applyPalette(final int[] pixels, final int width, final int height, final int[] colorTable, final int bits) {
         if (bits == 0) {
-            // ONE INDEX PER PIXEL, IN PLACE; AN INDEX PAST THE TABLE IS TRANSPARENT BLACK (RFC 9649)
-            for (int i = 0; i < pixels.length; i++) {
+            for (int i = 0, count = width * height; i < count; i++) {
                 final int index = (pixels[i] >> 8) & 0xFF;
                 pixels[i] = index < colorTable.length ? colorTable[index] : 0;
             }
-            return pixels;
+            return;
         }
-        // EACH GREEN BYTE OF A PACKED ROW HOLDS 1 << bits INDEXES, THE LEFTMOST PIXEL IN THE LOW BITS
+        // EACH GREEN BYTE OF A PACKED ROW HOLDS 1 << bits INDEXES, THE LEFTMOST PIXEL IN THE LOW BITS. UNPACKING RUNS
+        // BACKWARDS (LAST ROW, LAST PIXEL FIRST), SO A WRITE NEVER LANDS ON A PACKED PIXEL STILL TO BE READ
         final int bitsPerPixel = 8 >> bits;
         final int mask = (1 << bitsPerPixel) - 1;
         final int countMask = (1 << bits) - 1;
         final int packedWidth = (width + countMask) >> bits;
-        final int[] unpacked = new int[width * height];
-        for (int y = 0; y < height; y++) {
-            int src = y * packedWidth;
+        for (int y = height - 1; y >= 0; y--) {
+            final int src = y * packedWidth;
             final int dst = y * width;
-            int packed = 0;
-            for (int x = 0; x < width; x++) {
-                if ((x & countMask) == 0) packed = (pixels[src++] >> 8) & 0xFF;
-                final int index = packed & mask;
-                unpacked[dst + x] = index < colorTable.length ? colorTable[index] : 0;
-                packed >>= bitsPerPixel;
+            for (int x = width - 1; x >= 0; x--) {
+                final int index = (pixels[src + (x >> bits)] >> (8 + (x & countMask) * bitsPerPixel)) & mask;
+                pixels[dst + x] = index < colorTable.length ? colorTable[index] : 0;
             }
         }
-        return unpacked;
     }
 
     // RECONSTRUCTS A NONEMPTY DELTA-CODED ARGB COLOR TABLE (PER-COMPONENT SUMS MODULO 256) INTO A NEW ARRAY

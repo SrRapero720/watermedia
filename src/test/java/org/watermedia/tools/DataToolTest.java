@@ -280,5 +280,25 @@ public class DataToolTest {
                 }
             }
         }
+
+        @Test
+        @DisplayName("blendOver truncates every channel exactly like an integer division by the output alpha")
+        void blendOverIsExact() {
+            // THE CACHED RECIPROCAL MUST REPRODUCE THE DIVISION FOR EVERY ALPHA PAIR, WITH CHANNELS AT AND AROUND BOTH EXTREMES
+            final int[] channels = { 0, 1, 127, 128, 254, 255 };
+            for (int sa = 1; sa < 255; sa++) {
+                for (int da = 0; da < 256; da++) {
+                    final int dstW = da * (255 - sa) / 255;
+                    final int outA = sa + dstW;
+                    for (final int sc: channels) {
+                        for (final int dc: channels) {
+                            final int expected = (outA << 24) | ((sc * sa + dc * dstW) / outA * 0x010101);
+                            final int out = DataTool.blendOver((sa << 24) | (sc * 0x010101), (da << 24) | (dc * 0x010101));
+                            assertEquals(expected, out, "sa=" + sa + " da=" + da + " src=" + sc + " dst=" + dc);
+                        }
+                    }
+                }
+            }
+        }
     }
 }

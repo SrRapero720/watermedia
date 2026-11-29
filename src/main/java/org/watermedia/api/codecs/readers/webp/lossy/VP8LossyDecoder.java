@@ -16,24 +16,60 @@ import java.util.Arrays;
 import static org.watermedia.WaterMedia.LOGGER;
 import static org.watermedia.api.codecs.readers.webp.lossy.VP8Tables.*;
 
-/** RFC 6386 VP8 key-frame decoder of lossy WebP, into packed ARGB or a BGRA buffer. */
+/** RFC 6386 VP8 key-frame decoder of lossy WebP into packed opaque ARGB; one instance reuses its planes and scratch across frames. */
 public final class VP8LossyDecoder {
     static final Marker IT = MarkerManager.getMarker(VP8LossyDecoder.class.getSimpleName());
-    private static final byte[] TOP_BORDER_16 = fillBorder(16, 127);
-    private static final byte[] LEFT_BORDER_16 = fillBorder(16, 129);
-    private static final byte[] TOP_BORDER_8 = fillBorder(8, 127);
-    private static final byte[] LEFT_BORDER_8 = fillBorder(8, 129);
-    private static final byte[] LEFT_BORDER_4 = fillBorder(4, 129);
 
-    private VP8LossyDecoder() {}
+    // CAPS
+    // EVERY MACROBLOCK CODES ITS LUMA AND CHROMA MODES IN PARTITION 0, ABOUT 3.4 BITS AT THE CHEAPEST: A PARTITION 0
+    // UNDER 2 BITS PER MACROBLOCK CANNOT HOLD THE FRAME AND IS REFUSED BEFORE ANY PLANE IS ALLOCATED
+    private static final int MAX_MBS_PER_P0_BYTE = 4;
 
-    /** Converts an opaque VP8 key frame into a new direct BGRA buffer; {@code warned} latches the repair notice. */
-    public static ByteBuffer decodeToBgra(final ByteBuffer data, final int expW, final int expH, final boolean[] warned) throws CodecException {
-        return DataTool.bgraToBuffer(decode(data, expW, expH, warned));
+    // COEFFICIENT PROBABILITIES, FLAT IN [TYPE][BAND][CONTEXT][NODE] ORDER
+    private static final int NODES = 11;
+    private static final int BAND_PROBS = 3 * NODES;
+    private static final int TYPE_PROBS = 8 * BAND_PROBS;
+    private static final int[] DEFAULT_PROBS = flatten(DEFAULT_COEFF_PROBS);
+    private static final int[] UPDATE_PROBS = flatten(COEFF_UPDATE_PROBS);
+    // STAND-IN BYTES OF AN UNUSABLE TOKEN PARTITION REPAIRED WITHOUT A PREVIOUS ONE, ONLY EVER READ
+    private static final byte[] ZERO_PARTITION = new byte[2];
+    // YUV TO RGB: CLIP[v + CLIP_OFFSET] = clamp(v, 0, 255) FOR EVERY REACHABLE (LUMA + CHROMA TERM) >> 8, WHICH SPANS [-277, 534]
+    private static final int CLIP_OFFSET = 512;
+    private static final int[] CLIP = new int[3 * CLIP_OFFSET];
+
+    static {
+        for (int i = 0; i < CLIP.length; i++) CLIP[i] = MathUtil.clip255(i - CLIP_OFFSET);
     }
 
-    /** Decodes an opaque VP8 key frame of the declared size into packed ARGB pixels; {@code warned} latches the repair notice. */
-    public static int[] decode(final ByteBuffer data, final int expW, final int expH, final boolean[] warned) throws CodecException {
+    // PLANES WITH MACROBLOCK PADDING, GROWN FOR A LARGER FRAME AND NEVER CLEARED: EVERY SAMPLE IS PREDICTED BEFORE IT IS READ
+    private byte[] yPln = new byte[0];
+    private byte[] uPln = new byte[0];
+    private byte[] vPln = new byte[0];
+    // PER MACROBLOCK COLUMN: NON-ZERO FLAGS OF THE BLOCKS ABOVE AND THE SUBBLOCK MODES ABOVE
+    private int[] topNzY = new int[0];
+    private int[] topNzU = new int[0];
+    private int[] topNzV = new int[0];
+    private int[] topNzDc = new int[0];
+    private SubMode[] topSubModes = new SubMode[0];
+    // LOOP FILTER INPUT OF THE LAST TWO MACROBLOCK ROWS: SEGMENT << 2 | I4X4 << 1 | INNER EDGES
+    private byte[] mbFilter = new byte[0];
+    // THE FRAME BYTES WHEN THE SOURCE BUFFER EXPOSES NO ARRAY
+    private byte[] source = new byte[0];
+    private final int[] probs = new int[DEFAULT_PROBS.length];
+    // SCRATCH OF ONE MACROBLOCK
+    private final short[] coeffs = new short[16];
+    private final short[] y2dc = new short[16];
+    private final int[] tmp = new int[16];
+    private final byte[] above = new byte[16];
+    private final byte[] left = new byte[16];
+    private final SubMode[] subModes = new SubMode[16];
+    private final SubMode[] leftSubModes = new SubMode[4];
+
+    /** Creates a decoder whose planes and scratch grow with the largest frame it decodes. */
+    public VP8LossyDecoder() {}
+
+    /** Decodes an opaque VP8 key frame of the declared size into packed ARGB at stride {@code width} (BGRA bytes once written little-endian), in {@code reuse} when it holds the frame; {@code warned} latches the repair notice. */
+    public int[] decode(final ByteBuffer data, final int width, final int height, final boolean[] warned, final int[] reuse) throws CodecException {
         final ByteBuffer buf = data.slice().order(ByteOrder.LITTLE_ENDIAN);
 
         // RFC6386 SECTION 9.1: PARSE UNCOMPRESSED FRAME HEADER
@@ -43,8 +79,8 @@ public final class VP8LossyDecoder {
             throw new CodecException(DataTool.errCode(WaterMedia.ERR_VP8_DECODER_FRAME_SIZE) + "Failed to decode the VP8 frame due to invalid frame size: " + frm.w + "x" + frm.h);
         // THE CONTAINER (SIMPLE HEADER, VP8X CANVAS OR ANMF FRAME) AND THE BITSTREAM MUST AGREE:
         // CALLERS SIZE THEIR OUTPUT BUFFERS FROM THE CONTAINER, SO A MISMATCH WOULD OVERRUN THEM
-        if (frm.w != expW || frm.h != expH)
-            throw new CodecException(DataTool.errCode(WaterMedia.ERR_VP8_DECODER_MISMATCH) + "Failed to decode the VP8 frame due to size mismatch with the container: frame is " + frm.w + "x" + frm.h + ", container declares " + expW + "x" + expH);
+        if (frm.w != width || frm.h != height)
+            throw new CodecException(DataTool.errCode(WaterMedia.ERR_VP8_DECODER_MISMATCH) + "Failed to decode the VP8 frame due to size mismatch with the container: frame is " + frm.w + "x" + frm.h + ", container declares " + width + "x" + height);
 
         // PARTITION 0 IS THE COMPRESSED HEADER. p0Sz COMES FROM THE FRAME TAG AND CAN OVERRUN THE CHUNK
         if (frm.hdrSz + frm.p0Sz > buf.limit()) {
@@ -53,13 +89,28 @@ public final class VP8LossyDecoder {
             repaired(warned, "Broken VP8 partition 0: declared {} bytes, only {} available; clamping", frm.p0Sz, buf.limit() - frm.hdrSz);
             frm.p0Sz = buf.limit() - frm.hdrSz;
         }
-        final ByteBuffer p0 = buf.duplicate().order(ByteOrder.LITTLE_ENDIAN);
-        p0.position(frm.hdrSz);
-        p0.limit(frm.hdrSz + frm.p0Sz);
-        final VP8BoolDecoder hdrBr = new VP8BoolDecoder(p0.slice().order(ByteOrder.LITTLE_ENDIAN));
+        final int mbW = (frm.w + 15) >> 4;
+        final int mbH = (frm.h + 15) >> 4;
+        if ((long) mbW * mbH > (long) MAX_MBS_PER_P0_BYTE * frm.p0Sz)
+            throw new CodecException(DataTool.errCode(WaterMedia.ERR_VP8_DECODER_PARTITION_0_SMALL) + "Failed to decode the VP8 frame due to partition 0 too small for its macroblocks: "
+                    + frm.p0Sz + " bytes for " + mbW + "x" + mbH + " macroblocks");
+
+        // THE BOOL DECODERS READ A byte[]: THE SOURCE ARRAY ITSELF, OR ONE REUSED COPY WHEN THE BUFFER HAS NONE
+        final byte[] src;
+        final int base;
+        if (buf.hasArray()) {
+            src = buf.array();
+            base = buf.arrayOffset();
+        } else {
+            if (this.source.length < buf.limit()) this.source = new byte[buf.limit()];
+            buf.get(0, this.source, 0, buf.limit());
+            src = this.source;
+            base = 0;
+        }
+        final VP8BoolDecoder hdrBr = new VP8BoolDecoder(src, base + frm.hdrSz, base + frm.hdrSz + frm.p0Sz);
 
         // RFC6386 SECTION 9.2-9.11: PARSE COMPRESSED HEADER
-        final State st = parseCompressedHeader(hdrBr, frm);
+        final State st = this.parseCompressedHeader(hdrBr, frm);
         // THE COMPRESSED HEADER IS FIXED-SHAPE (OVER A THOUSAND BOOLS), SO A PARTITION 0 THAT RAN
         // OUT WHILE PARSING IT MEANS EVERY FIELD BELOW WAS INVENTED. FAIL HERE, BEFORE THE
         // FRAME-SIZED PLANES ARE ALLOCATED FROM THOSE FIELDS
@@ -68,44 +119,58 @@ public final class VP8LossyDecoder {
 
         // RFC6386 SECTION 9.5: TOKEN PARTITION SIZES AND DECODERS
         buf.position(frm.hdrSz + frm.p0Sz);
-        final VP8BoolDecoder[] tokBr = readTokenParts(buf, st.numParts, warned);
+        final VP8BoolDecoder[] tokBr = readTokenParts(buf, src, base, st.numParts, warned);
 
-        // ALLOCATE YUV PLANES
-        final int mbW = (frm.w + 15) >> 4;
-        final int mbH = (frm.h + 15) >> 4;
+        // PLANES AND PER-MACROBLOCK CONTEXT, GROWN ONLY FOR A LARGER FRAME
         final int yStr = mbW * 16;
         final int uvStr = mbW * 8;
+        if (this.yPln.length < yStr * mbH * 16) {
+            this.yPln = new byte[yStr * mbH * 16];
+            this.uPln = new byte[uvStr * mbH * 8];
+            this.vPln = new byte[uvStr * mbH * 8];
+        }
+        if (this.topNzDc.length < mbW) {
+            this.topNzY = new int[mbW * 4];
+            this.topNzU = new int[mbW * 2];
+            this.topNzV = new int[mbW * 2];
+            this.topNzDc = new int[mbW];
+            this.topSubModes = new SubMode[mbW * 4];
+            this.mbFilter = new byte[mbW * 2];
+        }
+        Arrays.fill(this.topNzY, 0);
+        Arrays.fill(this.topNzU, 0);
+        Arrays.fill(this.topNzV, 0);
+        Arrays.fill(this.topNzDc, 0);
+        Arrays.fill(this.topSubModes, SubMode.B_DC);
+        final int[] out = reuse != null && reuse.length >= frm.w * frm.h ? reuse : new int[frm.w * frm.h];
 
-        final byte[] yPln = new byte[yStr * mbH * 16];
-        final byte[] uPln = new byte[uvStr * mbH * 8];
-        final byte[] vPln = new byte[uvStr * mbH * 8];
-        Arrays.fill(yPln, (byte) 128);
-        Arrays.fill(uPln, (byte) 128);
-        Arrays.fill(vPln, (byte) 128);
-
-        // ALLOCATE PER-MB INFO FOR LOOP FILTER
-        st.mbSeg = new int[mbW * mbH];
-        st.mbIsI4x4 = new int[mbW * mbH];
-        st.mbFInner = new int[mbW * mbH];
-
-        // RFC6386 SECTIONS 11-14: DECODE ALL MACROBLOCKS
-        decodeMBs(hdrBr, tokBr, st, yPln, uPln, vPln, yStr, uvStr, mbW, mbH);
-
+        // RFC6386 SECTION 15.1: A FRAME LEVEL OF 0 TURNS THE FILTER OFF, WHATEVER THE SEGMENT LEVELS SAY (LIBVPX, LIBWEBP)
+        final boolean filter = st.loopLvl > 0;
         LOGGER.debug(IT, "Frame: {}x{} = {}x{} MBs, {} parts, loopLvl={}, skipProb={}", frm.w, frm.h, mbW, mbH, st.numParts, st.loopLvl, st.skipProb);
 
-        // RFC6386 SECTION 15: APPLY LOOP FILTER
-        applyLoopFilter(st, yPln, uPln, vPln, yStr, uvStr, mbW, mbH, frm.keyFrame);
-
-        // VP8 IS BT.601 LIMITED RANGE; IT IS CONVERTED HERE BECAUSE PICTURE DECODERS HAND OUT BGRA OR GRAY,
-        // NEVER PLANAR YUV, SO EVERY ENGINE SHOWS THE SAME COLORS
-        return DataTool.yuvToBgra(yPln, uPln, vPln, frm.w, frm.h, yStr, uvStr);
+        // RFC6386 SECTIONS 11-15: ROW PIPELINE WHILE THE ROWS ARE CACHE-HOT. THE FILTER RUNS ONE ROW BEHIND THE DECODE,
+        // SO PREDICTION STILL READS UNFILTERED SAMPLES, AND A ROW IS CONVERTED ONCE THE ROW BELOW IT IS FILTERED (THAT
+        // FILTER REACHES THREE LINES UP)
+        int converted = 0;
+        for (int mbY = 0; mbY < mbH; mbY++) {
+            this.decodeRow(hdrBr, tokBr[mbY % st.numParts], st, mbY, mbW, mbH, yStr, uvStr);
+            if (filter && mbY > 0) this.filterRow(st, mbY - 1, mbW, yStr, uvStr);
+            final int done = Math.min(frm.h, 16 * (filter ? mbY - 1 : mbY + 1));
+            if (done > converted) {
+                this.convert(out, frm.w, converted, done, yStr, uvStr);
+                converted = done;
+            }
+        }
+        if (filter) this.filterRow(st, mbH - 1, mbW, yStr, uvStr);
+        this.convert(out, frm.w, converted, frm.h, yStr, uvStr);
+        return out;
     }
 
     // RFC6386 SECTION 9: FRAME HEADER AND PARTITIONS
     // RFC6386 SECTION 9.5: ONE BOOL DECODER PER TOKEN PARTITION. FILE SIZES CAN BE BROKEN (OVERLONG, TRUNCATED TABLE,
     // EMPTY PARTITION): STRICT MODE FAILS, codecs.vp8.brokenTokens CLAMPS THEM AND STANDS IN THE PREVIOUS PARTITION OR
     // ZEROED DATA FOR AN UNUSABLE ONE, SO THE MACROBLOCK LOOP STILL RUNS BEST-EFFORT
-    private static VP8BoolDecoder[] readTokenParts(final ByteBuffer buf, final int numParts, final boolean[] warned) throws CodecException {
+    private static VP8BoolDecoder[] readTokenParts(final ByteBuffer buf, final byte[] src, final int base, final int numParts, final boolean[] warned) throws CodecException {
         final boolean repair = WaterMediaConfig.codecs.vp8.brokenTokens;
 
         // SIZE TABLE: 3 BYTES PER PARTITION EXCEPT THE LAST ONE (IMPLICIT REMAINDER)
@@ -135,23 +200,28 @@ public final class VP8LossyDecoder {
         partSz[numParts - 1] = avail;
 
         final VP8BoolDecoder[] tokBr = new VP8BoolDecoder[numParts];
-        int pos = buf.position();
-        ByteBuffer prev = null;
+        int pos = base + buf.position();
+        byte[] prevSrc = null;
+        int prevStart = 0, prevEnd = 0;
         for (int i = 0; i < numParts; i++) {
-            ByteBuffer pb = buf.duplicate().order(ByteOrder.LITTLE_ENDIAN);
-            pb.position(pos);
-            pb.limit(pos + partSz[i]);
-            pos += partSz[i];
+            byte[] partSrc = src;
+            int start = pos;
+            int end = pos + partSz[i];
+            pos = end;
             // THE BOOL DECODER NEEDS AT LEAST 2 BYTES; REPAIR BY DUPLICATING THE PREVIOUS
             // PARTITION BYTES OR, WHEN THERE IS NO PREVIOUS ONE, BY FAKING ZEROED DATA
             if (partSz[i] < 2) {
                 if (!repair)
                     throw new CodecException(DataTool.errCode(WaterMedia.ERR_VP8_DECODER_TOKEN_SMALL) + "Failed to read the VP8 token partition " + i + " due to broken size: only " + partSz[i] + " bytes");
-                repaired(warned, "Empty VP8 token partition {}; {}", i, prev != null ? "duplicating previous partition" : "faking zeroed data");
-                pb = prev != null ? prev.duplicate() : ByteBuffer.allocate(2).order(ByteOrder.LITTLE_ENDIAN);
+                repaired(warned, "Empty VP8 token partition {}; {}", i, prevSrc != null ? "duplicating previous partition" : "faking zeroed data");
+                partSrc = prevSrc != null ? prevSrc : ZERO_PARTITION;
+                start = prevSrc != null ? prevStart : 0;
+                end = prevSrc != null ? prevEnd : ZERO_PARTITION.length;
             }
-            prev = pb;
-            tokBr[i] = new VP8BoolDecoder(pb.slice().order(ByteOrder.LITTLE_ENDIAN));
+            prevSrc = partSrc;
+            prevStart = start;
+            prevEnd = end;
+            tokBr[i] = new VP8BoolDecoder(partSrc, start, end);
         }
         return tokBr;
     }
@@ -188,8 +258,8 @@ public final class VP8LossyDecoder {
         return f;
     }
 
-    // RFC6386 SECTIONS 9.2-9.11: COMPRESSED HEADER
-    private static State parseCompressedHeader(final VP8BoolDecoder br, final FrameInfo frm) {
+    // RFC6386 SECTIONS 9.2-9.11: COMPRESSED HEADER, WHOSE COEFFICIENT PROBABILITIES LAND IN probs
+    private State parseCompressedHeader(final VP8BoolDecoder br, final FrameInfo frm) {
         final State st = new State();
 
         // RFC6386 SECTION 9.2: COLOR SPACE AND PIXEL TYPE (KEY FRAMES)
@@ -246,23 +316,14 @@ public final class VP8LossyDecoder {
             st.segQ[seg][5] = AC_QUANT[MathUtil.clamp(base + uvacD, 0, 127)];
         }
 
-        // RFC6386 SECTION 13.5: INITIALIZE COEFFICIENT PROBABILITIES
-        st.coeffProbs = new int[4][8][3][11];
-        for (int t = 0; t < 4; t++)
-            for (int b = 0; b < 8; b++)
-                for (int c = 0; c < 3; c++)
-                    System.arraycopy(DEFAULT_COEFF_PROBS[t][b][c], 0, st.coeffProbs[t][b][c], 0, 11);
-
         // RFC6386 SECTION 9.11: KEY FRAME REFRESH_ENTROPY_PROBS
         if (frm.keyFrame) br.readBool();
 
-        // RFC6386 SECTION 9.9/13.4: DCT COEFFICIENT PROBABILITY UPDATE
-        for (int t = 0; t < 4; t++)
-            for (int b = 0; b < 8; b++)
-                for (int c = 0; c < 3; c++)
-                    for (int p = 0; p < 11; p++)
-                        if (br.readBool(COEFF_UPDATE_PROBS[t][b][c][p]))
-                            st.coeffProbs[t][b][c][p] = br.readLit(8);
+        // RFC6386 SECTIONS 13.4-13.5: THE DEFAULT COEFFICIENT PROBABILITIES, THEN THE UPDATES THE FRAME CODES
+        final int[] probs = this.probs;
+        System.arraycopy(DEFAULT_PROBS, 0, probs, 0, probs.length);
+        for (int k = 0; k < probs.length; k++)
+            if (br.readBool(UPDATE_PROBS[k])) probs[k] = br.readLit(8);
 
         // RFC6386 SECTION 11.1: MB_SKIP_COEFF
         st.useSkip = br.readBool();
@@ -271,284 +332,217 @@ public final class VP8LossyDecoder {
         return st;
     }
 
-    // RFC6386 SECTIONS 11-14: MACROBLOCK DECODING
-    private static void decodeMBs(final VP8BoolDecoder hdrBr, final VP8BoolDecoder[] tokBr, final State st,
-                                  final byte[] yPln, final byte[] uPln, final byte[] vPln,
-                                  final int yStr, final int uvStr, final int mbW, final int mbH) throws CodecException {
-        // NON-ZERO COEFFICIENT TRACKING FOR CONTEXT
-        final int[] topNzY = new int[mbW * 4];
-        final int[] topNzU = new int[mbW * 2];
-        final int[] topNzV = new int[mbW * 2];
-        final int[] topNzDc = new int[mbW];
-        final short[] coeffs = new short[16];
-        final short[] y2dcScratch = new short[16];
-        final int[] whtTmp = new int[16];
-        final int[] dctTmp = new int[16];
-        final byte[] aboveY = new byte[16];
-        final byte[] leftY = new byte[16];
-        final byte[] aboveU = new byte[8];
-        final byte[] leftU = new byte[8];
-        final byte[] aboveV = new byte[8];
-        final byte[] leftV = new byte[8];
-        final byte[] subAbove = new byte[8];
-        final byte[] subLeft = new byte[4];
+    // RFC6386 SECTIONS 10-14: ONE MACROBLOCK ROW, MODES FROM PARTITION 0 AND RESIDUALS FROM THE ROW'S TOKEN PARTITION
+    private void decodeRow(final VP8BoolDecoder hdrBr, final VP8BoolDecoder tbr, final State st, final int mbY,
+                           final int mbW, final int mbH, final int yStr, final int uvStr) throws CodecException {
+        final byte[] yPln = this.yPln;
+        final byte[] uPln = this.uPln;
+        final byte[] vPln = this.vPln;
+        final int[] probs = this.probs;
+        final short[] coeffs = this.coeffs;
+        final short[] y2dc = this.y2dc;
+        final int[] tmp = this.tmp;
+        final int[] topNzY = this.topNzY;
+        final int[] topNzU = this.topNzU;
+        final int[] topNzV = this.topNzV;
+        final int[] topNzDc = this.topNzDc;
+        final SubMode[] topSubModes = this.topSubModes;
+        final SubMode[] leftSubModes = this.leftSubModes;
+        final SubMode[] subModes = this.subModes;
+        int leftNzY = 0, leftNzU = 0, leftNzV = 0, leftNzDc = 0;
+        Arrays.fill(leftSubModes, SubMode.B_DC);
 
-        // RFC6386 SECTION 11.3: SUBBLOCK MODE CONTEXT
-        final SubMode[] topSubModes = new SubMode[mbW * 4];
-        final SubMode[] leftSubModes = new SubMode[4];
-        Arrays.fill(topSubModes, SubMode.B_DC);
-        // SCRATCH FOR THE CURRENT I4X4 MB'S 16 SUBMODES; FULLY REWRITTEN PER I4X4 MB, UNUSED OTHERWISE
-        final SubMode[] subModes = new SubMode[16];
+        for (int mbX = 0; mbX < mbW; mbX++) {
+            // RFC6386 SECTION 10: SEGMENT ID
+            int seg = 0;
+            if (st.segEnabled && st.segUpdMap) {
+                if (!hdrBr.readBool(st.segProbs[0])) seg = hdrBr.readBool(st.segProbs[1]) ? 1 : 0;
+                else seg = hdrBr.readBool(st.segProbs[2]) ? 3 : 2;
+            }
+            final int[] q = st.segQ[seg];
 
-        for (int mbY = 0; mbY < mbH; mbY++) {
-            final VP8BoolDecoder tbr = tokBr[mbY % st.numParts];
-            int leftNzY = 0, leftNzU = 0, leftNzV = 0, leftNzDc = 0;
-            Arrays.fill(leftSubModes, SubMode.B_DC);
+            // RFC6386 SECTION 11.1-11.2: SKIP AND LUMA MODE
+            final boolean skip = st.useSkip && hdrBr.readBool(st.skipProb);
+            final boolean isI4x4 = !hdrBr.readBool(145);
 
-            for (int mbX = 0; mbX < mbW; mbX++) {
-                // RFC6386 SECTION 10: SEGMENT ID
-                int seg = 0;
-                if (st.segEnabled && st.segUpdMap) {
-                    if (!hdrBr.readBool(st.segProbs[0])) seg = hdrBr.readBool(st.segProbs[1]) ? 1 : 0;
-                    else seg = hdrBr.readBool(st.segProbs[2]) ? 3 : 2;
-                }
+            final MBMode yMode;
+            if (isI4x4) {
+                // RFC6386 SECTION 11.2-11.3: I4X4 SUBBLOCK MODES
+                yMode = null;
+                for (int j = 0; j < 4; j++)
+                    for (int i = 0; i < 4; i++) {
+                        final SubMode above = (j > 0) ? subModes[(j - 1) * 4 + i] : topSubModes[mbX * 4 + i];
+                        final SubMode left = (i > 0) ? subModes[j * 4 + i - 1] : leftSubModes[j];
+                        subModes[j * 4 + i] = readSubMode(hdrBr, above, left);
+                    }
 
-                final int y1Dc = st.segQ[seg][0];
-                final int y1Ac = st.segQ[seg][1];
-                final int y2Dc = st.segQ[seg][2];
-                final int y2Ac = st.segQ[seg][3];
-                final int uvDc = st.segQ[seg][4];
-                final int uvAc = st.segQ[seg][5];
+                // UPDATE SUBBLOCK MODE CONTEXT
+                System.arraycopy(subModes, 12, topSubModes, mbX * 4, 4);
+                for (int j = 0; j < 4; j++) leftSubModes[j] = subModes[j * 4 + 3];
+            } else {
+                // RFC6386 SECTION 11.2: 16X16 LUMA MODE TREE
+                final int modeIdx;
+                if (!hdrBr.readBool(156)) modeIdx = hdrBr.readBool(163) ? 1 : 0;
+                else modeIdx = hdrBr.readBool(128) ? 3 : 2;
+                yMode = MBMode.VALUES[modeIdx];
 
-                // RFC6386 SECTION 11.1-11.2: SKIP AND LUMA MODE
-                final boolean skip = st.useSkip && hdrBr.readBool(st.skipProb);
-                final boolean isI4x4 = !hdrBr.readBool(145);
+                // UPDATE SUBBLOCK MODE CONTEXT
+                final SubMode derived = SubMode.fromMBMode(yMode);
+                Arrays.fill(topSubModes, mbX * 4, mbX * 4 + 4, derived);
+                Arrays.fill(leftSubModes, derived);
+            }
 
-                final MBMode yMode;
-                if (isI4x4) {
-                    // RFC6386 SECTION 11.2-11.3: I4X4 SUBBLOCK MODES
-                    yMode = null;
-                    for (int j = 0; j < 4; j++)
-                        for (int i = 0; i < 4; i++) {
-                            final SubMode above = (j > 0) ? subModes[(j - 1) * 4 + i] : topSubModes[mbX * 4 + i];
-                            final SubMode left = (i > 0) ? subModes[j * 4 + i - 1] : leftSubModes[j];
-                            subModes[j * 4 + i] = readSubMode(hdrBr, above, left);
-                        }
+            // RFC6386 SECTION 11.4: CHROMA MODE
+            final int uvModeIdx;
+            if (!hdrBr.readBool(142)) uvModeIdx = 0;
+            else if (!hdrBr.readBool(114)) uvModeIdx = 1;
+            else uvModeIdx = hdrBr.readBool(183) ? 3 : 2;
+            final MBMode uvMode = MBMode.VALUES[uvModeIdx];
 
-                    // UPDATE SUBBLOCK MODE CONTEXT
-                    System.arraycopy(subModes, 12, topSubModes, mbX * 4, 4);
-                    for (int j = 0; j < 4; j++) leftSubModes[j] = subModes[j * 4 + 3];
-                } else {
-                    // RFC6386 SECTION 11.2: 16X16 LUMA MODE TREE
-                    final int modeIdx;
-                    if (!hdrBr.readBool(156)) modeIdx = hdrBr.readBool(163) ? 1 : 0;
-                    else modeIdx = hdrBr.readBool(128) ? 3 : 2;
-                    yMode = MBMode.VALUES[modeIdx];
+            // RFC6386 SECTION 12: INTRAFRAME PREDICTION. I4X4 SUBBLOCKS ARE PREDICTED ONE BY ONE WITH THEIR RESIDUALS
+            final int yOff = mbY * 16 * yStr + mbX * 16;
+            final int uvOff = mbY * 8 * uvStr + mbX * 8;
+            final boolean hasAbove = mbY > 0, hasLeft = mbX > 0;
+            if (!isI4x4) this.predictBlock(yMode, yPln, yOff, yStr, 16, hasAbove, hasLeft);
+            this.predictBlock(uvMode, uPln, uvOff, uvStr, 8, hasAbove, hasLeft);
+            this.predictBlock(uvMode, vPln, uvOff, uvStr, 8, hasAbove, hasLeft);
 
-                    // UPDATE SUBBLOCK MODE CONTEXT
-                    final SubMode derived = SubMode.fromMBMode(yMode);
-                    for (int i = 0; i < 4; i++) topSubModes[mbX * 4 + i] = derived;
-                    Arrays.fill(leftSubModes, derived);
-                }
-
-                // RFC6386 SECTION 11.4: CHROMA MODE
-                final int uvModeIdx;
-                if (!hdrBr.readBool(142)) uvModeIdx = 0;
-                else if (!hdrBr.readBool(114)) uvModeIdx = 1;
-                else uvModeIdx = hdrBr.readBool(183) ? 3 : 2;
-                final MBMode uvMode = MBMode.VALUES[uvModeIdx];
-
-                // STORE PER-MB INFO FOR LOOP FILTER (mbFInner IS SET AFTER RESIDUAL DECODING)
-                final int mbIdx = mbY * mbW + mbX;
-                st.mbSeg[mbIdx] = seg;
-                st.mbIsI4x4[mbIdx] = isI4x4 ? 1 : 0;
-
-                final int yOff = mbY * 16 * yStr + mbX * 16;
-                final int uvOff = mbY * 8 * uvStr + mbX * 8;
-
-                // GET PREDICTION CONTEXT PIXELS
-                // LIBWEBP BORDER VALUES: 127 FOR TOP (mbY=0), 129 FOR LEFT (mbX=0)
-                final boolean hasAbove = mbY > 0, hasLeft = mbX > 0;
-                if (hasAbove) getAbove(yPln, yOff, yStr, 16, aboveY);
-                else System.arraycopy(TOP_BORDER_16, 0, aboveY, 0, 16);
-                if (hasLeft) getLeft(yPln, yOff, yStr, 16, leftY);
-                else System.arraycopy(LEFT_BORDER_16, 0, leftY, 0, 16);
-                final int tlY = hasAbove ? (hasLeft ? (yPln[yOff - yStr - 1] & 0xFF) : 129) : 127;
-
-                if (hasAbove) getAbove(uPln, uvOff, uvStr, 8, aboveU);
-                else System.arraycopy(TOP_BORDER_8, 0, aboveU, 0, 8);
-                if (hasLeft) getLeft(uPln, uvOff, uvStr, 8, leftU);
-                else System.arraycopy(LEFT_BORDER_8, 0, leftU, 0, 8);
-                final int tlU = hasAbove ? (hasLeft ? (uPln[uvOff - uvStr - 1] & 0xFF) : 129) : 127;
-
-                if (hasAbove) getAbove(vPln, uvOff, uvStr, 8, aboveV);
-                else System.arraycopy(TOP_BORDER_8, 0, aboveV, 0, 8);
-                if (hasLeft) getLeft(vPln, uvOff, uvStr, 8, leftV);
-                else System.arraycopy(LEFT_BORDER_8, 0, leftV, 0, 8);
-                final int tlV = hasAbove ? (hasLeft ? (vPln[uvOff - uvStr - 1] & 0xFF) : 129) : 127;
-
-                // RFC6386 SECTION 12: INTRAFRAME PREDICTION
+            // RFC6386 SECTION 13: DCT COEFFICIENT DECODING. A BLOCK COUNTS AS CODED WHEN ITS TOKENS RUN PAST ITS FIRST
+            // POSITION: THAT IS ITS NEIGHBOURS' CONTEXT AND, OVER THE MACROBLOCK, WHAT ENABLES THE INNER LOOP FILTER EDGES
+            // (LIBVPX eobtotal, FFMPEG nnz_total)
+            boolean coded = false;
+            if (!skip) {
+                final int first;
+                final int yType;
                 if (!isI4x4) {
-                    predictBlock(yMode, yPln, yOff, yStr, 16, aboveY, leftY, tlY, hasAbove, hasLeft);
-                } else if (skip) {
-                    for (int j = 0; j < 4; j++)
-                        for (int i = 0; i < 4; i++) {
-                            final int sOff = yOff + j * 4 * yStr + i * 4;
-                            final boolean rightEdge = (i == 3) && (mbX == mbW - 1);
-                            if (mbY > 0 || j > 0) getAbove8Sub(yPln, sOff, yStr, rightEdge, mbY, i, yOff, subAbove);
-                            else System.arraycopy(TOP_BORDER_8, 0, subAbove, 0, 8);
-                            if (mbX > 0 || i > 0) getLeft(yPln, sOff, yStr, 4, subLeft);
-                            else System.arraycopy(LEFT_BORDER_4, 0, subLeft, 0, 4);
-                            final int sTl = subTl(mbX, mbY, i, j, yPln, sOff, yStr);
-                            predict4(subModes[j * 4 + i], yPln, sOff, yStr, subAbove, subLeft, sTl);
-                        }
-                }
-
-                predictBlock(uvMode, uPln, uvOff, uvStr, 8, aboveU, leftU, tlU, hasAbove, hasLeft);
-                predictBlock(uvMode, vPln, uvOff, uvStr, 8, aboveV, leftV, tlV, hasAbove, hasLeft);
-
-                // RFC6386 SECTION 13: DCT COEFFICIENT DECODING
-                // TRACK WHETHER ANY COEFFICIENT DECODED NON-ZERO; LIBWEBP DERIVES THE LOOP-FILTER
-                // INNER-EDGE FLAG FROM ACTUAL NZ, NOT THE SKIP FLAG (f_inner |= !effectiveSkip)
-                boolean nzAny = false;
-                if (!skip) {
-                    boolean hasY2dc = false;
-
-                    if (!isI4x4) {
-                        final int ctx = leftNzDc + topNzDc[mbX];
-                        Arrays.fill(coeffs, (short) 0);
-                        final int nz = decodeCoeffs(tbr, coeffs, st.coeffProbs, 1, 0, y2Dc, y2Ac, ctx);
-                        leftNzDc = nz > 0 ? 1 : 0;
-                        topNzDc[mbX] = leftNzDc;
-                        nzAny |= nz > 0;
-                        if (nz > 0) {
-                            inverseWHT(coeffs, y2dcScratch, whtTmp);
-                            hasY2dc = true;
-                        }
-                    }
-
-                    final int firstCoef = isI4x4 ? 0 : 1;
-                    final int yType = isI4x4 ? 3 : 0;
-
-                    for (int j = 0; j < 4; j++)
-                        for (int i = 0; i < 4; i++) {
-                            final int sOff = yOff + j * 4 * yStr + i * 4;
-
-                            if (isI4x4) {
-                                final boolean rightEdge = (i == 3) && (mbX == mbW - 1);
-                                if (mbY > 0 || j > 0) getAbove8Sub(yPln, sOff, yStr, rightEdge, mbY, i, yOff, subAbove);
-                                else System.arraycopy(TOP_BORDER_8, 0, subAbove, 0, 8);
-                                if (mbX > 0 || i > 0) getLeft(yPln, sOff, yStr, 4, subLeft);
-                                else System.arraycopy(LEFT_BORDER_4, 0, subLeft, 0, 4);
-                                final int sTl = subTl(mbX, mbY, i, j, yPln, sOff, yStr);
-                                predict4(subModes[j * 4 + i], yPln, sOff, yStr, subAbove, subLeft, sTl);
-                            }
-
-                            final int ctx = ((leftNzY >> j) & 1) + topNzY[mbX * 4 + i];
-                            Arrays.fill(coeffs, (short) 0);
-                            if (hasY2dc) coeffs[0] = y2dcScratch[j * 4 + i];
-                            final int nz = decodeCoeffs(tbr, coeffs, st.coeffProbs, yType, firstCoef, y1Dc, y1Ac, ctx);
-                            if (nz > 0 || (hasY2dc && y2dcScratch[j * 4 + i] != 0))
-                                inverseDCT(coeffs, yPln, sOff, yStr, dctTmp);
-                            leftNzY = (leftNzY & ~(1 << j)) | ((nz > 0 ? 1 : 0) << j);
-                            topNzY[mbX * 4 + i] = nz > 0 ? 1 : 0;
-                            nzAny |= nz > 0;
-                        }
-
-                    for (int j = 0; j < 2; j++)
-                        for (int i = 0; i < 2; i++) {
-                            final int ctx = ((leftNzU >> j) & 1) + topNzU[mbX * 2 + i];
-                            Arrays.fill(coeffs, (short) 0);
-                            final int nz = decodeCoeffs(tbr, coeffs, st.coeffProbs, 2, 0, uvDc, uvAc, ctx);
-                            if (nz > 0) inverseDCT(coeffs, uPln, uvOff + j * 4 * uvStr + i * 4, uvStr, dctTmp);
-                            leftNzU = (leftNzU & ~(1 << j)) | ((nz > 0 ? 1 : 0) << j);
-                            topNzU[mbX * 2 + i] = nz > 0 ? 1 : 0;
-                            nzAny |= nz > 0;
-                        }
-
-                    for (int j = 0; j < 2; j++)
-                        for (int i = 0; i < 2; i++) {
-                            final int ctx = ((leftNzV >> j) & 1) + topNzV[mbX * 2 + i];
-                            Arrays.fill(coeffs, (short) 0);
-                            final int nz = decodeCoeffs(tbr, coeffs, st.coeffProbs, 2, 0, uvDc, uvAc, ctx);
-                            if (nz > 0) inverseDCT(coeffs, vPln, uvOff + j * 4 * uvStr + i * 4, uvStr, dctTmp);
-                            leftNzV = (leftNzV & ~(1 << j)) | ((nz > 0 ? 1 : 0) << j);
-                            topNzV[mbX * 2 + i] = nz > 0 ? 1 : 0;
-                            nzAny |= nz > 0;
-                        }
+                    Arrays.fill(coeffs, (short) 0);
+                    final int pos = decodeCoeffs(tbr, probs, 1, coeffs, 0, q[2], q[3], leftNzDc + topNzDc[mbX]);
+                    leftNzDc = pos > 0 ? 1 : 0;
+                    topNzDc[mbX] = leftNzDc;
+                    coded = pos > 0;
+                    // RFC6386 SECTION 14.3: THE WHT OF A LONE DC IS (dc + 3) >> 3 IN EVERY OUTPUT
+                    if (pos > 1) inverseWHT(coeffs, y2dc, tmp);
+                    else Arrays.fill(y2dc, (short) ((coeffs[0] + 3) >> 3));
+                    first = 1;
+                    yType = 0;
                 } else {
-                    leftNzY = 0;
-                    for (int i = 0; i < 4; i++) topNzY[mbX * 4 + i] = 0;
-                    leftNzU = 0;
-                    for (int i = 0; i < 2; i++) topNzU[mbX * 2 + i] = 0;
-                    leftNzV = 0;
-                    for (int i = 0; i < 2; i++) topNzV[mbX * 2 + i] = 0;
-                    if (!isI4x4) {
-                        leftNzDc = 0;
-                        topNzDc[mbX] = 0;
-                    }
+                    first = 0;
+                    yType = 3;
                 }
 
-                // INNER-EDGE FILTERING APPLIES TO I4X4 MBS OR MBS THAT ACTUALLY CARRY COEFFICIENTS
-                st.mbFInner[mbIdx] = (isI4x4 || nzAny) ? 1 : 0;
+                for (int j = 0; j < 4; j++)
+                    for (int i = 0; i < 4; i++) {
+                        final int sOff = yOff + j * 4 * yStr + i * 4;
+                        if (isI4x4) this.predictSubblock(subModes[j * 4 + i], yPln, yOff, sOff, yStr, mbX, mbY, mbW, i, j);
+                        Arrays.fill(coeffs, (short) 0);
+                        if (!isI4x4) coeffs[0] = y2dc[j * 4 + i];
+                        final int pos = decodeCoeffs(tbr, probs, yType, coeffs, first, q[0], q[1], ((leftNzY >> j) & 1) + topNzY[mbX * 4 + i]);
+                        addResidual(coeffs, pos, yPln, sOff, yStr, tmp);
+                        final int nz = pos > first ? 1 : 0;
+                        leftNzY = (leftNzY & ~(1 << j)) | (nz << j);
+                        topNzY[mbX * 4 + i] = nz;
+                        coded |= nz != 0;
+                    }
 
-                // PER-MACROBLOCK EXHAUSTION CHECK (WHAT libwebp DOES): ONCE EITHER PARTITION IS
-                // SPENT THE REMAINING GRID WOULD BE SYNTHESISED FROM IMPLICIT ZERO BYTES, WHICH IS
-                // HOW A 2-BYTE TOKEN PARTITION "DECODES" A 64-MEGAPIXEL FRAME
-                if (hdrBr.eof() || tbr.eof())
-                    throw new CodecException(DataTool.errCode(WaterMedia.ERR_VP8_DECODER_MACROBLOCK_EOF) + "Failed to decode the VP8 frame due to truncated bitstream, bool decoder ran past partition end at macroblock "
-                            + mbX + "," + mbY + " of " + mbW + "x" + mbH);
+                for (int j = 0; j < 2; j++)
+                    for (int i = 0; i < 2; i++) {
+                        Arrays.fill(coeffs, (short) 0);
+                        final int pos = decodeCoeffs(tbr, probs, 2, coeffs, 0, q[4], q[5], ((leftNzU >> j) & 1) + topNzU[mbX * 2 + i]);
+                        addResidual(coeffs, pos, uPln, uvOff + j * 4 * uvStr + i * 4, uvStr, tmp);
+                        final int nz = pos > 0 ? 1 : 0;
+                        leftNzU = (leftNzU & ~(1 << j)) | (nz << j);
+                        topNzU[mbX * 2 + i] = nz;
+                        coded |= nz != 0;
+                    }
+
+                for (int j = 0; j < 2; j++)
+                    for (int i = 0; i < 2; i++) {
+                        Arrays.fill(coeffs, (short) 0);
+                        final int pos = decodeCoeffs(tbr, probs, 2, coeffs, 0, q[4], q[5], ((leftNzV >> j) & 1) + topNzV[mbX * 2 + i]);
+                        addResidual(coeffs, pos, vPln, uvOff + j * 4 * uvStr + i * 4, uvStr, tmp);
+                        final int nz = pos > 0 ? 1 : 0;
+                        leftNzV = (leftNzV & ~(1 << j)) | (nz << j);
+                        topNzV[mbX * 2 + i] = nz;
+                        coded |= nz != 0;
+                    }
+            } else {
+                // A SKIPPED MACROBLOCK CODES NO TOKEN: ITS CONTEXTS RESET AND AN I4X4 ONE IS PREDICTION ONLY
+                leftNzY = 0;
+                leftNzU = 0;
+                leftNzV = 0;
+                Arrays.fill(topNzY, mbX * 4, mbX * 4 + 4, 0);
+                Arrays.fill(topNzU, mbX * 2, mbX * 2 + 2, 0);
+                Arrays.fill(topNzV, mbX * 2, mbX * 2 + 2, 0);
+                if (isI4x4) {
+                    for (int j = 0; j < 4; j++)
+                        for (int i = 0; i < 4; i++)
+                            this.predictSubblock(subModes[j * 4 + i], yPln, yOff, yOff + j * 4 * yStr + i * 4, yStr, mbX, mbY, mbW, i, j);
+                } else {
+                    leftNzDc = 0;
+                    topNzDc[mbX] = 0;
+                }
             }
+
+            // INNER-EDGE FILTERING APPLIES TO I4X4 MBS OR MBS THAT CODED COEFFICIENTS
+            this.mbFilter[(mbY & 1) * mbW + mbX] = (byte) ((seg << 2) | (isI4x4 ? 2 : 0) | (isI4x4 || coded ? 1 : 0));
+
+            // PER-MACROBLOCK EXHAUSTION CHECK (WHAT libwebp DOES): ONCE EITHER PARTITION IS
+            // SPENT THE REMAINING GRID WOULD BE SYNTHESISED FROM IMPLICIT ZERO BYTES, WHICH IS
+            // HOW A 2-BYTE TOKEN PARTITION "DECODES" A 64-MEGAPIXEL FRAME
+            if (hdrBr.eof() || tbr.eof())
+                throw new CodecException(DataTool.errCode(WaterMedia.ERR_VP8_DECODER_MACROBLOCK_EOF) + "Failed to decode the VP8 frame due to truncated bitstream, bool decoder ran past partition end at macroblock "
+                        + mbX + "," + mbY + " of " + mbW + "x" + mbH);
         }
     }
 
-    // RFC6386 SECTION 13: COEFFICIENT DECODING; type IS 0=Y_AFTER_Y2, 1=Y2, 2=UV OR 3=Y_I4X4
-    private static int decodeCoeffs(final VP8BoolDecoder br, final short[] coeffs, final int[][][][] probs,
-                                    final int type, final int first, final int dcQ, final int acQ, int ctx) {
-        int nz = 0;
-        boolean prevZero = false;
-
-        for (int n = first; n < COEFF_BANDS.length; n++) {
-            final int band = COEFF_BANDS[n];
-            final int[] p = probs[type][band][Math.min(ctx, 2)];
-
-            // AFTER A ZERO TOKEN THE EOB BRANCH IS SKIPPED: ONLY THE ZERO/NON-ZERO DECISION IS CODED
-            if (!prevZero && !br.readBool(p[0])) break;
-            final int token = br.readBool(p[1]) ? decodeTokenVal(br, p) : 0;
-            prevZero = token == 0;
-            if (token != 0) {
-                final int sign = br.readBool(128) ? -1 : 1;
-                coeffs[ZIGZAG[n]] = (short) (token * (n == 0 ? dcQ : acQ) * sign);
-                nz++;
+    // RFC6386 SECTION 13: TOKENS OF ONE BLOCK FROM POSITION first, type 0=Y_AFTER_Y2, 1=Y2, 2=UV OR 3=Y_I4X4. RETURNS THE
+    // POSITION AFTER THE LAST TOKEN (LIBWEBP GetCoeffs): first WHEN THE BLOCK IS EMPTY, 16 AFTER A RUN OF ZEROS TO THE END
+    private static int decodeCoeffs(final VP8BoolDecoder br, final int[] probs, final int type, final short[] out,
+                                    final int first, final int dcQ, final int acQ, final int ctx) {
+        final int typeBase = type * TYPE_PROBS;
+        int p = typeBase + COEFF_BANDS[first] * BAND_PROBS + ctx * NODES;
+        for (int n = first; n < 16; n++) {
+            if (!br.readBool(probs[p])) return n;
+            // AFTER A ZERO TOKEN THE EOB BRANCH IS SKIPPED: ONLY THE ZERO/NON-ZERO DECISION IS CODED, IN CONTEXT 0
+            while (!br.readBool(probs[p + 1])) {
+                if (++n == 16) return 16;
+                p = typeBase + COEFF_BANDS[n] * BAND_PROBS;
             }
-            // THE NEXT CONTEXT: 0 AFTER A ZERO TOKEN, 1 AFTER A ONE, 2 AFTER ANYTHING LARGER
-            ctx = Math.min(token, 2);
+            // THE NEXT CONTEXT IS 1 AFTER A ONE AND 2 AFTER ANYTHING LARGER
+            final int v;
+            final int next;
+            if (!br.readBool(probs[p + 2])) {
+                v = 1;
+                next = NODES;
+            } else {
+                v = largeValue(br, probs, p);
+                next = 2 * NODES;
+            }
+            out[ZIGZAG[n]] = (short) ((br.readBool(128) ? -v : v) * (n == 0 ? dcQ : acQ));
+            p = typeBase + COEFF_BANDS[n + 1] * BAND_PROBS + next;
         }
-        return nz;
+        return 16;
     }
 
-    private static int decodeTokenVal(final VP8BoolDecoder br, final int[] p) {
-        if (!br.readBool(p[2])) return 1;
-        if (!br.readBool(p[3])) {
-            if (!br.readBool(p[4])) return 2;
-            return br.readBool(p[5]) ? 4 : 3;
+    // RFC6386 SECTION 13.2: TOKEN VALUES FROM 2 UP, DCT_CAT1 TO DCT_CAT6 WITH THEIR EXTRA BITS
+    private static int largeValue(final VP8BoolDecoder br, final int[] probs, final int p) {
+        if (!br.readBool(probs[p + 3])) {
+            if (!br.readBool(probs[p + 4])) return 2;
+            return br.readBool(probs[p + 5]) ? 4 : 3;
         }
-        if (!br.readBool(p[6])) {
-            if (!br.readBool(p[7])) return 5 + readExtra(br, PCAT1);
+        if (!br.readBool(probs[p + 6])) {
+            if (!br.readBool(probs[p + 7])) return 5 + readExtra(br, PCAT1);
             return 7 + readExtra(br, PCAT2);
         }
-        final int b1 = br.readBool(p[8]) ? 1 : 0;
-        final int b0 = br.readBool(p[9 + b1]) ? 1 : 0;
-        final int cat = 2 * b1 + b0;
-        return CATEGORY_BASE[cat + 2] + readExtra(br, CATEGORY_PROBS[cat + 2]);
+        final int b1 = br.readBool(probs[p + 8]) ? 1 : 0;
+        final int b0 = br.readBool(probs[p + 9 + b1]) ? 1 : 0;
+        final int cat = 2 * b1 + b0 + 2;
+        return CATEGORY_BASE[cat] + readExtra(br, CATEGORY_PROBS[cat]);
     }
 
     private static int readExtra(final VP8BoolDecoder br, final int[] probs) {
         int v = 0;
-        for (final int prob: probs) {
-            if (prob == 0) break;
-            v = (v << 1) | (br.readBool(prob) ? 1 : 0);
-        }
+        for (final int prob: probs) v = (v << 1) | (br.readBool(prob) ? 1 : 0);
         return v;
     }
 
@@ -596,6 +590,22 @@ public final class VP8LossyDecoder {
         }
     }
 
+    // ADDS THE RESIDUAL OF A BLOCK WHOSE TOKENS END AT pos. WITH ONLY THE DC SET (POSITION 1 OR LESS) THE FULL TRANSFORM
+    // ADDS (dc + 4) >> 3 TO EVERY PIXEL, SO THAT IS ALL IT COMPUTES (LIBWEBP TransformDC)
+    private static void addResidual(final short[] c, final int pos, final byte[] dst, final int off, final int str, final int[] t) {
+        if (pos > 1) {
+            inverseDCT(c, dst, off, str, t);
+            return;
+        }
+        final int dc = (c[0] + 4) >> 3;
+        if (dc == 0) return;
+        for (int y = 0; y < 4; y++)
+            for (int x = 0; x < 4; x++) {
+                final int k = off + y * str + x;
+                dst[k] = (byte) MathUtil.clip255((dst[k] & 0xFF) + dc);
+            }
+    }
+
     private static void inverseDCT(final short[] c, final byte[] dst, final int off, final int str, final int[] t) {
         for (int i = 0; i < 4; i++) {
             final int c0 = c[i], c1 = c[4 + i], c2 = c[8 + i], c3 = c[12 + i];
@@ -631,11 +641,57 @@ public final class VP8LossyDecoder {
     }
 
     // RFC6386 SECTION 12: INTRAFRAME PREDICTION
-    // A BORDER ROW OR COLUMN OF sz BYTES; LIBWEBP USES 127 FOR THE TOP ROW (mbY=0) AND 129 FOR THE LEFT COLUMN (mbX=0)
-    private static byte[] fillBorder(final int sz, final int val) {
-        final byte[] border = new byte[sz];
-        Arrays.fill(border, (byte) val);
-        return border;
+    // PREDICTS A WHOLE sz x sz BLOCK (THE 16X16 LUMA OR AN 8X8 CHROMA PLANE) FROM THE UNFILTERED ROW ABOVE AND COLUMN TO
+    // THE LEFT, OR THE LIBWEBP BORDERS WHERE THEY ARE MISSING: 127 ABOVE THE FRAME, 129 LEFT OF IT
+    private void predictBlock(final MBMode mode, final byte[] dst, final int off, final int str, final int sz,
+                              final boolean hasAbove, final boolean hasLeft) {
+        final byte[] above = this.above;
+        final byte[] left = this.left;
+        if (hasAbove) System.arraycopy(dst, off - str, above, 0, sz);
+        else Arrays.fill(above, 0, sz, (byte) 127);
+        if (hasLeft) getLeft(dst, off, str, sz, left);
+        else Arrays.fill(left, 0, sz, (byte) 129);
+        final int tl = hasAbove ? (hasLeft ? (dst[off - str - 1] & 0xFF) : 129) : 127;
+
+        switch (mode) {
+            case DC -> {
+                // LIBWEBP CheckMode: DC USES ONLY REAL NEIGHBORS, NOT BORDER VALUES
+                int sum = 0, cnt = 0;
+                if (hasAbove) {
+                    for (int i = 0; i < sz; i++) sum += above[i] & 0xFF;
+                    cnt += sz;
+                }
+                if (hasLeft) {
+                    for (int i = 0; i < sz; i++) sum += left[i] & 0xFF;
+                    cnt += sz;
+                }
+                fill(dst, off, str, sz, (byte) (cnt > 0 ? (sum + cnt / 2) / cnt : 128));
+            }
+            case V -> {
+                for (int y = 0; y < sz; y++) System.arraycopy(above, 0, dst, off + y * str, sz);
+            }
+            case H -> {
+                for (int y = 0; y < sz; y++) Arrays.fill(dst, off + y * str, off + y * str + sz, left[y]);
+            }
+            case TM -> {
+                for (int y = 0; y < sz; y++)
+                    for (int x = 0; x < sz; x++)
+                        dst[off + y * str + x] = (byte) MathUtil.clip255((left[y] & 0xFF) + (above[x] & 0xFF) - tl);
+            }
+        }
+    }
+
+    // PREDICTS SUBBLOCK (i, j) OF THE I4X4 MACROBLOCK AT yOff FROM ITS 8 ABOVE (WITH ABOVE-RIGHT), 4 LEFT AND TOP-LEFT
+    // SAMPLES, USING THE SAME 127/129 BORDERS AT THE FRAME EDGES
+    private void predictSubblock(final SubMode mode, final byte[] pln, final int yOff, final int sOff, final int str,
+                                 final int mbX, final int mbY, final int mbW, final int i, final int j) {
+        final byte[] above = this.above;
+        final byte[] left = this.left;
+        if (mbY > 0 || j > 0) getAbove8Sub(pln, sOff, str, i == 3 && mbX == mbW - 1, mbY, i, yOff, above);
+        else Arrays.fill(above, 0, 8, (byte) 127);
+        if (mbX > 0 || i > 0) getLeft(pln, sOff, str, 4, left);
+        else Arrays.fill(left, 0, 4, (byte) 129);
+        predict4(mode, pln, sOff, str, above, left, subTl(mbX, mbY, i, j, pln, sOff, str));
     }
 
     // COMPUTE TOP-LEFT PIXEL FOR I4X4 SUBBLOCK, MATCHING LIBWEBP BORDER INIT
@@ -647,10 +703,8 @@ public final class VP8LossyDecoder {
         return 129;                 // LEFT BORDER (mbX=0, i=0)
     }
 
-    private static void getAbove(final byte[] pln, final int off, final int str, final int sz, final byte[] out) {
-        System.arraycopy(pln, off - str, out, 0, sz);
-    }
-
+    // THE 4 SAMPLES ABOVE A SUBBLOCK AND THE 4 ABOVE-RIGHT. THE RIGHT COLUMN OF SUBBLOCKS TAKES ITS ABOVE-RIGHT FROM THE
+    // MACROBLOCK ROW ABOVE (127 ON THE FIRST ROW, PIXEL 15 REPEATED ON THE LAST COLUMN)
     private static void getAbove8Sub(final byte[] pln, final int off, final int str, final boolean rightEdgeMB, final int mbY, final int sbCol, final int yOff, final byte[] out) {
         System.arraycopy(pln, off - str, out, 0, 4);
 
@@ -672,41 +726,6 @@ public final class VP8LossyDecoder {
         for (int i = 0; i < sz; i++) out[i] = pln[off + i * str - 1];
     }
 
-    // PREDICTS A WHOLE sz x sz BLOCK: THE 16X16 LUMA OR AN 8X8 CHROMA PLANE OF THE MACROBLOCK
-    private static void predictBlock(final MBMode mode, final byte[] dst, final int off, final int str, final int sz,
-                                     final byte[] above, final byte[] left, final int tl,
-                                     final boolean hasAbove, final boolean hasLeft) {
-        switch (mode) {
-            case DC -> {
-                // LIBWEBP CheckMode: DC USES ONLY REAL NEIGHBORS, NOT BORDER VALUES
-                int sum = 0, cnt = 0;
-                if (hasAbove) {
-                    for (int i = 0; i < sz; i++) sum += above[i] & 0xFF;
-                    cnt += sz;
-                }
-                if (hasLeft) {
-                    for (int i = 0; i < sz; i++) sum += left[i] & 0xFF;
-                    cnt += sz;
-                }
-                fill(dst, off, str, sz, (byte) (cnt > 0 ? (sum + cnt / 2) / cnt : 128));
-            }
-            case V -> {
-                for (int y = 0; y < sz; y++) System.arraycopy(above, 0, dst, off + y * str, sz);
-            }
-            case H -> {
-                for (int y = 0; y < sz; y++) {
-                    final byte v = left[y];
-                    for (int x = 0; x < sz; x++) dst[off + y * str + x] = v;
-                }
-            }
-            case TM -> {
-                for (int y = 0; y < sz; y++)
-                    for (int x = 0; x < sz; x++)
-                        dst[off + y * str + x] = (byte) MathUtil.clip255((left[y] & 0xFF) + (above[x] & 0xFF) - tl);
-            }
-        }
-    }
-
     private static void predict4(final SubMode mode, final byte[] dst, final int off, final int str, final byte[] above, final byte[] left, final int tl) {
         switch (mode) {
             case B_DC -> predDC4(dst, off, str, above, left);
@@ -723,36 +742,22 @@ public final class VP8LossyDecoder {
     }
 
     private static void predDC4(final byte[] dst, final int off, final int str, final byte[] above, final byte[] left) {
-        int sum = 0, cnt = 0;
-        if (above != null) {
-            for (int i = 0; i < 4; i++) sum += above[i] & 0xFF;
-            cnt += 4;
-        }
-        if (left != null) {
-            for (int i = 0; i < 4; i++) sum += left[i] & 0xFF;
-            cnt += 4;
-        }
-        fill(dst, off, str, 4, (byte) (cnt > 0 ? (sum + cnt / 2) / cnt : 128));
+        int sum = 4;
+        for (int i = 0; i < 4; i++) sum += (above[i] & 0xFF) + (left[i] & 0xFF);
+        fill(dst, off, str, 4, (byte) (sum >> 3));
     }
 
     private static void predTM4(final byte[] dst, final int off, final int str, final byte[] above, final byte[] left, final int tl) {
         for (int y = 0; y < 4; y++)
-            for (int x = 0; x < 4; x++) {
-                final int av = above != null ? (above[x] & 0xFF) : 128;
-                final int lv = left != null ? (left[y] & 0xFF) : 128;
-                dst[off + y * str + x] = (byte) MathUtil.clip255(av + lv - tl);
-            }
+            for (int x = 0; x < 4; x++)
+                dst[off + y * str + x] = (byte) MathUtil.clip255((above[x] & 0xFF) + (left[y] & 0xFF) - tl);
     }
 
     private static void predVE4(final byte[] dst, final int off, final int str, final byte[] above, final int tl) {
-        if (above == null) {
-            fill(dst, off, str, 4, (byte) 128);
-            return;
-        }
         final byte s0 = (byte) avg3(tl, above[0] & 0xFF, above[1] & 0xFF);
         final byte s1 = (byte) avg3(above[0] & 0xFF, above[1] & 0xFF, above[2] & 0xFF);
         final byte s2 = (byte) avg3(above[1] & 0xFF, above[2] & 0xFF, above[3] & 0xFF);
-        final byte s3 = (byte) avg3(above[2] & 0xFF, above[3] & 0xFF, above.length > 4 ? (above[4] & 0xFF) : (above[3] & 0xFF));
+        final byte s3 = (byte) avg3(above[2] & 0xFF, above[3] & 0xFF, above[4] & 0xFF);
         for (int y = 0; y < 4; y++) {
             final int row = off + y * str;
             dst[row] = s0;
@@ -763,40 +768,26 @@ public final class VP8LossyDecoder {
     }
 
     private static void predHE4(final byte[] dst, final int off, final int str, final byte[] left, final int tl) {
-        if (left == null) {
-            fill(dst, off, str, 4, (byte) 128);
-            return;
-        }
         final byte s0 = (byte) avg3(tl, left[0] & 0xFF, left[1] & 0xFF);
         final byte s1 = (byte) avg3(left[0] & 0xFF, left[1] & 0xFF, left[2] & 0xFF);
         final byte s2 = (byte) avg3(left[1] & 0xFF, left[2] & 0xFF, left[3] & 0xFF);
         final byte s3 = (byte) avg3(left[2] & 0xFF, left[3] & 0xFF, left[3] & 0xFF);
-        for (int x = 0; x < 4; x++) dst[off + x] = s0;
-        for (int x = 0; x < 4; x++) dst[off + str + x] = s1;
-        for (int x = 0; x < 4; x++) dst[off + 2 * str + x] = s2;
-        for (int x = 0; x < 4; x++) dst[off + 3 * str + x] = s3;
+        Arrays.fill(dst, off, off + 4, s0);
+        Arrays.fill(dst, off + str, off + str + 4, s1);
+        Arrays.fill(dst, off + 2 * str, off + 2 * str + 4, s2);
+        Arrays.fill(dst, off + 3 * str, off + 3 * str + 4, s3);
     }
 
+    // THE DIAGONAL READS UP TO THREE SAMPLES PAST THE CORNER, CLAMPED TO THE LAST OF THE 8 ABOVE SAMPLES
     private static void predLD4(final byte[] dst, final int off, final int str, final byte[] above) {
-        if (above == null) {
-            fill(dst, off, str, 4, (byte) 128);
-            return;
-        }
-        // THE DIAGONAL READS UP TO THREE SAMPLES PAST THE CORNER, CLAMPED TO THE LAST ABOVE SAMPLE
-        final int last = above.length - 1;
         for (int y = 0; y < 4; y++)
             for (int x = 0; x < 4; x++) {
                 final int idx = x + y;
-                dst[off + y * str + x] = (byte) avg3(above[Math.min(idx, last)] & 0xFF,
-                        above[Math.min(idx + 1, last)] & 0xFF, above[Math.min(idx + 2, last)] & 0xFF);
+                dst[off + y * str + x] = (byte) avg3(above[idx] & 0xFF, above[idx + 1] & 0xFF, above[Math.min(idx + 2, 7)] & 0xFF);
             }
     }
 
     private static void predRD4(final byte[] dst, final int off, final int str, final byte[] above, final byte[] left, final int tl) {
-        if (above == null || left == null) {
-            fill(dst, off, str, 4, (byte) 128);
-            return;
-        }
         final int l0 = left[0] & 0xFF;
         final int l1 = left[1] & 0xFF;
         final int l2 = left[2] & 0xFF;
@@ -817,10 +808,6 @@ public final class VP8LossyDecoder {
     }
 
     private static void predVR4(final byte[] dst, final int off, final int str, final byte[] above, final byte[] left, final int tl) {
-        if (above == null || left == null) {
-            fill(dst, off, str, 4, (byte) 128);
-            return;
-        }
         final int l0 = left[0] & 0xFF, l1 = left[1] & 0xFF, l2 = left[2] & 0xFF;
         final int a0 = above[0] & 0xFF, a1 = above[1] & 0xFF, a2 = above[2] & 0xFF, a3 = above[3] & 0xFF;
         dst[off] = (byte) avg2(tl, a0);
@@ -842,15 +829,8 @@ public final class VP8LossyDecoder {
     }
 
     private static void predVL4(final byte[] dst, final int off, final int str, final byte[] above) {
-        if (above == null) {
-            fill(dst, off, str, 4, (byte) 128);
-            return;
-        }
         final int a0 = above[0] & 0xFF, a1 = above[1] & 0xFF, a2 = above[2] & 0xFF, a3 = above[3] & 0xFF;
-        final int a4 = above.length > 4 ? (above[4] & 0xFF) : a3;
-        final int a5 = above.length > 5 ? (above[5] & 0xFF) : a4;
-        final int a6 = above.length > 6 ? (above[6] & 0xFF) : a5;
-        final int a7 = above.length > 7 ? (above[7] & 0xFF) : a6;
+        final int a4 = above[4] & 0xFF, a5 = above[5] & 0xFF, a6 = above[6] & 0xFF, a7 = above[7] & 0xFF;
         dst[off] = (byte) avg2(a0, a1);
         dst[off + 1] = (byte) avg2(a1, a2);
         dst[off + 2] = (byte) avg2(a2, a3);
@@ -870,10 +850,6 @@ public final class VP8LossyDecoder {
     }
 
     private static void predHD4(final byte[] dst, final int off, final int str, final byte[] above, final byte[] left, final int tl) {
-        if (above == null || left == null) {
-            fill(dst, off, str, 4, (byte) 128);
-            return;
-        }
         final int l0 = left[0] & 0xFF, l1 = left[1] & 0xFF, l2 = left[2] & 0xFF, l3 = left[3] & 0xFF;
         final int a0 = above[0] & 0xFF, a1 = above[1] & 0xFF, a2 = above[2] & 0xFF;
         dst[off] = (byte) avg2(tl, l0);
@@ -895,10 +871,6 @@ public final class VP8LossyDecoder {
     }
 
     private static void predHU4(final byte[] dst, final int off, final int str, final byte[] left) {
-        if (left == null) {
-            fill(dst, off, str, 4, (byte) 128);
-            return;
-        }
         final int l0 = left[0] & 0xFF, l1 = left[1] & 0xFF, l2 = left[2] & 0xFF, l3 = left[3] & 0xFF;
         dst[off] = (byte) avg2(l0, l1);
         dst[off + 1] = (byte) avg3(l0, l1, l2);
@@ -918,10 +890,207 @@ public final class VP8LossyDecoder {
         dst[off + 3 * str + 3] = (byte) l3;
     }
 
+    // RFC6386 SECTION 15: FILTERS ONE MACROBLOCK ROW IN RASTER ORDER. EACH MACROBLOCK RUNS ITS LEFT EDGE, INNER VERTICAL
+    // EDGES, TOP EDGE AND INNER HORIZONTAL EDGES IN THAT ORDER. LUMA AND CHROMA ARE INDEPENDENT PLANES
+    private void filterRow(final State st, final int mbY, final int mbW, final int yStr, final int uvStr) {
+        final byte[] yPln = this.yPln;
+        final byte[] uPln = this.uPln;
+        final byte[] vPln = this.vPln;
+        final int row = (mbY & 1) * mbW;
+        for (int mbX = 0; mbX < mbW; mbX++) {
+            final int info = this.mbFilter[row + mbX];
+            final boolean isI4x4 = (info & 2) != 0;
+            final boolean inner = (info & 1) != 0;
+
+            // PER-SEGMENT FILTER LEVEL (MATCHING LIBWEBP PrecomputeFilterStrengths)
+            int level;
+            if (st.segEnabled) {
+                level = st.segLoop[info >> 2];
+                if (!st.segAbsMode) level += st.loopLvl;
+            } else {
+                level = st.loopLvl;
+            }
+            if (st.useLfDelta) {
+                level += st.refLfDelta[0]; // refLfDelta[0] FOR INTRA FRAME
+                if (isI4x4) level += st.modeLfDelta[0];
+            }
+            level = MathUtil.clamp(level, 0, 63);
+            if (level == 0) continue;
+
+            int iLim = level;
+            final int shrp = st.sharpLvl;
+            if (shrp > 0) {
+                iLim >>= (shrp > 4) ? 2 : 1;
+                if (iLim > 9 - shrp) iLim = 9 - shrp;
+            }
+            if (iLim < 1) iLim = 1;
+
+            final int limit = 2 * level + iLim;
+            final int mbLim = limit + 4;
+            // KEY FRAME HIGH EDGE VARIANCE THRESHOLD
+            final int hevThr = (level >= 40) ? 2 : (level >= 15) ? 1 : 0;
+
+            final int yOff = mbY * 16 * yStr + mbX * 16;
+            final int uvOff = mbY * 8 * uvStr + mbX * 8;
+
+            // A VERTICAL EDGE STEPS 1 ACROSS AND THE STRIDE ALONG, A HORIZONTAL EDGE THE OTHER WAY ROUND
+            if (st.filterSimple) {
+                if (mbX > 0) filterSimple(yPln, yOff, 1, yStr, mbLim);
+                if (inner) for (int k = 4; k < 16; k += 4) filterSimple(yPln, yOff + k, 1, yStr, limit);
+                if (mbY > 0) filterSimple(yPln, yOff, yStr, 1, mbLim);
+                if (inner) for (int k = 4; k < 16; k += 4) filterSimple(yPln, yOff + k * yStr, yStr, 1, limit);
+            } else {
+                if (mbX > 0) filterEdge(yPln, yOff, 1, yStr, 16, iLim, mbLim, hevThr);
+                if (inner) for (int k = 4; k < 16; k += 4) filterInner(yPln, yOff + k, 1, yStr, 16, iLim, limit, hevThr);
+                if (mbY > 0) filterEdge(yPln, yOff, yStr, 1, 16, iLim, mbLim, hevThr);
+                if (inner) for (int k = 4; k < 16; k += 4) filterInner(yPln, yOff + k * yStr, yStr, 1, 16, iLim, limit, hevThr);
+
+                if (mbX > 0) {
+                    filterEdge(uPln, uvOff, 1, uvStr, 8, iLim, mbLim, hevThr);
+                    filterEdge(vPln, uvOff, 1, uvStr, 8, iLim, mbLim, hevThr);
+                }
+                if (inner) {
+                    filterInner(uPln, uvOff + 4, 1, uvStr, 8, iLim, limit, hevThr);
+                    filterInner(vPln, uvOff + 4, 1, uvStr, 8, iLim, limit, hevThr);
+                }
+                if (mbY > 0) {
+                    filterEdge(uPln, uvOff, uvStr, 1, 8, iLim, mbLim, hevThr);
+                    filterEdge(vPln, uvOff, uvStr, 1, 8, iLim, mbLim, hevThr);
+                }
+                if (inner) {
+                    filterInner(uPln, uvOff + 4 * uvStr, uvStr, 1, 8, iLim, limit, hevThr);
+                    filterInner(vPln, uvOff + 4 * uvStr, uvStr, 1, 8, iLim, limit, hevThr);
+                }
+            }
+        }
+    }
+
+    // RFC6386 SECTION 15.2: SIMPLE FILTER OF THE 16 LUMA PIXELS ALONG AN EDGE, WHERE step CROSSES THE EDGE AND along WALKS IT
+    private static void filterSimple(final byte[] p, final int off, final int step, final int along, final int lim) {
+        for (int i = 0, idx = off; i < 16; i++, idx += along) {
+            final int p1 = p[idx - 2 * step] & 0xFF, p0 = p[idx - step] & 0xFF;
+            final int q0 = p[idx] & 0xFF, q1 = p[idx + step] & 0xFF;
+            if (Math.abs(p0 - q0) * 2 + Math.abs(p1 - q1) / 2 <= lim) commonAdjust(p, idx, step, p1, p0, q0, q1, true);
+        }
+    }
+
+    // RFC6386 SECTION 15.3: NORMAL FILTER ACROSS A SUBBLOCK EDGE INSIDE A MACROBLOCK
+    private static void filterInner(final byte[] p, final int off, final int step, final int along, final int len,
+                                    final int iLim, final int eLim, final int hevThr) {
+        for (int i = 0, idx = off; i < len; i++, idx += along) {
+            final int p3 = p[idx - 4 * step] & 0xFF, p2 = p[idx - 3 * step] & 0xFF, p1 = p[idx - 2 * step] & 0xFF, p0 = p[idx - step] & 0xFF;
+            final int q0 = p[idx] & 0xFF, q1 = p[idx + step] & 0xFF, q2 = p[idx + 2 * step] & 0xFF, q3 = p[idx + 3 * step] & 0xFF;
+            if (!filterYes(iLim, eLim, p3, p2, p1, p0, q0, q1, q2, q3)) continue;
+            final boolean hv = hev(hevThr, p1, p0, q0, q1);
+            final int a = (commonAdjust(p, idx, step, p1, p0, q0, q1, hv) + 1) >> 1;
+            if (!hv) {
+                p[idx - 2 * step] = (byte) MathUtil.clip255(p1 + a);
+                p[idx + step] = (byte) MathUtil.clip255(q1 - a);
+            }
+        }
+    }
+
+    // RFC6386 SECTION 15.3: NORMAL FILTER ACROSS A MACROBLOCK EDGE, SIX TAPS UNLESS THE EDGE VARIANCE IS HIGH
+    private static void filterEdge(final byte[] p, final int off, final int step, final int along, final int len,
+                                   final int iLim, final int eLim, final int hevThr) {
+        for (int i = 0, idx = off; i < len; i++, idx += along) {
+            final int p3 = p[idx - 4 * step] & 0xFF, p2 = p[idx - 3 * step] & 0xFF, p1 = p[idx - 2 * step] & 0xFF, p0 = p[idx - step] & 0xFF;
+            final int q0 = p[idx] & 0xFF, q1 = p[idx + step] & 0xFF, q2 = p[idx + 2 * step] & 0xFF, q3 = p[idx + 3 * step] & 0xFF;
+            if (!filterYes(iLim, eLim, p3, p2, p1, p0, q0, q1, q2, q3)) continue;
+            if (hev(hevThr, p1, p0, q0, q1)) {
+                commonAdjust(p, idx, step, p1, p0, q0, q1, true);
+                continue;
+            }
+            // w IS ABOUT TWICE THE EDGE STEP, AND THE THREE PIXEL PAIRS MOVE BY ABOUT 3/7, 2/7 AND 1/7 OF IT
+            final int w = clampS8(clampS8(p1 - q1) + 3 * (q0 - p0));
+            final int a0 = (27 * w + 63) >> 7;
+            final int a1 = (18 * w + 63) >> 7;
+            final int a2 = (9 * w + 63) >> 7;
+            p[idx - 3 * step] = (byte) MathUtil.clip255(p2 + a2);
+            p[idx - 2 * step] = (byte) MathUtil.clip255(p1 + a1);
+            p[idx - step] = (byte) MathUtil.clip255(p0 + a0);
+            p[idx] = (byte) MathUtil.clip255(q0 - a0);
+            p[idx + step] = (byte) MathUtil.clip255(q1 - a1);
+            p[idx + 2 * step] = (byte) MathUtil.clip255(q2 - a2);
+        }
+    }
+
+    // RFC6386 common_adjust: MOVES p0 AND q0 TOWARDS EACH OTHER (USING THE OUTER TAPS p1 - q1 WHEN outer) AND RETURNS THE
+    // q0 STEP. THE STEPS ARE CLAMPED TO A SIGNED BYTE BEFORE THE DIVISION BY 8, SO THEY STAY IN [-16, 15] (LIBWEBP VP8ksclip2)
+    private static int commonAdjust(final byte[] p, final int idx, final int step, final int p1, final int p0, final int q0, final int q1, final boolean outer) {
+        final int a = (outer ? clampS8(p1 - q1) : 0) + 3 * (q0 - p0);
+        final int a1 = MathUtil.clamp((a + 4) >> 3, -16, 15);
+        final int a2 = MathUtil.clamp((a + 3) >> 3, -16, 15);
+        p[idx - step] = (byte) MathUtil.clip255(p0 + a2);
+        p[idx] = (byte) MathUtil.clip255(q0 - a1);
+        return a1;
+    }
+
+    private static boolean filterYes(final int iLim, final int eLim, final int p3, final int p2, final int p1, final int p0, final int q0, final int q1, final int q2, final int q3) {
+        return (Math.abs(p0 - q0) * 2 + Math.abs(p1 - q1) / 2) <= eLim
+                && Math.abs(p3 - p2) <= iLim && Math.abs(p2 - p1) <= iLim && Math.abs(p1 - p0) <= iLim
+                && Math.abs(q3 - q2) <= iLim && Math.abs(q2 - q1) <= iLim && Math.abs(q1 - q0) <= iLim;
+    }
+
+    private static boolean hev(final int thr, final int p1, final int p0, final int q0, final int q1) {
+        return Math.abs(p1 - p0) > thr || Math.abs(q1 - q0) > thr;
+    }
+
+    // VP8 IS BT.601 LIMITED RANGE, CONVERTED HERE BECAUSE PICTURE DECODERS HAND OUT BGRA OR GRAY, NEVER PLANAR YUV, SO
+    // EVERY ENGINE SHOWS THE SAME COLORS. CHROMA IS POINT-SAMPLED: ONE U/V PAIR AND ITS TERMS SERVE TWO PIXELS OF A ROW.
+    // EACH TERM CARRIES CLIP_OFFSET << 8, SO (LUMA + TERM) >> 8 LANDS STRAIGHT ON ITS CLIP ENTRY
+    private void convert(final int[] out, final int w, final int y0, final int y1, final int yStr, final int uvStr) {
+        final byte[] yPln = this.yPln;
+        final byte[] uPln = this.uPln;
+        final byte[] vPln = this.vPln;
+        final int even = w & ~1;
+        final int bias = 128 + (CLIP_OFFSET << 8);
+        for (int py = y0; py < y1; py++) {
+            final int yRow = py * yStr;
+            final int uvRow = (py >> 1) * uvStr;
+            final int dst = py * w;
+            for (int px = 0, c = uvRow; px < even; px += 2, c++) {
+                final int d = (uPln[c] & 0xFF) - 128;
+                final int e = (vPln[c] & 0xFF) - 128;
+                final int rTerm = 409 * e + bias;
+                final int gTerm = bias - 100 * d - 208 * e;
+                final int bTerm = 516 * d + bias;
+                out[dst + px] = argb(yPln[yRow + px], rTerm, gTerm, bTerm);
+                out[dst + px + 1] = argb(yPln[yRow + px + 1], rTerm, gTerm, bTerm);
+            }
+            // AN ODD WIDTH LEAVES THE LAST PIXEL ALONE WITH ITS CHROMA PAIR
+            if (even < w) {
+                final int d = (uPln[uvRow + (even >> 1)] & 0xFF) - 128;
+                final int e = (vPln[uvRow + (even >> 1)] & 0xFF) - 128;
+                out[dst + even] = argb(yPln[yRow + even], 409 * e + bias, bias - 100 * d - 208 * e, 516 * d + bias);
+            }
+        }
+    }
+
+    // UTILITY
+    // LAYS A [TYPE][BAND][CONTEXT][NODE] PROBABILITY TABLE OUT FLAT, IN ITS NESTED ORDER
+    private static int[] flatten(final int[][][][] table) {
+        final int[] flat = new int[4 * TYPE_PROBS];
+        int k = 0;
+        for (final int[][][] type: table)
+            for (final int[][] band: type)
+                for (final int[] ctx: band)
+                    for (final int prob: ctx) flat[k++] = prob;
+        return flat;
+    }
+
+    // ONE OPAQUE PIXEL: (298 * (Y - 16) + CHROMA TERM) >> 8 PER CHANNEL, THE TERMS CARRYING THE + 128 ROUNDING AND THE CLIP OFFSET
+    private static int argb(final byte y, final int rTerm, final int gTerm, final int bTerm) {
+        final int luma = 298 * ((y & 0xFF) - 16);
+        return 0xFF00_0000 | CLIP[(luma + rTerm) >> 8] << 16 | CLIP[(luma + gTerm) >> 8] << 8 | CLIP[(luma + bTerm) >> 8];
+    }
+
+    private static int clampS8(final int v) {
+        return v < -128 ? -128 : (Math.min(v, 127));
+    }
+
     private static void fill(final byte[] dst, final int off, final int str, final int sz, final byte v) {
-        for (int y = 0; y < sz; y++)
-            for (int x = 0; x < sz; x++)
-                dst[off + y * str + x] = v;
+        for (int y = 0; y < sz; y++) Arrays.fill(dst, off + y * str, off + y * str + sz, v);
     }
 
     private static int avg2(final int a, final int b) {
@@ -945,232 +1114,6 @@ public final class VP8LossyDecoder {
             case 7 -> a2;
             default -> a3;
         };
-    }
-
-    // RFC6386 SECTION 15: LOOP FILTER
-    private static void applyLoopFilter(final State st, final byte[] yPln, final byte[] uPln, final byte[] vPln,
-                                        final int yStr, final int uvStr, final int mbW, final int mbH, final boolean keyFrame) {
-        for (int mbY = 0; mbY < mbH; mbY++) {
-            for (int mbX = 0; mbX < mbW; mbX++) {
-                final int mbIdx = mbY * mbW + mbX;
-                final int seg = st.mbSeg[mbIdx];
-                final int isI4x4 = st.mbIsI4x4[mbIdx];
-                final boolean fInner = st.mbFInner[mbIdx] != 0;
-
-                // COMPUTE PER-SEGMENT FILTER LEVEL (MATCHING LIBWEBP PrecomputeFilterStrengths)
-                int level;
-                if (st.segEnabled) {
-                    level = st.segLoop[seg];
-                    if (!st.segAbsMode) level += st.loopLvl;
-                } else {
-                    level = st.loopLvl;
-                }
-                if (st.useLfDelta) {
-                    level += st.refLfDelta[0]; // refLfDelta[0] FOR INTRA FRAME
-                    if (isI4x4 != 0) level += st.modeLfDelta[0];
-                }
-                level = Math.max(0, Math.min(63, level));
-                if (level == 0) continue;
-
-                int iLim = level;
-                final int shrp = st.sharpLvl;
-                if (shrp > 0) {
-                    iLim >>= (shrp > 4) ? 2 : 1;
-                    if (iLim > 9 - shrp) iLim = 9 - shrp;
-                }
-                if (iLim < 1) iLim = 1;
-
-                final int limit = 2 * level + iLim;
-                final int mbLim = limit + 4;
-                final int hevThr = keyFrame ? ((level >= 40) ? 2 : (level >= 15) ? 1 : 0)
-                        : ((level >= 40) ? 3 : (level >= 20) ? 2 : (level >= 15) ? 1 : 0);
-
-                final int yOff = mbY * 16 * yStr + mbX * 16;
-                final int uvOff = mbY * 8 * uvStr + mbX * 8;
-
-                if (st.filterSimple) {
-                    if (mbX > 0) filterSimpleV(yPln, yOff, yStr, mbLim);
-                    if (fInner) {
-                        filterSimpleV(yPln, yOff + 4, yStr, limit);
-                        filterSimpleV(yPln, yOff + 8, yStr, limit);
-                        filterSimpleV(yPln, yOff + 12, yStr, limit);
-                    }
-                    if (mbY > 0) filterSimpleH(yPln, yOff, yStr, mbLim);
-                    if (fInner) {
-                        filterSimpleH(yPln, yOff + 4 * yStr, yStr, limit);
-                        filterSimpleH(yPln, yOff + 8 * yStr, yStr, limit);
-                        filterSimpleH(yPln, yOff + 12 * yStr, yStr, limit);
-                    }
-                } else {
-                    if (mbX > 0) filterMBV(yPln, yOff, yStr, 16, iLim, mbLim, hevThr);
-                    if (fInner) {
-                        filterSubV(yPln, yOff + 4, yStr, 16, iLim, limit, hevThr);
-                        filterSubV(yPln, yOff + 8, yStr, 16, iLim, limit, hevThr);
-                        filterSubV(yPln, yOff + 12, yStr, 16, iLim, limit, hevThr);
-                    }
-                    if (mbY > 0) filterMBH(yPln, yOff, yStr, 16, iLim, mbLim, hevThr);
-                    if (fInner) {
-                        filterSubH(yPln, yOff + 4 * yStr, yStr, 16, iLim, limit, hevThr);
-                        filterSubH(yPln, yOff + 8 * yStr, yStr, 16, iLim, limit, hevThr);
-                        filterSubH(yPln, yOff + 12 * yStr, yStr, 16, iLim, limit, hevThr);
-                    }
-
-                    if (mbX > 0) filterMBV(uPln, uvOff, uvStr, 8, iLim, mbLim, hevThr);
-                    if (fInner) filterSubV(uPln, uvOff + 4, uvStr, 8, iLim, limit, hevThr);
-                    if (mbY > 0) filterMBH(uPln, uvOff, uvStr, 8, iLim, mbLim, hevThr);
-                    if (fInner) filterSubH(uPln, uvOff + 4 * uvStr, uvStr, 8, iLim, limit, hevThr);
-
-                    if (mbX > 0) filterMBV(vPln, uvOff, uvStr, 8, iLim, mbLim, hevThr);
-                    if (fInner) filterSubV(vPln, uvOff + 4, uvStr, 8, iLim, limit, hevThr);
-                    if (mbY > 0) filterMBH(vPln, uvOff, uvStr, 8, iLim, mbLim, hevThr);
-                    if (fInner) filterSubH(vPln, uvOff + 4 * uvStr, uvStr, 8, iLim, limit, hevThr);
-                }
-            }
-        }
-    }
-
-    private static void filterSimpleV(final byte[] p, final int off, final int str, final int lim) {
-        for (int i = 0; i < 16; i++) {
-            final int idx = off + i * str;
-            final int p1 = p[idx - 2] & 0xFF, p0 = p[idx - 1] & 0xFF;
-            final int q0 = p[idx] & 0xFF, q1 = p[idx + 1] & 0xFF;
-            if ((Math.abs(p0 - q0) * 2 + Math.abs(p1 - q1) / 2) <= lim) {
-                final int a = clampS8(p1 - q1) + 3 * (q0 - p0);
-                final int a1 = clampS8((a + 4) >> 3);
-                final int a2 = clampS8((a + 3) >> 3);
-                p[idx - 1] = (byte) MathUtil.clip255(p0 + a2);
-                p[idx] = (byte) MathUtil.clip255(q0 - a1);
-            }
-        }
-    }
-
-    private static void filterSimpleH(final byte[] p, final int off, final int str, final int lim) {
-        for (int i = 0; i < 16; i++) {
-            final int idx = off + i;
-            final int p1 = p[idx - 2 * str] & 0xFF, p0 = p[idx - str] & 0xFF;
-            final int q0 = p[idx] & 0xFF, q1 = p[idx + str] & 0xFF;
-            if ((Math.abs(p0 - q0) * 2 + Math.abs(p1 - q1) / 2) <= lim) {
-                final int a = clampS8(p1 - q1) + 3 * (q0 - p0);
-                final int a1 = clampS8((a + 4) >> 3);
-                final int a2 = clampS8((a + 3) >> 3);
-                p[idx - str] = (byte) MathUtil.clip255(p0 + a2);
-                p[idx] = (byte) MathUtil.clip255(q0 - a1);
-            }
-        }
-    }
-
-    private static boolean filterYes(final int iLim, final int eLim, final int p3, final int p2, final int p1, final int p0, final int q0, final int q1, final int q2, final int q3) {
-        return (Math.abs(p0 - q0) * 2 + Math.abs(p1 - q1) / 2) <= eLim
-                && Math.abs(p3 - p2) <= iLim && Math.abs(p2 - p1) <= iLim && Math.abs(p1 - p0) <= iLim
-                && Math.abs(q3 - q2) <= iLim && Math.abs(q2 - q1) <= iLim && Math.abs(q1 - q0) <= iLim;
-    }
-
-    private static boolean hev(final int thr, final int p1, final int p0, final int q0, final int q1) {
-        return Math.abs(p1 - p0) > thr || Math.abs(q1 - q0) > thr;
-    }
-
-    private static int clampS8(final int v) {
-        return v < -128 ? -128 : (Math.min(v, 127));
-    }
-
-    private static void filterSubV(final byte[] p, final int off, final int str, final int len, final int iLim, final int eLim, final int hevThr) {
-        for (int i = 0; i < len; i++) {
-            final int idx = off + i * str;
-            final int p3 = p[idx - 4] & 0xFF, p2 = p[idx - 3] & 0xFF, p1 = p[idx - 2] & 0xFF, p0 = p[idx - 1] & 0xFF;
-            final int q0 = p[idx] & 0xFF, q1 = p[idx + 1] & 0xFF, q2 = p[idx + 2] & 0xFF, q3 = p[idx + 3] & 0xFF;
-            if (filterYes(iLim, eLim, p3, p2, p1, p0, q0, q1, q2, q3)) {
-                final boolean hv = hev(hevThr, p1, p0, q0, q1);
-                final int a = (hv ? clampS8(p1 - q1) : 0) + 3 * (q0 - p0);
-                final int a1 = clampS8((a + 4) >> 3);
-                final int a2 = clampS8((a + 3) >> 3);
-                p[idx - 1] = (byte) MathUtil.clip255(p0 + a2);
-                p[idx] = (byte) MathUtil.clip255(q0 - a1);
-                if (!hv) {
-                    final int a3 = (a1 + 1) >> 1;
-                    p[idx - 2] = (byte) MathUtil.clip255(p1 + a3);
-                    p[idx + 1] = (byte) MathUtil.clip255(q1 - a3);
-                }
-            }
-        }
-    }
-
-    private static void filterSubH(final byte[] p, final int off, final int str, final int len, final int iLim, final int eLim, final int hevThr) {
-        for (int i = 0; i < len; i++) {
-            final int idx = off + i;
-            final int p3 = p[idx - 4 * str] & 0xFF, p2 = p[idx - 3 * str] & 0xFF, p1 = p[idx - 2 * str] & 0xFF, p0 = p[idx - str] & 0xFF;
-            final int q0 = p[idx] & 0xFF, q1 = p[idx + str] & 0xFF, q2 = p[idx + 2 * str] & 0xFF, q3 = p[idx + 3 * str] & 0xFF;
-            if (filterYes(iLim, eLim, p3, p2, p1, p0, q0, q1, q2, q3)) {
-                final boolean hv = hev(hevThr, p1, p0, q0, q1);
-                final int a = (hv ? clampS8(p1 - q1) : 0) + 3 * (q0 - p0);
-                final int a1 = clampS8((a + 4) >> 3);
-                final int a2 = clampS8((a + 3) >> 3);
-                p[idx - str] = (byte) MathUtil.clip255(p0 + a2);
-                p[idx] = (byte) MathUtil.clip255(q0 - a1);
-                if (!hv) {
-                    final int a3 = (a1 + 1) >> 1;
-                    p[idx - 2 * str] = (byte) MathUtil.clip255(p1 + a3);
-                    p[idx + str] = (byte) MathUtil.clip255(q1 - a3);
-                }
-            }
-        }
-    }
-
-    private static void filterMBV(final byte[] p, final int off, final int str, final int len, final int iLim, final int eLim, final int hevThr) {
-        for (int i = 0; i < len; i++) {
-            final int idx = off + i * str;
-            final int p3 = p[idx - 4] & 0xFF, p2 = p[idx - 3] & 0xFF, p1 = p[idx - 2] & 0xFF, p0 = p[idx - 1] & 0xFF;
-            final int q0 = p[idx] & 0xFF, q1 = p[idx + 1] & 0xFF, q2 = p[idx + 2] & 0xFF, q3 = p[idx + 3] & 0xFF;
-            if (filterYes(iLim, eLim, p3, p2, p1, p0, q0, q1, q2, q3)) {
-                if (!hev(hevThr, p1, p0, q0, q1)) {
-                    final int p0s = p0 - 128, p1s = p1 - 128, q0s = q0 - 128, q1s = q1 - 128;
-                    final int w = clampS8(clampS8(p1s - q1s) + 3 * (q0s - p0s));
-                    int a = clampS8((27 * w + 63) >> 7);
-                    p[idx - 1] = (byte) MathUtil.clip255((p0s + a) + 128);
-                    p[idx] = (byte) MathUtil.clip255((q0s - a) + 128);
-                    a = clampS8((18 * w + 63) >> 7);
-                    p[idx - 2] = (byte) MathUtil.clip255((p1s + a) + 128);
-                    p[idx + 1] = (byte) MathUtil.clip255((q1s - a) + 128);
-                    a = clampS8((9 * w + 63) >> 7);
-                    p[idx - 3] = (byte) MathUtil.clip255((p2 - 128 + a) + 128);
-                    p[idx + 2] = (byte) MathUtil.clip255((q2 - 128 - a) + 128);
-                } else {
-                    final int a = clampS8(p1 - q1) + 3 * (q0 - p0);
-                    final int a1 = clampS8((a + 4) >> 3);
-                    final int a2 = clampS8((a + 3) >> 3);
-                    p[idx - 1] = (byte) MathUtil.clip255(p0 + a2);
-                    p[idx] = (byte) MathUtil.clip255(q0 - a1);
-                }
-            }
-        }
-    }
-
-    private static void filterMBH(final byte[] p, final int off, final int str, final int len, final int iLim, final int eLim, final int hevThr) {
-        for (int i = 0; i < len; i++) {
-            final int idx = off + i;
-            final int p3 = p[idx - 4 * str] & 0xFF, p2 = p[idx - 3 * str] & 0xFF, p1 = p[idx - 2 * str] & 0xFF, p0 = p[idx - str] & 0xFF;
-            final int q0 = p[idx] & 0xFF, q1 = p[idx + str] & 0xFF, q2 = p[idx + 2 * str] & 0xFF, q3 = p[idx + 3 * str] & 0xFF;
-            if (filterYes(iLim, eLim, p3, p2, p1, p0, q0, q1, q2, q3)) {
-                if (!hev(hevThr, p1, p0, q0, q1)) {
-                    final int p0s = p0 - 128, p1s = p1 - 128, q0s = q0 - 128, q1s = q1 - 128;
-                    final int w = clampS8(clampS8(p1s - q1s) + 3 * (q0s - p0s));
-                    int a = clampS8((27 * w + 63) >> 7);
-                    p[idx - str] = (byte) MathUtil.clip255((p0s + a) + 128);
-                    p[idx] = (byte) MathUtil.clip255((q0s - a) + 128);
-                    a = clampS8((18 * w + 63) >> 7);
-                    p[idx - 2 * str] = (byte) MathUtil.clip255((p1s + a) + 128);
-                    p[idx + str] = (byte) MathUtil.clip255((q1s - a) + 128);
-                    a = clampS8((9 * w + 63) >> 7);
-                    p[idx - 3 * str] = (byte) MathUtil.clip255((p2 - 128 + a) + 128);
-                    p[idx + 2 * str] = (byte) MathUtil.clip255((q2 - 128 - a) + 128);
-                } else {
-                    final int a = clampS8(p1 - q1) + 3 * (q0 - p0);
-                    final int a1 = clampS8((a + 4) >> 3);
-                    final int a2 = clampS8((a + 3) >> 3);
-                    p[idx - str] = (byte) MathUtil.clip255(p0 + a2);
-                    p[idx] = (byte) MathUtil.clip255(q0 - a1);
-                }
-            }
-        }
     }
 
     // NESTED TYPES
@@ -1201,10 +1144,9 @@ public final class VP8LossyDecoder {
         int p0Sz, w, h, hdrSz;
     }
 
-    // MUTABLE DECODE STATE OF ONE FRAME: THE COMPRESSED HEADER FIELDS AND THE PER-MACROBLOCK LOOP FILTER INPUTS
+    // COMPRESSED HEADER FIELDS OF ONE FRAME. segQ HOLDS THE Y1 DC/AC, Y2 DC/AC AND UV DC/AC STEPS PER SEGMENT
     private static final class State {
         int[][] segQ = new int[4][6];
-        int[][][][] coeffProbs;
         boolean segEnabled, segUpdMap, segAbsMode, useSkip;
         int[] segQuant = new int[4];
         int[] segLoop = new int[4];
@@ -1214,7 +1156,5 @@ public final class VP8LossyDecoder {
         int loopLvl, sharpLvl;
         int[] refLfDelta = new int[4];
         int[] modeLfDelta = new int[4];
-        // PER-MB INFO FOR LOOP FILTER (STORED DURING DECODE, USED DURING FILTER)
-        int[] mbSeg, mbIsI4x4, mbFInner;
     }
 }

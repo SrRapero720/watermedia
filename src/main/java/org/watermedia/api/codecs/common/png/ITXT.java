@@ -17,7 +17,7 @@ public record ITXT(String keyword, boolean compressed, int compressionMethod,
                    String languageTag, String translatedKeyword, byte[] textData) implements IChunk {
     public static final int SIGNATURE = 0x69_54_58_74; // "iTXt"
     // CAP DECOMPRESSED TEXT: A FEW COMPRESSED BYTES CAN INFLATE TO GIGABYTES (DECOMPRESSION BOMB)
-    private static final int MAX_DECOMPRESSED_BYTES = 2 * 1_024 * 1_024;
+    public static final int MAX_DECOMPRESSED_BYTES = 2 * 1_024 * 1_024;
 
     /** Reads a complete iTXt chunk (length, type, data and CRC) from the buffer. */
     public static ITXT read(final ByteBuffer buffer) throws IOException {

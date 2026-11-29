@@ -38,8 +38,6 @@ public final class WebPReader extends ImageReader {
     private static final ByteOrder LE = ByteOrder.LITTLE_ENDIAN;
 
     // SECURITY CAPS
-    // AN ANMF FRAME COSTS A FULL-CANVAS COMPOSITE AND COPY WHATEVER ITS SIZE: BOUNDED PER PASS, AS IN GifReader
-    private static final int MAX_FRAMES = 4_096;
     // METADATA LIVES AS LONG AS THE READER: A LARGER ICCP, EXIF OR XMP CHUNK IS SKIPPED, NOT REJECTED
     private static final int MAX_METADATA_BYTES = 8 << 20;
 
@@ -68,13 +66,21 @@ public final class WebPReader extends ImageReader {
     private ByteBuffer alpha;
     private boolean delivered;
 
-    // ANIMATIONS: COMPOSITING TARGETS, ALLOCATED ON THE FIRST FRAME SO A VP8X DECLARING A CANVAS BUT NO FRAME COSTS NOTHING
-    private int[] canvas;
-    private ByteBuffer directOut;
+    // DECODE STATE REUSED BY EVERY FRAME AND REPLAY: THE PIXELS OF THE LATEST BITSTREAM AND THE VP8 PLANES
+    private int[] pixels;
+    private VP8LossyDecoder lossy;
+
+    // DELIVERY: ALLOCATED ON THE FIRST DECODED FRAME, SO A VP8X DECLARING A CANVAS BUT NO FRAME COSTS NOTHING
+    private int[] canvas;                  // ANIMATIONS ONLY: THE COMPOSITED CANVAS
+    private ByteBuffer directOut;          // THE DELIVERED BGRA FRAME, ALREADY IN ITS EXIF ORIENTATION
     private IntBuffer directOutInts;
     private ByteBuffer pendingFrame;       // BODY OF THE ANMF CHUNK hasMore() LOCATED
     private int frames;                    // FRAMES YIELDED IN THE CURRENT PASS
-    private ByteBuffer oriented;           // EXIF-REMAPPED DELIVERY TARGET, ALLOCATED ON THE FIRST FRAME WHEN THE TAG IS NOT 1
+    // RECTANGLE CHANGED AFTER THE LAST HAND-OFF, HANDED OFF WITH THE NEXT FRAME
+    private int disposedX;
+    private int disposedY;
+    private int disposedW;
+    private int disposedH;
 
     public WebPReader(final ByteBuffer data) throws IOException { this(data, null); }
 
@@ -113,7 +119,7 @@ public final class WebPReader extends ImageReader {
             default -> throw new CodecException(DataTool.errCode(WaterMedia.ERR_WEBPREADER_FIRST_CHUNK) + "Failed to read the WebP header due to unknown first chunk: " + FourCC.fourCCString(header.fourCC()));
         }
 
-        // CENTRAL SIZE GATE BEFORE ANY ALLOCATION: SIMPLE VP8 CAN DECLARE 0, AND THE 24-BIT VP8X AXES
+        // CENTRAL SIZE CHECK BEFORE ANY ALLOCATION: SIMPLE VP8 CAN DECLARE 0, AND THE 24-BIT VP8X AXES
         // MULTIPLY INTO GB-SCALE BUFFERS FROM A FEW-BYTE FILE
         if (!Limits.fits(width, height))
             throw new CodecException(DataTool.errCode(WaterMedia.ERR_WEBPREADER_DIMENSIONS) + "Failed to read the WEBP header due to invalid dimensions: " + width + "x" + height
@@ -160,8 +166,8 @@ public final class WebPReader extends ImageReader {
             final Chunk c = chunk(this.data);
             if (c.fourCC() != FourCC.ANMF) continue;
             // COUNTED ONCE PER FRAME: pendingFrame ABSORBS REPEATED hasNext() CALLS
-            if (++this.frames > MAX_FRAMES)
-                throw new CodecException(DataTool.errCode(WaterMedia.ERR_WEBPREADER_FRAME_LIMIT) + "Failed to read the WEBP animation due to frame count over the limit: " + this.frames + " (max " + MAX_FRAMES + ")");
+            if (++this.frames > Limits.MAX_FRAMES)
+                throw new CodecException(DataTool.errCode(WaterMedia.ERR_WEBPREADER_FRAME_LIMIT) + "Failed to read the WEBP animation due to frame count over the limit: " + this.frames + " (max " + Limits.MAX_FRAMES + ")");
             this.pendingFrame = this.data.slice(c.at(), c.size());
         }
         return this.pendingFrame != null;
@@ -173,33 +179,48 @@ public final class WebPReader extends ImageReader {
             final ByteBuffer anmf = this.pendingFrame;
             this.pendingFrame = null;
             this.decodeAnimFrame(anmf);
-            return this.orient(this.directOut);
+            return this.directOut;
         }
         this.delivered = true;
-        LOGGER.debug(IT, "Decoding static {} frame {}x{} (alpha chunk={})",
-                FourCC.fourCCString(this.bitstreamFourCC), this.canvasWidth, this.canvasHeight, this.alpha != null);
-        final ByteBuffer frame;
-        if (this.bitstreamFourCC == FourCC.VP8L) {
-            frame = DataTool.bgraToBuffer(VP8LosslessDecoder.decode(vp8lBody(this.bitstream, this.canvasWidth, this.canvasHeight), this.canvasWidth, this.canvasHeight));
-        } else {
-            frame = VP8LossyDecoder.decodeToBgra(this.bitstream, this.canvasWidth, this.canvasHeight, this.repairWarned);
-            if (this.alpha != null && this.alpha.hasRemaining())
-                AlphaDecoder.applyAlpha(frame, AlphaDecoder.decode(this.alpha, this.canvasWidth, this.canvasHeight));
+        // A STILL DECODES ONCE: A REPLAY AFTER reset() HANDS BACK THE SAME BYTES, AND THE DECODE STATE IS DROPPED
+        if (this.directOut == null) {
+            LOGGER.debug(IT, "Decoding static {} frame {}x{} (alpha chunk={})",
+                    FourCC.fourCCString(this.bitstreamFourCC), this.canvasWidth, this.canvasHeight, this.alpha != null);
+            final int[] decoded = this.decodeBitstream(this.bitstreamFourCC, this.bitstream, this.alpha, this.canvasWidth, this.canvasHeight);
+            this.directOut = ByteBuffer.allocateDirect(this.canvasWidth * this.canvasHeight * 4).order(LE);
+            this.directOutInts = this.directOut.asIntBuffer();
+            this.handOff(decoded, 0, 0, this.canvasWidth, this.canvasHeight);
+            this.pixels = null;
+            this.lossy = null;
         }
-        frame.position(0).limit(this.canvasWidth * this.canvasHeight * 4);
-        return this.orient(frame);
+        return this.directOut.clear();
     }
 
     @Override
     protected boolean rewind() {
         // STILLS KEEP THEIR BITSTREAM SLICED, SO ONLY THE DELIVERY FLAG MATTERS; THE ANIMATED CANVAS RESTARTS
-        // FULLY TRANSPARENT (THE ANIM BACKGROUND COLOR IS ONLY A HINT AND IS NEVER APPLIED)
+        // FULLY TRANSPARENT (THE ANIM BACKGROUND COLOR IS ONLY A HINT AND IS NEVER APPLIED), SO THE WHOLE CANVAS IS HANDED OFF AGAIN
         this.data.position(this.bodyStart);
         this.delivered = false;
         this.pendingFrame = null;
         this.frames = 0; // THE FRAME CAP BOUNDS ONE PASS, NOT THE LIFETIME OF A FOREVER-LOOPING READER
+        this.disposedX = 0;
+        this.disposedY = 0;
+        this.disposedW = this.canvasWidth;
+        this.disposedH = this.canvasHeight;
         if (this.canvas != null) Arrays.fill(this.canvas, 0);
         return true;
+    }
+
+    @Override
+    protected void dispose() {
+        // A CLOSED READER THE HOST KEEPS AROUND MUST NOT PIN ITS CANVAS, PLANES OR DIRECT BUFFERS
+        this.pixels = null;
+        this.lossy = null;
+        this.canvas = null;
+        this.directOut = null;
+        this.directOutInts = null;
+        this.pendingFrame = null;
     }
 
     // DECODE
@@ -242,20 +263,18 @@ public final class WebPReader extends ImageReader {
         }
         if (frameBits == null || !frameBits.hasRemaining()) throw new CodecException(DataTool.errCode(WaterMedia.ERR_WEBPREADER_ANMF_NO_SUBCHUNK) + "Failed to read ANMF due to missing VP8/VP8L sub-chunk");
 
+        LOGGER.debug(IT, "Decoding ANMF: codec={} pos=({},{}) size={}x{} duration={}ms blend={} dispose={} alpha={}",
+                FourCC.fourCCString(frameFourCC), frameX, frameY, frameW, frameH, duration, blend, dispose, frameAlpha != null);
+        // THE FRAME DECODES BEFORE THE CANVAS EXISTS, SO A REFUSED FIRST FRAME NEVER PAYS FOR IT
+        final int[] pixels = this.decodeBitstream(frameFourCC, frameBits, frameAlpha, frameW, frameH);
         if (this.canvas == null) {
             this.canvas = new int[this.canvasWidth * this.canvasHeight];
             this.directOut = ByteBuffer.allocateDirect(this.canvas.length * 4).order(LE);
             this.directOutInts = this.directOut.asIntBuffer();
-        }
-        LOGGER.debug(IT, "Decoding ANMF: codec={} pos=({},{}) size={}x{} duration={}ms blend={} dispose={} alpha={}",
-                FourCC.fourCCString(frameFourCC), frameX, frameY, frameW, frameH, duration, blend, dispose, frameAlpha != null);
-
-        final int[] pixels;
-        if (frameFourCC == FourCC.VP8L) {
-            pixels = VP8LosslessDecoder.decode(vp8lBody(frameBits, frameW, frameH), frameW, frameH);
-        } else {
-            pixels = VP8LossyDecoder.decode(frameBits, frameW, frameH, this.repairWarned);
-            if (frameAlpha != null && frameAlpha.hasRemaining()) AlphaDecoder.applyAlpha(pixels, AlphaDecoder.decode(frameAlpha, frameW, frameH));
+            this.disposedX = 0;
+            this.disposedY = 0;
+            this.disposedW = this.canvasWidth;
+            this.disposedH = this.canvasHeight;
         }
 
         // COMPOSITE: THE RECTANGLE WAS PROVEN INSIDE THE CANVAS, SO NO ROW NEEDS CLIPPING
@@ -268,19 +287,54 @@ public final class WebPReader extends ImageReader {
             }
             for (int x = 0; x < frameW; x++) this.canvas[dst + x] = DataTool.blendOver(pixels[src + x], this.canvas[dst + x]);
         }
-        Canvas.write(this.canvas, this.canvas.length, this.directOutInts, this.directOut);
+        // HAND OFF THE RECTANGLE THE PREVIOUS DISPOSAL CLEARED AND THIS FRAME'S, EACH ON ITS OWN, SO TWO DISTANT
+        // RECTANGLES NEVER COST THE CANVAS BETWEEN THEM
+        this.handOff(this.canvas, this.disposedX, this.disposedY, this.disposedW, this.disposedH);
+        this.handOff(this.canvas, frameX, frameY, frameW, frameH);
         // AN ANIMATION OF ONE FRAME IS A STILL IMAGE: ITS ANMF DURATION TIMES NOTHING
-        this.delayMs = this.scan.frameCount() > 1 ? duration : 0L;
-        // DISPOSAL CLEARS THE RECTANGLE TO TRANSPARENT FOR THE NEXT FRAME
+        this.delayMs = this.scan.frameCount() > 1 ? Limits.delay(duration) : 0L;
+        // DISPOSAL CLEARS THE RECTANGLE TO TRANSPARENT FOR THE NEXT FRAME, WHICH HANDS IT OFF
+        this.disposedX = frameX;
+        this.disposedY = frameY;
+        this.disposedW = dispose ? frameW : 0;
+        this.disposedH = dispose ? frameH : 0;
         if (dispose) Canvas.fill(this.canvas, this.canvasWidth, this.canvasHeight, frameX, frameY, frameW, frameH, 0);
     }
 
-    // DELIVERS THE FRAME REMAPPED INTO ITS EXIF ORIENTATION; THE TARGET IS ALLOCATED ONCE AND REUSED PER FRAME
-    private ByteBuffer orient(final ByteBuffer frame) {
-        if (this.orientation == 1) return frame;
-        if (this.oriented == null) this.oriented = ByteBuffer.allocateDirect(this.canvasWidth * this.canvasHeight * 4).order(LE);
-        DataTool.orient(frame, this.oriented, this.canvasWidth, this.canvasHeight, 4, this.orientation);
-        return this.oriented;
+    // DECODES ONE VP8 OR VP8L BITSTREAM, WITH ITS OPTIONAL ALPH PLANE, INTO THE REUSED PIXEL ARRAY AT STRIDE width
+    private int[] decodeBitstream(final int fourCC, final ByteBuffer bits, final ByteBuffer alphaPlane, final int width, final int height) throws CodecException {
+        if (fourCC == FourCC.VP8L) return this.pixels = VP8LosslessDecoder.decode(vp8lBody(bits, width, height), width, height, this.pixels);
+        if (this.lossy == null) this.lossy = new VP8LossyDecoder();
+        this.pixels = this.lossy.decode(bits, width, height, this.repairWarned, this.pixels);
+        if (alphaPlane != null && alphaPlane.hasRemaining()) AlphaDecoder.applyAlpha(this.pixels, AlphaDecoder.decode(alphaPlane, width, height));
+        return this.pixels;
+    }
+
+    // HANDS A CHANGED RECTANGLE OF A CANVAS-SIZED PICTURE OFF AS BGRA, ROTATED INTO ITS EXIF ORIENTATION (THE MAPPING OF
+    // DataTool.orient): SOURCE PIXEL (sx, sy) LANDS AT base + sx * dx + sy * dy, SO A SMALL FRAME NEVER RE-ORIENTS THE CANVAS
+    private void handOff(final int[] src, final int x, final int y, final int w, final int h) {
+        final int cw = this.canvasWidth;
+        final int ch = this.canvasHeight;
+        if (this.orientation == 1) {
+            Canvas.write(src, cw, ch, x, y, w, h, this.directOutInts, this.directOut);
+            return;
+        }
+        final int ow = this.orientation >= 5 ? ch : cw;
+        final int base, dx, dy;
+        switch (this.orientation) {
+            case 2 -> { base = cw - 1; dx = -1; dy = ow; }
+            case 3 -> { base = (ch - 1) * ow + cw - 1; dx = -1; dy = -ow; }
+            case 4 -> { base = (ch - 1) * ow; dx = 1; dy = -ow; }
+            case 5 -> { base = 0; dx = ow; dy = 1; }
+            case 6 -> { base = ch - 1; dx = ow; dy = -1; }
+            case 7 -> { base = (cw - 1) * ow + ch - 1; dx = -ow; dy = -1; }
+            default -> { base = (cw - 1) * ow; dx = -ow; dy = 1; } // 8, Tiff.orientation CLAMPS THE TAG TO 1..8
+        }
+        for (int sy = Math.max(0, y), y1 = Math.min(ch, y + h); sy < y1; sy++) {
+            for (int sx = Math.max(0, x), x1 = Math.min(cw, x + w); sx < x1; sx++)
+                this.directOutInts.put(base + sx * dx + sy * dy, src[sy * cw + sx]);
+        }
+        this.directOut.position(0).limit(cw * ch * 4);
     }
 
     // CHUNK SCAN
@@ -292,7 +346,7 @@ public final class WebPReader extends ImageReader {
         int dropped = 0;
         try {
             // ONE FRAME PAST THE CAP IS ENOUGH: THE DECODER REFUSES THAT FRAME ANYWAY
-            while (buffer.hasRemaining() && delays.size() <= MAX_FRAMES) {
+            while (buffer.hasRemaining() && delays.size() <= Limits.MAX_FRAMES) {
                 final Chunk c = chunk(buffer);
                 final String key = switch (c.fourCC()) {
                     case FourCC.ICCP -> CodecsAPI.METAKEY_ICC_PROFILE;
@@ -302,7 +356,7 @@ public final class WebPReader extends ImageReader {
                 };
                 if (c.fourCC() == FourCC.ANMF) {
                     // EVERY ANMF COUNTS, EVEN A SHORT ONE THE DECODER WILL REFUSE, SO BOTH WALKS AGREE ON THE FRAME COUNT
-                    delays.add(c.size() >= ANMF_HEADER_BYTES ? DataTool.u24(buffer, c.at() + 12, LE) : 0L);
+                    delays.add(Limits.delay(c.size() >= ANMF_HEADER_BYTES ? DataTool.u24(buffer, c.at() + 12, LE) : 0L));
                 } else if (c.fourCC() == FourCC.ANIM && this.animated && loops < 0 && c.size() >= ANIM_BYTES) {
                     // THE SPEC IGNORES AN ANIM CHUNK WHEN THE VP8X ANIMATION FLAG IS CLEAR
                     loops = DataTool.u16(buffer, c.at() + 4, LE);
@@ -311,8 +365,10 @@ public final class WebPReader extends ImageReader {
                         dropped++;
                         continue;
                     }
-                    // SOME WRITERS KEEP JPEG'S "Exif\0\0" PREFIX; THE PUBLISHED EXIF STARTS AT ITS TIFF HEADER
-                    final int skip = key.equals(CodecsAPI.METAKEY_EXIF) && DataTool.startsWith(buffer, c.at(), EXIF_PREFIX) ? EXIF_PREFIX.length : 0;
+                    // SOME WRITERS KEEP JPEG'S "Exif\0\0" PREFIX, WHILE THE PUBLISHED EXIF STARTS AT ITS TIFF HEADER. THE PREFIX MUST LIE
+                    // INSIDE THE CHUNK: A SHORTER CHUNK WOULD MATCH ACROSS ITS PAD BYTE AND LEAVE A NEGATIVE PAYLOAD
+                    final int skip = key.equals(CodecsAPI.METAKEY_EXIF) && c.size() >= EXIF_PREFIX.length
+                            && DataTool.startsWith(buffer, c.at(), EXIF_PREFIX) ? EXIF_PREFIX.length : 0;
                     final byte[] payload = new byte[c.size() - skip];
                     buffer.get(c.at() + skip, payload);
                     this.metadata.put(key, payload);
@@ -387,14 +443,15 @@ public final class WebPReader extends ImageReader {
 
         private FourCC() {}
 
-        // DECODES THE FOUR LITTLE-ENDIAN ASCII BYTES OF A CHUNK IDENTIFIER
+        // DECODES THE FOUR LITTLE-ENDIAN ASCII BYTES OF A CHUNK IDENTIFIER. A BYTE OUTSIDE PRINTABLE ASCII BECOMES '?' SO A
+        // CRAFTED IDENTIFIER CANNOT BREAK A LOG LINE OR AN EXCEPTION MESSAGE
         static String fourCCString(final int fourCC) {
-            return new String(new char[] {
-                    (char) (fourCC & 0xFF),
-                    (char) ((fourCC >> 8) & 0xFF),
-                    (char) ((fourCC >> 16) & 0xFF),
-                    (char) ((fourCC >> 24) & 0xFF)
-            });
+            final char[] name = new char[4];
+            for (int i = 0; i < 4; i++) {
+                final int b = (fourCC >> (i * 8)) & 0xFF;
+                name[i] = b >= 0x20 && b <= 0x7E ? (char) b : '?';
+            }
+            return new String(name);
         }
     }
 }

@@ -9,9 +9,9 @@ final class VP8Tables {
     };
 
     // RFC6386 SECTION 13.3: COEFFICIENT POSITION TO BAND MAPPING
-    // BANDS GROUP COEFFICIENTS WITH SIMILAR STATISTICS
+    // BANDS GROUP COEFFICIENTS WITH SIMILAR STATISTICS. POSITION 16 IS A SENTINEL THE TOKEN AT POSITION 15 STEPS ONTO
     static final int[] COEFF_BANDS = {
-            0, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7
+            0, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7, 0
     };
 
     // RFC6386 SECTION 14.1: DC QUANTIZATION TABLE, INDEXED BY QUANTIZATION INDEX (0-127)
@@ -49,13 +49,13 @@ final class VP8Tables {
     static final int SINPI8SQRT2 = 35468;
 
     // RFC6386 SECTION 13.2: TOKEN CATEGORY PROBABILITIES
-    // EACH ARRAY CONTAINS PROBABILITIES FOR READING EXTRA BITS, TERMINATED BY 0
-    static final int[] PCAT1 = {159, 0};
-    static final int[] PCAT2 = {165, 145, 0};
-    static final int[] PCAT3 = {173, 148, 140, 0};
-    static final int[] PCAT4 = {176, 155, 140, 135, 0};
-    static final int[] PCAT5 = {180, 157, 141, 134, 130, 0};
-    static final int[] PCAT6 = {254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129, 0};
+    // ONE PROBABILITY PER EXTRA BIT OF THE CATEGORY, MOST SIGNIFICANT BIT FIRST
+    static final int[] PCAT1 = {159};
+    static final int[] PCAT2 = {165, 145};
+    static final int[] PCAT3 = {173, 148, 140};
+    static final int[] PCAT4 = {176, 155, 140, 135};
+    static final int[] PCAT5 = {180, 157, 141, 134, 130};
+    static final int[] PCAT6 = {254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129};
 
     // RFC6386 SECTION 13.2: CATEGORY BASE VALUES
     // TOKEN VALUE = CATEGORY_BASE[CAT] + EXTRA_BITS

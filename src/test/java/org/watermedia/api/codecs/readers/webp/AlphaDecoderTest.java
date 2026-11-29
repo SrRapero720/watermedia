@@ -8,7 +8,6 @@ import org.watermedia.api.codecs.UnsupportedFormatException;
 import org.watermedia.test.support.ImageBytes;
 
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -18,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 /**
  * Verifies {@link AlphaDecoder}: the ALPH header layout {@code [RESERVED:2][PREPROC:2][FILTER:2][COMPRESSION:2]}
  * (most significant bits first), the four inverse filters with their RFC 9649 edge predictions, alpha application
- * onto ARGB pixels and BGRA buffers, and the refusal paths.
+ * onto ARGB pixels, and the refusal paths.
  */
 @DisplayName("AlphaDecoder")
 public class AlphaDecoderTest {
@@ -85,17 +84,6 @@ public class AlphaDecoderTest {
             final int[] argb = { 0xFF_FF_00_00, 0xFF_00_FF_00, 0xFF_00_00_FF, 0xFF_FF_FF_00, 0xFF_00_FF_FF };
             AlphaDecoder.applyAlpha(argb, new byte[] { (byte) 100, (byte) 150, (byte) 200 });
             assertArrayEquals(new int[] { 0x64_FF_00_00, 0x96_00_FF_00, 0xC8_00_00_FF, 0xFF_FF_FF_00, 0xFF_00_FF_FF }, argb);
-        }
-
-        @Test
-        @DisplayName("applyAlpha writes only the alpha byte of each BGRA pixel")
-        void bgra() {
-            final ByteBuffer bgra = ByteBuffer.allocateDirect(3 * 4).order(ByteOrder.LITTLE_ENDIAN);
-            bgra.put(new byte[] { 0, 0, (byte) 255, (byte) 255, 0, (byte) 255, 0, (byte) 255, (byte) 255, 0, 0, (byte) 255 }).flip();
-            AlphaDecoder.applyAlpha(bgra, new byte[] { (byte) 128, (byte) 64, 0 });
-            final byte[] out = new byte[12];
-            bgra.get(0, out);
-            assertArrayEquals(new byte[] { 0, 0, (byte) 255, (byte) 128, 0, (byte) 255, 0, 64, (byte) 255, 0, 0, 0 }, out);
         }
     }
 
