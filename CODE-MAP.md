@@ -37,7 +37,9 @@ lists wave of 2026-11-17 (`player.whitelist`, `player.blacklist`, `WhitelistExce
 download wave of 2026-11-22 (`FFTranscoder`, `MediaDownloader`, `DownloadDialog`, `ChoiceGrid`, `Container.MP3`/`M4A`)
 and the working directory fix of 2026-11-22 (`AppEnvironment`: a jar in `mods` runs from the instance root, the app
 points WaterConfig at its home) and the demux fix of 2026-11-23 (no blocking packet put) and the seek rework of
-2026-11-27 (seek generations and floors, one reader per input, landings, buffering by the least buffered stream)
+2026-11-27 (seek generations and floors, one reader per input, landings, buffering by the least buffered stream) and
+the image decoder audit of 2026-11-29 (GIF, PNG and WebP: per-pass frame cap and delay floor in `Limits`, row-range
+hand-off, streaming PNG inflate, new GIF LZW, two-level VP8L tables, reusable VP8 decoder bit-exact with FFmpeg)
 folded in.
 Symbol names are exact; line numbers are omitted on purpose.
 Legend: ⚠ gotcha or hard rule, ↪ reuse pointer ("to do X use Y").
@@ -543,9 +545,11 @@ status queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. 
   (after filters), `pixelFormat()`, `scan()/repeat()/frameCount()/duration()/delays()/averageFps()/variableFrameRate()`,
   `delay()`, `metadata()` (fresh frozen snapshot), `addFilter(ReaderFilter)`, `hasNext()`, `next()` (decode → convert to
   the requested layout in a reused buffer → filters), `readAll()` (continues from the cursor, detaches copies, budget
-  check), `reset()` (false if the reader cannot rewind), `close()` (idempotent, only cross-thread method; `dispose()`
-  once). ⚠ `next()` buffers are reused: copy before the next call. Conversion: BGRA↔RGBA swizzle, GRAY→colour, colour→GRAY
-  BT.601 `(77r+150g+29b+128)>>8`.
+  check), `reset()` (false if the reader cannot rewind), `close()` (idempotent, only cross-thread method; a `next()`
+  that raced the close disposes again on the decoding thread and throws `IllegalStateException`, so every `dispose()`
+  must be idempotent). ⚠ `next()` buffers are reused and read-only for the caller: copy before the next call and never write into them,
+  because the animated readers only rewrite the rows the next frame changes. Conversion (through little-endian int views):
+  BGRA↔RGBA swizzle, GRAY→colour, colour→GRAY BT.601 `(77r+150g+29b+128)>>8`.
 - `ImageData(ByteBuffer[] frames, PixelFormat format, int width, int height, long[] delays, long duration, int repeat)`
   record: one tightly packed plane per frame, `REPEAT_FOREVER=0`, `duration(boolean repeatAware)`; nested
   `Scan(frameCount, delays, duration, repeat)` with `EMPTY` and `of(delays, repeat)`.
@@ -566,9 +570,15 @@ status queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. 
 - `BcReader(ByteBuffer)` + `common/dds/DdsHeader`: BC1/BC3/BC7 DX10 DDS texture arrays with an optional `WMTC` delay
   footer; `blocks()`, `next()` → `Block(blocks, delayMs)`. ⚠ Not wired into `CodecsAPI.reader` and no engine accepts
   BC formats (see `TODO.md`).
-- Helpers (`common/`): `Canvas.fill/restore/write` (ARGB `int[]` canvas compositing for animated readers), `Limits`
-  (`MAX_DIM=16_384`, `MAX_PIXELS=1<<26`, `fits(w,h)`), `Tiff.orientation(byte[])`, `Xmp.read(metadata, bytes)`
-  (string-search parser, `MAX_VALUES=64`, `MAX_VALUE_LENGTH=4096`).
+- Helpers (`common/`): `Canvas` (ARGB `int[]` canvas compositing for animated readers: `fill` a clipped rectangle,
+  `save` a clipped rectangle into a packed snapshot grown when needed, `restore` that packed snapshot, `write(canvas, w,
+  h, x, y, rw, rh, ints, bytes)` hands off only the clipped rectangle as little-endian BGRA (full rows as one copy),
+  every other pixel keeps the previous hand-off), `Limits` (`MAX_DIM=16_384`, `MAX_PIXELS=1<<26`, `fits(w,h)`, `MAX_FRAMES=4_096` frames per pass shared by
+  GIF/APNG/WebP, `delay(ms)` the browser floor `≤10 ms → 100 ms` of every multi-frame animation),
+  `Tiff.orientation(byte[])`, `Xmp.read(metadata, bytes)` (string-search parser, `MAX_VALUES=64`, `MAX_VALUE_LENGTH=4096`).
+  ↪ An animated reader hands off the rectangle the previous disposal changed and the frame rectangle with one
+  `Canvas.write` each (never their bounding box, which two distant rectangles would blow up to the canvas); the first
+  frame of a pass and the first frame after `rewind()` write the whole canvas.
 - Exceptions: `CodecException extends IOException` (sealed, malformed or over budget) permits
   `UnsupportedFormatException` (valid but unsupported).
 
@@ -577,23 +587,43 @@ status queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. 
 requested, and SVG yields RGBA when RGBA is requested (everything else is converted by `ImageReader.next()`).
 - `PngReader` (PNG 3rd edition + APNG): constructor `scan()` (frame count/delays/repeat from `acTL`/`fcTL` without CRC),
   `parseUntilFirstFrame()`, skips the default image of an animated stream (an `IDAT` ahead of the first `fcTL`; an
-  `fcTL` ahead of the `IDAT` makes it frame 0), allocates the ARGB canvas. `decode()`
-  collects `IDAT`/`fdAT` until the next `fcTL`/`IEND`, inflates with a reused `Inflater` (expected size gate →
-  `ERR_PNGREADER_INFLATE_OVERSIZE` "Failed to inflate the PNG image data due to size over the expected (N bytes)"),
-  unfilters (None/Sub/Up/Average/Paeth, Adam7), converts depths 1/2/4/8/16 (16 → 8), applies gamma LUT
-  (`gAMA`/`sRGB`/`cICP`, only when it differs from 2.2), optional bKGD flatten (`codecs.png.useBKGDChunk`), APNG
-  dispose (NONE/BACKGROUND/PREVIOUS) and blend (SOURCE/OVER via `DataTool.blendOver`), writes BGRA with `Canvas.write`.
-  CRC mismatch → `CodecException` when `codecs.png.failOnCorruptedData`. Caps: `MAX_ANCILLARY_CHUNKS=64`,
-  `MAX_ANCILLARY_BYTES=4 MiB`, `MAX_TEXT_ENTRIES=256`,
-  `MAX_TEXT_BYTES=4 MiB`; unknown critical chunk → `UnsupportedFormatException`; malformed ancillary chunks are skipped
-  (warn once `ancillaryWarned`). Metadata: every ancillary chunk mapped to `PNG_METAKEY_*`, iTXt `XML:com.adobe.xmp` →
-  `Xmp.read`. ⚠ `fcTL`/`fdAT` sequence numbers are not enforced; no frame-count cap (budget is `readAll`).
+  `fcTL` ahead of the `IDAT` makes it frame 0; the skipped default image is only CRC-checked, never copied or inflated),
+  validates bKGD against the palette. `decode()` checks the fcTL bounds, the declared frame count and
+  `Limits.MAX_FRAMES` per pass (`ERR_PNGREADER_FRAME_LIMIT`) before reading the frame, allocates the ARGB canvas and
+  its direct buffer on the first frame that carries data (a reader opened for its header costs nothing), then inflates
+  each `IDAT`/`fdAT` as it arrives straight from views of the source (`Inflater.setInput(ByteBuffer)`, one reused
+  `CRC32` per reader, no payload copy, no chunk list) into a stage of at most `STAGE_BYTES=256 KiB` that the scanlines
+  are copied from (row-sized inflate calls leave zlib's fast path), refuses more data than the frame needs
+  (`ERR_PNGREADER_INFLATE_OVERSIZE`), unfilters (None/Sub/Up/Average, branchless Paeth, Adam7), converts depths
+  1/2/4/8/16 (dedicated 16-bit writers read the high byte), applies an `int[256]` gamma LUT (`gAMA`/`sRGB`/`cICP`, only
+  when it differs from 2.2), optional bKGD flatten (`codecs.png.useBKGDChunk`). An APNG frame decodes into a packed
+  buffer sized to the frame (grown on a larger frame), then dispose (NONE/BACKGROUND/PREVIOUS, the PREVIOUS snapshot is
+  `Canvas.save` of the frame rectangle) and blend (SOURCE/OVER via `DataTool.blendOver`); the hand-off writes the
+  rectangle the previous disposal changed and the frame rectangle. Multi-frame delays go through `Limits.delay`. CRC mismatch →
+  `CodecException` when `codecs.png.failOnCorruptedData`, checked per data chunk as it inflates. Caps (every metadata
+  path charged before its work): `MAX_ANCILLARY_CHUNKS=64` and `MAX_ANCILLARY_BYTES=4 MiB` (unknown chunks, sPLT at
+  10/3 of its size, eXIf), `MAX_TEXT_ENTRIES=256` and `MAX_TEXT_BYTES=4 MiB` (tEXt, zTXt, iTXt, XMP; what inflated is
+  charged as soon as it is read, even when it is blank or dropped, a failed inflate spends what it was allowed, a spent
+  budget inflates nothing), only the first iCCP; tRNS and bKGD after the
+  constructor are ignored (the spec puts them before IDAT); unknown critical chunk → `UnsupportedFormatException`;
+  malformed ancillary chunks are skipped (warn once `ancillaryWarned`). Metadata: every ancillary chunk mapped to
+  `PNG_METAKEY_*`, iTXt `XML:com.adobe.xmp` → `Xmp.read`, tIME through `TIME.toLocalDateTime()` (a leap second reads
+  :59). `dispose()` drops the canvas, frame buffer, snapshot, direct buffer, row buffers and stage. ⚠ `fcTL`/`fdAT`
+  sequence numbers are not enforced.
 - `GifReader` (GIF87a/89a): `ScreenDescriptor`, global `ColorTable`, constructor `scan()` (delays, NETSCAPE/ANIMEXTS
   loop → repeat `n+1`, 0 = forever; comments and application extensions → metadata, caps `MAX_METADATA_RECORDS=1_024`,
-  `MAX_METADATA_BYTES=8 MiB`). `hasMore()` walks blocks (`MAX_FRAMES=4_096` per pass); `decode()`: `ImageDescriptor`,
-  local table, sub-blocks, LZW (2..8 bit min code, 12-bit codes, stack 4096, stale-table guard, truncation zero-fills),
-  disposal of the previous frame (2 → background/transparent, 3 → restore), interlace passes, delay `cs*10` with the
-  browser rule `≤10 ms → 100 ms`. Errors are all `CodecException`.
+  `MAX_METADATA_BYTES=8 MiB`). `hasMore()` walks blocks (`Limits.MAX_FRAMES` per pass); `decode()`: `ImageDescriptor`,
+  local table, sub-blocks, LZW (2..8 bit min code, 12-bit codes, the first code after a clear must be a literal so no
+  previous frame's entry is ever read, `ERR_GIFREADER_LZW_FIRST_CODE`): every dictionary string is a run
+  already written to the index scratch, stored as offset and length (`lzwOffset`/`lzwLength`), so a code is one copy
+  (by hand under `SHORT_RUN=16`, `System.arraycopy` above); the scratch is sized by `min(needed, dataBits / (minCode + 1)
+  * 4096)` and a stream that ends early paints only the indices it decoded (the rest of the frame keeps the canvas, like
+  browsers). Per-pass decode budget: LZW indices ≤ `MAX_PIXELS + 2 × frames × canvas` (`ERR_GIFREADER_DECODE_BUDGET`),
+  because `readAll()` charges canvas bytes and a frame far larger than a tiny canvas would hide its work. The canvas and
+  direct buffer are allocated on the first frame; disposal of the previous frame (2 → background/transparent, 3 → the
+  packed `Canvas.save` snapshot of its rectangle), interlace passes, hand-off of the disposed rectangle and the frame
+  rectangle, delay `Limits.delay(cs * 10)`.
+  `dispose()` drops the canvas, snapshot, direct buffer and scratch. Errors are all `CodecException`.
 - `NetpbmReader(ByteBuffer, version[, PixelFormat])`: P1..P6 plain/binary bitmap, grey and colour (maxval ≤ 65535 scaled
   to 8 bits) and P7 PAM tuple types `BLACKANDWHITE[_ALPHA]`, `GRAYSCALE[_ALPHA]`, `RGB[_ALPHA]` (others →
   `UnsupportedFormatException`); header caps 4 KiB plain / 64 KiB PAM; one image, no metadata. Nested
@@ -610,17 +640,35 @@ requested, and SVG yields RGBA when RGBA is requested (everything else is conver
   keeps the original value ⚠ do not rotate again), XMP, ICC (assembled from APP2 slices, not applied), comments.
 - `WebPReader`: RIFF chunks `VP8 ` (key frames only), `VP8L`, `VP8X` (+`ANIM`/`ANMF`, `ALPH`, `ICCP`, `EXIF`, `XMP`;
   ids in the nested `WebPReader.FourCC`);
-  `Limits.fits` before allocation, `MAX_FRAMES=4_096` per pass, `MAX_METADATA_BYTES=8 MiB`. Animation: per `ANMF`
-  decode, blend (`DataTool.blendOver`) or copy into the canvas, `Canvas.write`, dispose-to-transparent after writing;
-  ⚠ `ANIM` background colour is never applied and `rewind()` starts transparent. EXIF orientation applied via
-  `DataTool.orient` (VP8X only). `webp/lossless/VP8LosslessDecoder.decode(data, w, h)` (transforms PREDICTOR/COLOR/
-  SUBTRACT_GREEN/COLOR_INDEXING each at most once, as the nested `VP8LosslessDecoder.Transform`; colour cache 1..11
-  bits, meta prefix image, `HuffmanDecoder`/`HuffmanTable` LSB-first with 7-bit lookup building the nested
-  `VP8LosslessDecoder.HuffmanGroup`, `LZ77` distance map, gates `MAX_GROUPS=4_096`, `MIN_GROUP_BITS=20`,
-  `MAX_FILL_PIXELS=1<<24`, `MAX_COPY_LENGTH=4_096`); `webp/lossy/VP8LossyDecoder.decode[ToBgra]` (RFC 6386 key frames:
-  segmentation, `VP8BoolDecoder` with `MAX_PAD_BYTES=16` EOF latch, token partitions, intra prediction, IDCT/WHT, loop
-  filter, `DataTool.yuvToBgra`; `codecs.vp8.brokenTokens` tolerates bad partition sizes); `AlphaDecoder.decode/applyAlpha`
-  (raw or VP8L-compressed alpha, filters none/horizontal/vertical/gradient).
+  `Limits.fits` before allocation, `Limits.MAX_FRAMES` per pass, `MAX_METADATA_BYTES=8 MiB` (an EXIF prefix is only
+  skipped when it lies inside the chunk). One reused pixel array (it may be longer than the frame: consume
+  `width * height`, never the length) and one `VP8LossyDecoder` instance per reader serve every frame and replay
+  (`decodeBitstream`). A still decodes once into its direct buffer, drops the decode state and replays the same bytes.
+  Animation: per `ANMF` the frame decodes before the canvas exists (a refused first frame costs only its own decode),
+  then blend (`DataTool.blendOver`) or copy into the canvas, hand-off of the rectangle the previous disposal cleared and
+  the frame rectangle, dispose-to-transparent after writing, delay `Limits.delay`; ⚠ `ANIM` background colour is never
+  applied and `rewind()` starts transparent. EXIF orientation (VP8X only) is applied by `handOff`, which scatters each
+  changed rectangle into the delivered buffer with the `DataTool.orient` mapping, so a small frame never re-orients the
+  canvas and a still is oriented once. `FourCC` names print bytes outside printable ASCII as `?`. `dispose()` drops the
+  pixels, decoder, canvas and direct buffers.
+  `webp/lossless/VP8LosslessDecoder.decode(data, w, h, reuse)` returns `reuse` when it holds `w * h` pixels, else an
+  exact fresh array (transforms PREDICTOR/COLOR/SUBTRACT_GREEN (SWAR)/COLOR_INDEXING each at most once, as the nested
+  `VP8LosslessDecoder.Transform`, the palette unpacking in place; colour cache 1..11 bits; meta prefix image with the
+  group looked up only when the block changes; one package-private `HuffmanDecoder` instance per decode holding the
+  scratch and `MAX_TABLE_ENTRIES=1<<22`; package-private `HuffmanTable` is libwebp's two-level table (8-bit root,
+  second-level tables, O(n) build) building the nested `VP8LosslessDecoder.HuffmanGroup`; groups no block names are
+  parsed and dropped; `LZ77` distance map, inline fill for distance 1; bounds `MAX_GROUPS=4_096`,
+  `MIN_GROUP_BITS=20`, and the feasibility bound `declared > (bits + 1) × MAX_PIXELS_PER_BIT(410) + fill allowance`
+  counted in output pixels after palette unpacking, `MAX_FILL_PIXELS=1<<24`); `webp/lossy/VP8LossyDecoder` is a
+  reusable instance, `decode(data, w, h, warned, reuse)` (RFC 6386 key frames, bit-exact with FFmpeg's VP8 decoder:
+  partition 0 floor `mbW × mbH ≤ 4 × p0Sz` before any plane exists (`ERR_VP8_DECODER_PARTITION_0_SMALL`),
+  segmentation, `VP8BoolDecoder` over a `byte[]` with a 64-bit window refilled 7 bytes at a time and the
+  `MAX_PAD_BYTES=16` EOF latch, token partitions, flat per-position probabilities, intra prediction, IDCT/WHT with
+  DC-only shortcuts, loop filter clamped as RFC 6386 `common_adjust` and off at frame level 0, filtered one macroblock
+  row behind decoding and converted to BGRA rows as soon as they are final through a `CLIP` table indexed by the biased
+  `(luma + chroma) >> 8`; planes and per-macroblock state are grown and
+  reused across calls; `codecs.vp8.brokenTokens` tolerates bad partition sizes); `AlphaDecoder.decode/applyAlpha(int[],
+  byte[])` (raw or VP8L-compressed alpha, filters none/horizontal/vertical/gradient).
 - `svg/SvgReader`: StAX parse (`SvgParser`: external entities disabled, empty resolver for DTDs, every JDK entity,
   depth and attribute limit pinned because Java 24 changed the defaults (`maxElementDepth=0` leaves nesting to
   `MAX_DEPTH`), `MAX_ELEMENTS=100_000`, `MAX_ATTR_CHARS=1_000_000`, `MAX_DOC_CHARS=16_000_000`), `SvgDocument` (viewBox, intrinsic size,
@@ -637,7 +685,8 @@ requested, and SVG yields RGBA when RGBA is requested (everything else is conver
 
 ### 6.3 Chunk and block serialization (`common/png`, `common/gif`): keep whole
 - `PngChunk(int length, int type, byte[] data, int crc)` record: `read(ByteBuffer[, expectedType])`,
-  `read(InputStream)` (cap `MAX_CHUNK_BYTES=256 MiB`), `corrupted()`, `calculateCRC()`, `typeName()`, `isCritical()`,
+  `read(InputStream)` (cap `MAX_CHUNK_BYTES=256 MiB`; both refuse type bytes outside A-Z/a-z,
+  `ERR_PNG_CHUNK_TYPE_BYTES`), `corrupted()`, `calculateCRC()`, `typeName()`, static `typeName(int)`, `isCritical()`,
   `isPublic()`, `isSafeToCopy()`, `crc32(...)`, `create(type, data)`, `write(ByteBuffer)`.
 - Every chunk class (`IHDR`, `PLTE`, `IDAT`, `IEND`, `TRNS`, `GAMA`, `CHRM`, `SRGB`, `ICCP`, `ITXT`, `TEXT`, `ZTXT`,
   `BKGD`, `PHYS`, `SBIT`, `SPLT`, `HIST`, `TIME`, `EXIF`, `CICP`, `MDCV`, `CLLI`, `ACTL`, `FCTL`, `FDAT`) is a record
@@ -1370,7 +1419,8 @@ requested, and SVG yields RGBA when RGBA is requested (everything else is conver
   `biliBiliCookie` too), the rest of an `X-WaterMedia-Token` line, secret key/values, a bare `token` key of a config
   file (`token = "x"`, `network.token=x`, a quoted value whole; possessive, so a long value never overflows the
   stack) while `?token=` link parameters and compound keys (`nextPageToken`, `token_type`) stay, and `token:x:y`),
-  `sha256(byte[])`, pixels (`yuvToBgra`, `bgraToBuffer`, `blendOver`, `premultiply`, `orient`), scaling (`scalable`,
+  `sha256(byte[])`, pixels (`bgraToBuffer`, `blendOver` with cached 32-bit reciprocals, exact against the integer
+  division, `premultiply`, `orient`), scaling (`scalable`,
   `scaleArea`), `errCode(int)` (takes a `WaterMedia.ERR_*` constant and returns the `"(wm_err:0720) "` prefix of an
   error message, the code padded to four digits and a wider one kept whole; registry in §15). ⚠ A new secret shape
   goes into `redact` only: the loggers and the app's log upload (config copies included) both mask through it.
@@ -1825,7 +1875,9 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
   `JpegTest` (progressive fixtures plus the baseline `7.jpg`, also read as extended sequential), `NetpbmTest` (whole
   rasters against the samples read straight from the file), `PngTest`, `WebpTest`, `WebpMalformedTest`, `SvgTest`,
   `AlphaDecoderTest`,
-  `HuffmanTableTest`, `VP8LosslessDecoderTest`, `FFmpegLogRoutingTest` (fragments joined, levels, redaction, 8 threads at once, a broken H.264 decoded on FFmpeg's
+  `HuffmanTableTest`, `VP8LosslessDecoderTest`, `VP8LossyDecoderTest` (SHA-256 pins of every lossy fixture verified
+  against FFmpeg's VP8 decoder, loop filter clamp, frame level 0, partition floor, brokenTokens repair, instance reuse),
+  `FFmpegLogRoutingTest` (fragments joined, levels, redaction, 8 threads at once, a broken H.264 decoded on FFmpeg's
   own threads, and a child JVM that exits while they log with no `hs_err`); network `NetworkServerTest`
   (snapshots and restores `remoteUrl` with the other `network.*` keys; `Port`: a busy port fails before the storage
   exists, a port `remoteUrl` reaches starts, an unreachable, a foreign or an invalid `remoteUrl` fails and gives the
@@ -1924,7 +1976,8 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
   `PixelDiff`, `FrameReplay` (frame hashes across two `reset()`), `DdsFixture`, `RecordingBackend` (GPU-less
   `RenderBackend` that records layers, binds, clips, projections and line widths), `MaliciousImages` (pentest corpus
   generator, not a test: its `main` writes the committed corpus, or a folder given as argument, and must reproduce
-  every file byte for byte).
+  every file byte for byte), `Vp8BoolEncoder` (RFC 6386 bool encoder that crafts VP8 key frames for
+  `VP8LossyDecoderTest`).
 - Fixtures: `gif/`, `jpeg/` (`1.jpg` to `6.jpg` progressive, `7.jpg` baseline 4:2:0; +`raw/*.pam` references and a
   `README.md` of provenance), `png/` (+`raw/` with a `README.md` of provenance and
   SHA-256), `webp/{lossless,lossy}` (+`raw/`), `webp/animated`, `netpbm/`, `svg/` (+`png/` renders),
