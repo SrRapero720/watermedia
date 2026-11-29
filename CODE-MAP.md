@@ -12,13 +12,11 @@ Quick notes, pending tasks and reminders of the owner and the agents. The owner 
   `FFDecoder`, `FFMediaPlayer` and the follower of `MediaPlayer`. Phases F0 to F4 are in (track seek flag, input
   options, follower landing and aim, then generations, floors, a reader per input, landings, buffering by the least
   buffered stream, the follower's guide and catch-up). F5, the FFmpeg patch that keeps an HLS segment's connection
-  across googlevideo's intermittent redirect, is in the natives recipe (`binaries/tools/ffmpeg-http-keepalive.patch`)
-  but its natives are not installed yet.
+  across googlevideo's intermittent redirect, ships in the 9.0.3 natives (`binaries/tools/ffmpeg-http-keepalive.patch`).
 - 2026-11-28: the owner chose FFmpeg 9.0.3 over 9.1 for stability (9.0.3 carries the #280 fix, 9.1 does not). Fork
-  `d5abfe5798` and Binaries `95f0a76` (after the MAX_PATH fix `4f09105`) are pushed, rebuild run 46219205569. Until
-  its repack lands, `binaries/libs/ffmpeg-9.0.3-1.5.14.jar` is an untracked copy of the 9.0.2 API jar that only keeps
-  `:binaries:compileToolsJava` building (never commit it), Binaries' `building-test` stays red on GitHub, and the core's
-  `ffmpeg_version` and gitlink stay on 9.0.2. The unpushed 9.1 port (fork patches, headers and keep-alive patches,
+  `d5abfe5798`, Binaries recipe `95f0a76` and natives `a1c61fd` (runs 46219205569 and 46222373626, repacked locally),
+  core `aa173e80`. The 9.0.2 API jar leaves Binaries once the core is on 9.0.3, because Binaries CI builds the core's
+  master. Binaries' 3.0.4 changelog and version are staged. The unpushed 9.1 port (fork patches, headers and keep-alive patches,
   `--disable-libcurl` with its probe) is kept as `git am` patches in `A:\dev\cpp\ffmpeg-9.1-recipe`. It misses the
   bump of the fork's root `platform/pom.xml`. `ffmpeg_source_sha256` reproduces GitHub's archive (`TZ='PST+8'`, or
   `'PDT+7'` in summer, `git -c core.autocrlf=false archive --format=zip`) and must be checked after the push.
@@ -329,8 +327,8 @@ Package map (`src/main/java/org/watermedia`):
 ### Native rebuild pipeline (`binaries/tools`, workflow `binaries/.github/workflows/ffmpeg-rebuild.yml`)
 1. `SetupJava.ps1 -Platform <p>` (pinned Microsoft JDK), `SetupNativeTools.ps1` (Maven, CMake, Meson on Linux),
    `SetupLinuxNative.ps1` (Raspberry Pi userland, linux-arm64 only).
-2. `RebuildFFmpeg.ps1 -Platform <p>` (on CI Windows from a `subst W:` drive, the script refuses a source prefix past 53
-   characters): downloads and verifies sources into `build/nr`, patches `cppbuild.sh`/`pom.xml`
+2. `RebuildFFmpeg.ps1 -Platform <p>` (on CI Windows from a copy of the checkout in `D:\w`, because Python resolves
+   a `subst` drive back and Meson then mixes both roots. The script refuses a source prefix past 53 characters): downloads and verifies sources into `build/nr`, patches `cppbuild.sh`/`pom.xml`
    (LGPL/GPL switch, no OpenCL, `ffmpeg-headers.patch`, then `ffmpeg-http-keepalive.patch`), `mvn package` of the preset, import-closure check, smoke DASH
    fixture, `VerifyFFmpeg.java` (versions, Vulkan bindings, `libplacebo`, `libkvazaar`, licenses) and `VerifyTLS.java`
    (~35 HTTPS/HLS/DASH trust and header-isolation cases) in clean JVMs → `build/rebuilt/<platform>/`.
@@ -703,7 +701,7 @@ requested, and SVG yields RGBA when RGBA is requested (everything else is conver
     200 from byte 0. Amazon IVS (Twitch, Kick) serves every live segment chunked with `Accept-Ranges` and ignores
     `Range`: about 4 s lost per 2 s segment, the player buffers every few seconds. Upstream fix 6865eb18f8 (master),
     released in n9.0.3 as ac1c6e003f, missing from n9.1. `reconnect_max_retries=1` still rebuffered on Kick. The
-    Binaries recipe is on 9.0.3 since `95f0a76`, so the bug closes once those natives are installed.
+    9.0.3 natives (Binaries `a1c61fd`, core `aa173e80`) carry it.
     `seg_max_retry=2`: an HLS segment that fails to open is asked for twice more before the demuxer skips it (the
     open of a segment nothing fetched ahead; hls.c asks for the next segment on every read of the current one).
     `request_size` = `YOUTUBE_REQUEST_BYTES` (10 MiB) only when the host is `YOUTUBE_CDN` (`googlevideo.com` and its
