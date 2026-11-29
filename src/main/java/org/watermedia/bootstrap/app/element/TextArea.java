@@ -239,9 +239,7 @@ public final class TextArea extends Element<TextArea> {
         return true;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     int scrollOffset() { return this.scroll.offset; }
 
@@ -323,9 +321,7 @@ public final class TextArea extends Element<TextArea> {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private void wrap(final int width) {
         final float ui = this.ctx != null ? this.ctx.uiScale : 1f;
@@ -442,9 +438,7 @@ public final class TextArea extends Element<TextArea> {
         if (this.onChange != null) this.onChange.accept(this.value);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static int wordStart(final String value, final int from) {
         // SKIPS SPACES, THEN THE WORD, THEN ONE BREAK CHARACTER BEFORE IT; A LINE BREAK RIGHT BEFORE IS A STEP OF ITS OWN
@@ -464,9 +458,7 @@ public final class TextArea extends Element<TextArea> {
         return i == from ? Math.min(value.length(), from + 1) : i;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // FIXED TEXT METRICS FOR HEADLESS TESTS: THE WIDTH OF A RUN AND THE ROW PITCH
     record Metrics(ToIntFunction<String> width, int line) {}

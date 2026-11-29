@@ -56,9 +56,7 @@ public final class StatusSquare extends Element<StatusSquare> {
         return AppTheme.alpha(base, MathUtil.clamp((int) (255 * pulse), 70, 255));
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onMeasure(final int innerAvailWidth, final int innerAvailHeight) {
@@ -73,9 +71,7 @@ public final class StatusSquare extends Element<StatusSquare> {
         canvas.glow(this.left, this.top, this.measuredWidth, this.measuredHeight, 0f, c, 0.42f);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     /** Semantic state of the pip; each value maps to a fixed theme color. */
     public enum Status {

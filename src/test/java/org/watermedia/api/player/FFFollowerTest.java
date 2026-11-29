@@ -67,9 +67,7 @@ public class FFFollowerTest {
 
     private boolean cache; // THE PROCESS-WIDE CACHE SWITCH AS THE CASE FOUND IT
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void boot() throws Exception {
@@ -149,18 +147,14 @@ public class FFFollowerTest {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // PLAYING WITHIN THE TOLERANCE OF THE SESSION
     private static boolean aligned(final MediaPlayer player) {
         return player.playing() && Math.abs(player.drift()) <= TOLERANCE_MS;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // THE CLIP ON A LATE ORIGIN COUNTING ITS REQUESTS, THE PLATFORM THAT RESOLVES IT WITHOUT A REQUEST, A VIDEO-ONLY PLAYER RECORDING
     // EVERY STATUS IT HEARS AND THE SESSION CLOCK IT FOLLOWS. CLOSING RELEASES BOTH PLAYERS, UNREGISTERS THE PLATFORM AND CLOSES THE ORIGIN

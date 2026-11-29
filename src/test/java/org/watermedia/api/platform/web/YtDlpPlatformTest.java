@@ -24,9 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @DisplayName("yt-dlp audio tracks (offline)")
 public class YtDlpPlatformTest {
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static Source extract(final String formats) throws PlatformException {
         final JsonObject info = JSONTool.parse("{\"webpage_url\":\"https://www.youtube.com/watch?v=test\",\"title\":\"Test\",\"formats\":[" + formats + "]}", JsonObject.class);
@@ -49,9 +47,7 @@ public class YtDlpPlatformTest {
 
     private static URI url(final String id) { return URI.create("https://cdn.test/" + id); }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Video sources")

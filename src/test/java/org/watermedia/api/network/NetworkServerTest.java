@@ -80,9 +80,7 @@ public class NetworkServerTest {
     private int previousStorage;
     private int previousUpload;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     // CHILD-JVM PROBE: A SECOND PROCESS MUST NOT TAKE OVER, NOR CLEAN, THE STORAGE A LIVE SERVER OWNS
     public static void main(final String[] arguments) throws Exception {
         if (arguments.length != 1 || !arguments[0].equals("storage-lock"))
@@ -133,9 +131,7 @@ public class NetworkServerTest {
         config.maxUploadSize = this.previousUpload;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static int port() {
         final InetSocketAddress address = NetworkServer.address();
         assertNotNull(address, "the file server is running");
@@ -187,9 +183,7 @@ public class NetworkServerTest {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Routing")
     class Routing {

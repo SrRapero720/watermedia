@@ -180,9 +180,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         this.sfx = null;
     }
 
-    // ==========================================================================
     // PUBLIC API: SESSION SYNC
-    // ==========================================================================
 
     /**
      * Feeds a clock snapshot into this player, which follows it from then on: every 50 ms the snapshot's
@@ -265,9 +263,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     /** Returns the follower drift tolerance in milliseconds. */
     public final long tolerance() { return this.toleranceMs; }
 
-    // ==========================================================================
     // PUBLIC API: CONTROL SURFACE
-    // ==========================================================================
 
     /**
      * Selects the quality to use for this player; if that quality is unavailable, the source
@@ -486,9 +482,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     /** Whether the audio is muted; see {@link #mute(boolean)}. */
     public boolean mute() { return this.muted; }
 
-    // ==========================================================================
     // PUBLIC API: SESSION CONTROLS
-    // ==========================================================================
     // EVERY BOOLEAN CONTROL ANSWERS ONE QUESTION: DID THIS CALL CHANGE THIS PLAYER'S OWN STATE? false COVERS A CALL
     // REFUSED, ALREADY SATISFIED OR MADE AFTER release()
 
@@ -752,9 +746,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         if (failure instanceof final RuntimeException error) throw error;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     // PUBLISHES THIS FULLY-CONSTRUCTED PLAYER TO THE TICKER MACHINERY. MUST BE THE LAST STATEMENT OF EVERY CONCRETE
     // CONSTRUCTOR, NEVER CALLED FROM THIS BASE CLASS, WHERE SUBCLASS FIELDS WOULD STILL BE UNINITIALIZED WHEN THE TICKER FIRES
@@ -860,9 +852,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private long drift(final Heard heard) {
         final PlayerState target = heard.snapshot();
@@ -977,9 +967,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // SHARED-TICKER PASS OVER EVERY REGISTERED PLAYER; A FAILING TICK IS LOGGED ONCE PER PLAYER
     private static void tickAll() {
@@ -1037,9 +1025,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         return Math.max(2, size & ~1);
     }
 
-    // ==========================================================================
     // UTILITY: SITE LISTS
-    // ==========================================================================
 
     // JUDGES A LINK AGAINST player.blacklist AND player.whitelist BY THE HOST IT WAS WRITTEN WITH. THE HOSTS A PLATFORM, A
     // PLAYLIST OR A REDIRECT LEADS TO ARE NEVER JUDGED: YOUTUBE PLAYS FROM GOOGLE DOMAINS AND MOST SITES FROM A CDN
@@ -1155,9 +1141,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     /** Hears a real status transition of a player; see {@link #onStatus(StatusListener)} for the threading and lifetime rules. */
     @FunctionalInterface

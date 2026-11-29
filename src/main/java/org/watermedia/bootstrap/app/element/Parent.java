@@ -26,9 +26,7 @@ public class Parent extends Group<Parent> {
         return this;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onMeasure(final int innerAvailWidth, final int innerAvailHeight) {
@@ -131,9 +129,7 @@ public class Parent extends Group<Parent> {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private float mainWeight(final Element<?> child) {
         // AN EXPLICIT WEIGHT WINS; A MAIN-AXIS MAX_PARENT CHILD ACTS AS WEIGHT 1
@@ -142,9 +138,7 @@ public class Parent extends Group<Parent> {
         return main == MAX_PARENT ? 1f : 0f;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     public enum Orientation {
         VERTICAL,

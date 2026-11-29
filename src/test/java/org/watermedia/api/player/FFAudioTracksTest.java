@@ -44,18 +44,14 @@ public class FFAudioTracksTest {
     private static final int RATE_HZ = 48_000;
     private static final int SECONDS = 10;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void boot() {
         assumeTrue(MediaBootstrap.ffmpegAvailable(), "FFmpeg natives unavailable, skipping FFMediaPlayer audio track tests");
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static MRL resolve(final URI uri) {
         final MRL mrl = PlayerAPI.mrl(uri);
@@ -96,9 +92,7 @@ public class FFAudioTracksTest {
         };
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Streams of the main input")

@@ -228,9 +228,7 @@ public class ListRow extends Group<ListRow> {
         return this.titleEnd;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onUpdate() {
@@ -288,9 +286,7 @@ public class ListRow extends Group<ListRow> {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private void paintTexts(final Canvas canvas, final boolean sel, final int x, final int y, final int w, final int h) {
         // TITLE (WITH ITS PREFIX), SUBTITLE AND DETAIL; THE TITLE AND SUBTITLE SHARE ONE WIDTH BUDGET
@@ -332,9 +328,7 @@ public class ListRow extends Group<ListRow> {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     /** Paints a custom part of the row, such as a thumbnail or a tag, into the row's box. */
     @FunctionalInterface

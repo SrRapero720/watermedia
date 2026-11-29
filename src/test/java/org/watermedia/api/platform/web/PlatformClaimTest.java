@@ -36,9 +36,7 @@ public class PlatformClaimTest {
     // EVERY CASE RUNS WITH THE MATURE GATE OFF, SO A MATURE BLOCK WOULD SHOW AS ONE; THE PROCESS-WIDE SWITCH IS PUT BACK
     private boolean previousMature;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeEach
     void rememberConfig() {
@@ -51,18 +49,14 @@ public class PlatformClaimTest {
         WaterMediaConfig.platforms.allowMatureContent = this.previousMature;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // ONE CASE OF THE TABLES: THE HANDLER SHOWS BY ITS SIMPLE NAME IN THE CASE LABEL
     private static Arguments row(final Class<? extends Platform> type, final String uri) {
         return arguments(named(type.getSimpleName(), type), uri);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Claims")

@@ -214,9 +214,7 @@ public final class TextRenderer {
         return sb + ellipsis;
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
     private FontRun fontRun(final float scale, final int style) {
         final int weight = style == Font.BOLD ? Font.BOLD : Font.PLAIN;
         final float ui = this.uiScale;
@@ -239,9 +237,7 @@ public final class TextRenderer {
         return run;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static Font loadBundledFont(final int style) {
         try (final InputStream in = IOTool.jarOpenFile(style == Font.BOLD ? AppTheme.FONT_BOLD : AppTheme.FONT_PLAIN)) {
             if (in != null) return Font.createFont(Font.TRUETYPE_FONT, in).deriveFont(Font.PLAIN, 1f);
@@ -262,9 +258,7 @@ public final class TextRenderer {
         return (image.getRGB(x, y) >>> 24) & 0xFF;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     private record AtlasKey(int style, int size) {}
     private record FontRun(FontAtlas atlas, float drawScale) {}
     private record LastRun(float scale, int style, float ui, FontRun run) {}
@@ -325,9 +319,7 @@ public final class TextRenderer {
             this.buildAtlas();
         }
 
-        // ======================================================================
         // HELPERS
-        // ======================================================================
         private void buildAtlas() {
             // RASTERIZES PRINTABLE ASCII AND SHELF-PACKS IT INTO ONE TEXTURE, RECORDING EACH GLYPH'S UV RECT
             final List<PackedGlyph> packed = new ArrayList<>();
@@ -431,9 +423,7 @@ public final class TextRenderer {
             return new GlyphBitmap(pixels, w, h, left - GLYPH_PAD, top - this.fontTop, advance);
         }
 
-        // ======================================================================
         // UTILITY
-        // ======================================================================
         private static void blitGlyph(final ByteBuffer atlas, final int atlasWidth, final PackedGlyph pg) {
             // THE CROPPED GLYPH'S RGBA GOES INTO THE ATLAS BUFFER AT ITS PACKED POSITION THROUGH ABSOLUTE PUTS
             final int[] pixels = pg.bmp().pixels();

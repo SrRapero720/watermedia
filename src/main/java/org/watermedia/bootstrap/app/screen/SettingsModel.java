@@ -25,9 +25,7 @@ import java.util.function.Supplier;
 final class SettingsModel {
     private SettingsModel() {}
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     // A ROOT NODE NAMED AFTER THE SPEC (HIDDEN WITHOUT DIRECT FIELDS), THEN EVERY GROUP IN DFS ORDER WITH ONE
     // INDENT PER LEVEL; EACH NODE LISTS ONLY ITS DIRECT FIELDS
@@ -44,9 +42,7 @@ final class SettingsModel {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static void collectGroup(final ConfigGroup group, final int depth, final String parentKey,
                                      final String parentPath, final SettingSpec spec) {
@@ -99,9 +95,7 @@ final class SettingsModel {
         return fallback;
     }
 
-    // ==========================================================================
     // NESTED TYPES: SPECS AND SECTIONS
-    // ==========================================================================
 
     enum SaveState {
         READY, SAVING, SAVED, FAILED_ONCE, RESAVING, FAILED_TWICE
@@ -169,9 +163,7 @@ final class SettingsModel {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES: SETTINGS
-    // ==========================================================================
 
     abstract static class Setting {
         protected final String label;
@@ -262,9 +254,7 @@ final class SettingsModel {
             this.stops = stops;
         }
 
-        // ======================================================================
         // INTERNAL API
-        // ======================================================================
 
         @Override
         String valueLabel() {
@@ -496,9 +486,7 @@ final class SettingsModel {
             return AppTheme.NEON_LIGHT;
         }
 
-        // ======================================================================
         // HELPERS
-        // ======================================================================
 
         private Object parse(final String raw) {
             final String value = raw == null ? "" : raw.trim();
@@ -597,9 +585,7 @@ final class SettingsModel {
                     || this.valueType == Double.class || this.valueType == double.class;
         }
 
-        // ======================================================================
         // UTILITY
-        // ======================================================================
 
         private static boolean fieldMutable(final IConfigField<?, ?> field) {
             final Control control = safeControl(field);

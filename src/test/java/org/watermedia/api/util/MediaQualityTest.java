@@ -16,9 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @DisplayName("MediaQuality")
 public class MediaQualityTest {
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("of(width, height)")

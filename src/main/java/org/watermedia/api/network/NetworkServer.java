@@ -54,9 +54,7 @@ public final class NetworkServer {
 
     private NetworkServer() {}
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     // STARTS THE CONFIGURED LISTENER UNDER cwd; INVALID CONFIGURATION, A CLOSED PORT AND BIND FAILURES PROPAGATE TO THE CALLER
     static synchronized void start(final int port, final Path cwd) throws IOException {
         if (running != null)
@@ -276,9 +274,7 @@ public final class NetworkServer {
         LOGGER.info(IT, "Stopped file server");
     }
 
-    // ==========================================================================
     // REQUEST HANDLERS
-    // ==========================================================================
     private static void handleUpload(final HttpExchange exchange, final Running state) throws IOException {
         try (exchange) {
             if (!"/upload".equals(exchange.getRequestURI().getPath())) {
@@ -493,9 +489,7 @@ public final class NetworkServer {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // A RANGE OFFSET: DIGITS ONLY, SATURATING ABOVE Long.MAX_VALUE; ANYTHING ELSE IS INVALID_RANGE
     private static long rangeValue(final String value) {
         if (value.isEmpty() || !value.chars().allMatch(c -> c >= '0' && c <= '9')) return INVALID_RANGE;
@@ -503,9 +497,7 @@ public final class NetworkServer {
         return number.bitLength() > 63 ? Long.MAX_VALUE : number.longValue();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     private static final class Running {
         private final HttpServer server;
         private final ThreadPoolExecutor executor;

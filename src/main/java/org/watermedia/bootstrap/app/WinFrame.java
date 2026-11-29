@@ -130,9 +130,7 @@ public final class WinFrame {
         return monitor != 0L ? monitor : glfwGetPrimaryMonitor();
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // CLAMPS THE PROPOSED WM_NCCALCSIZE RECT (FIRST RECT AT lParam) TO ITS MONITOR'S WORK AREA, REMOVING THE
     // MAXIMIZED FRAME OVERHANG WITHOUT SHRINKING A RECT THAT FITS
     private static void clampZoomed(final long rectPtr) {

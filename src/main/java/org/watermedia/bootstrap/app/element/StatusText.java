@@ -56,9 +56,7 @@ public final class StatusText extends Element<StatusText> {
         return this;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onMeasure(final int innerAvailWidth, final int innerAvailHeight) {

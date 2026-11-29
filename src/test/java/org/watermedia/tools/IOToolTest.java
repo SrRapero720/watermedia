@@ -39,9 +39,7 @@ public class IOToolTest {
     private static final long TRICKLE_STEP_MS = 20L;
     private static final int TRICKLE_BYTES = 200;
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Platform")

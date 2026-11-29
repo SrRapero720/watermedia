@@ -12,9 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @DisplayName("MathUtil")
 public class MathUtilTest {
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Clamping")

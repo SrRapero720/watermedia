@@ -30,9 +30,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_REPEAT;
 @DisplayName("Home screen")
 public class HomeScreenTest {
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // A HOME SCREEN BUILT WITHOUT A WINDOW, ITS UPLOAD DIALOG OPEN AT THE STAGE; THE NAVIGATOR RECORDS WHAT THE SCREEN FIRES
     // INSTEAD OF RUNNING THE UPLOADER, SO NOTHING IS UPLOADED OR OPENED. onEnter() STILL STARTS THE READ-ONLY WALK OF THE
@@ -55,9 +53,7 @@ public class HomeScreenTest {
         for (final char c: text.toCharArray()) screen.dispatchChar(c);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Issue stage keys")

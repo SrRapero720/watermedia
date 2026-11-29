@@ -97,9 +97,7 @@ public final class LogUploader {
         return this.info != null;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     // RUNS THE DIALOG'S NEXT ACTION ON A WORKER: OPEN AND SCAN, UPLOAD THE FILES, READ THE SYSTEM FOR THE REPORT (AGAIN
     // WHEN THAT READ FAILED) OR SUBMIT THE ISSUE (IGNORED WITHOUT A TITLE)
     void step() {
@@ -270,9 +268,7 @@ public final class LogUploader {
         return full.length() <= URL_LIMIT_CHARS ? full : page + URLEncoder.encode(PASTE_NOTE, StandardCharsets.UTF_8);
     }
 
-    // ==========================================================================
     // WORKER STAGES
-    // ==========================================================================
     // HEAVY FILE READS, SYSTEM QUERIES AND NETWORK CALLS MUST NOT BLOCK THE RENDER LOOP
 
     private void addScannedFile(final String name, final String label, final Path path) {
@@ -402,9 +398,7 @@ public final class LogUploader {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static boolean isUploadable(final FileEntry entry) {
         return entry.present && entry.valid && !entry.uploaded && !"FAILED".equals(entry.state) && !"READ ERROR".equals(entry.state);
     }
@@ -445,9 +439,7 @@ public final class LogUploader {
         return latest;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     private record SuspectMod(String id, String name, String slug) {}
 
     /** One file of the dialog: its row name, the label of its line in the report, where it lives and how its upload went. */

@@ -46,9 +46,7 @@ public final class LoadingScreen extends BaseScreen {
         return true;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected Element<?> build() {
@@ -61,9 +59,7 @@ public final class LoadingScreen extends BaseScreen {
                 .add(new ModuleBar().gravity(Gravity.CENTER)));
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // ASPECT-FIT INTO A BOX, ZERO WHEN THE SOURCE OR THE BOX IS INVALID (MISSING/LATE-LOADED TEXTURE)
     private static Fit fit(final int srcW, final int srcH, final int maxW, final int maxH) {
@@ -83,9 +79,7 @@ public final class LoadingScreen extends BaseScreen {
                 glowW * sx, glowH * sy, null);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     private record Fit(int w, int h) {}
 

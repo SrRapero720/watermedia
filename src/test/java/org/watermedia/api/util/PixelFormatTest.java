@@ -17,9 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DisplayName("PixelFormat")
 public class PixelFormatTest {
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Compression")

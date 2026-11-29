@@ -202,9 +202,7 @@ public final class GLEngine extends GFXEngine {
         }
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
     /** Returns the GL name of the resolved RGBA texture of the active frame, or 0 before the first one; read it fresh on every draw. */
     @Override
     public long texture() {
@@ -239,9 +237,7 @@ public final class GLEngine extends GFXEngine {
         };
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     @Override
     boolean preload(final ByteBuffer[] frames) {
         if (frames == null || frames.length == 0 || this.released) return false;
@@ -391,9 +387,7 @@ public final class GLEngine extends GFXEngine {
         this.destroyGL();
     }
 
-    // ==========================================================================
     // PIPELINE RESETS (RENDER THREAD)
-    // ==========================================================================
     // PREPARES THE ENGINE FOR A FRESH FRAME-TEXTURE SET: DROPS STREAMING RESOURCES (RING, PBOS)
     // AND ANY PREVIOUS SET, THEN CLAIMS A NEW GENERATION.
     private void beginFrameTextures() {
@@ -458,9 +452,7 @@ public final class GLEngine extends GFXEngine {
         LOGGER.debug(IT, "Format set: {} {}x{} ({} planes, {}bpc)", format, width, height, this.planes.length, bits);
     }
 
-    // ==========================================================================
     // SUBMISSION: PRODUCER SIDE
-    // ==========================================================================
     // COPIES ALL PLANES INTO THE NEXT FREE SLOT; RETURNS null WHEN THE RING IS UNAVAILABLE/TOO
     // SMALL (CALLER FALLS BACK TO CLIENT BUFFERS) OR DROPPED WHEN EVERY SLOT IS IN FLIGHT.
     private Submission ringWrite(final ByteBuffer[] bufs, final int[] strides) {
@@ -484,9 +476,7 @@ public final class GLEngine extends GFXEngine {
         }
     }
 
-    // ==========================================================================
     // SUBMISSION: RENDER THREAD SIDE
-    // ==========================================================================
     // ONE ENGINE'S SHARE OF A HUB WAVE: CONSUME THE LATEST-WINS SLOT AND RETIRE RING FENCES.
     // THE CALLER OWNS THE STATE ENVELOPE.
     private void drainOne() {
@@ -634,9 +624,7 @@ public final class GLEngine extends GFXEngine {
         this.ringRetired = retired;
     }
 
-    // ==========================================================================
     // PERSISTENT RING LIFECYCLE (RENDER THREAD)
-    // ==========================================================================
     private void armRing(final long slotBytes) {
         if (this.ringCapable == null) {
             final GLCapabilities caps = GL.getCapabilities();
@@ -694,9 +682,7 @@ public final class GLEngine extends GFXEngine {
         }
     }
 
-    // ==========================================================================
     // RELEASE
-    // ==========================================================================
     private void destroyGL() {
         final Env env = Env.save(false);
         try {
@@ -718,9 +704,7 @@ public final class GLEngine extends GFXEngine {
         }
     }
 
-    // ==========================================================================
     // FBO CONVERSION: RENDERS PLANE TEXTURES THROUGH SHADER INTO managedTexture
-    // ==========================================================================
     // THE HUB/SUBMIT ENVELOPE ALREADY SAVED THE HOST'S PROGRAM/VIEWPORT/FBO/VAO/DRAW TOGGLES
     // AND FORCED A CLEAN DRAW STATE, SO THIS PASS ONLY SETS WHAT IT USES.
     private void convertToRGBA() {
@@ -788,9 +772,7 @@ public final class GLEngine extends GFXEngine {
         if (GL_CHECKS) this.checkGLError("FBO convert quad");
     }
 
-    // ==========================================================================
     // PLANE LAYOUT
-    // ==========================================================================
     // BUILDS THE PER-PLANE LAYOUT: DIRECT FORMATS (BGRA/RGBA/RGB) TARGET managedTexture WITHOUT
     // A SHADER PASS; EVERYTHING ELSE RENDERS PLANE TEXTURES THROUGH THE FBO CONVERT.
     private void buildPlanes() {
@@ -839,9 +821,7 @@ public final class GLEngine extends GFXEngine {
         }
     }
 
-    // ==========================================================================
     // UPLOAD HELPERS
-    // ==========================================================================
     // A DIRECT FORMAT HAS ONE PLANE, ALREADY LAID OUT BY buildPlanes(), SO A PRELOADED FRAME UPLOADS THROUGH IT; PRELOADED
     // FRAMES ARE TIGHTLY PACKED, SO THE PLANE DESCRIBES THEM WITH STRIDE 0
     private boolean uploadDirectTexture(final int texture, final ByteBuffer buffer) {
@@ -896,9 +876,7 @@ public final class GLEngine extends GFXEngine {
         LOGGER.warn(IT, "GL error after '{}': {}", op, glErrorName(err));
     }
 
-    // ==========================================================================
     // TEXTURE AND BUFFER DELETION
-    // ==========================================================================
     // FREE STORAGE NOW (ZERO-SIZE RESPEC), DEFER THE NAME: A HOST CACHE MAY STILL POINT AT IT AND A REUSED NAME SKIPS A
     // FUTURE REBIND; "UNBOUND ON EVERY UNIT" (sweepOrphans) PROVES IT DELETABLE.
     private void orphanTexture(final int texture) {
@@ -947,9 +925,7 @@ public final class GLEngine extends GFXEngine {
         this.pboReady = false;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // SNAPSHOTS SIZES AND BASE ADDRESSES NOW: THE DRAIN RUNS LATER ON THE RENDER THREAD AND MUST NOT
     // DEPEND ON WHERE position SITS BY THEN (THE CONTRACT ONLY PROMISES THE BYTES STAY VALID)
     private static Submission client(final ByteBuffer[] bufs, final int[] strides) {
@@ -1061,9 +1037,7 @@ public final class GLEngine extends GFXEngine {
         };
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // ONE SUBMITTED FRAME. slot >= 0 MEANS PIXELS LIVE IN THE PERSISTENT RING (bufs IS NULL); OTHERWISE bufs KEEPS THE
     // CALLER'S DIRECT BUFFERS REACHABLE AND addrs THEIR BASE ADDRESSES UNTIL THE DRAIN CONSUMES OR REPLACES IT.
     private record Submission(ByteBuffer[] bufs, long[] addrs, int[] strides, int[] sizes, long slot, int era) {}

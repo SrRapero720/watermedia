@@ -98,9 +98,7 @@ public final class AppBootstrap {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
     private Set<Path> prepare(final Path home, final Path app) throws Exception {
         final Set<Path> jars = new LinkedHashSet<>();
         // OUR RESOURCES MUST WIN OVER IDENTICALLY NAMED RESOURCES IN EXTENSION JARS
@@ -181,9 +179,7 @@ public final class AppBootstrap {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static Properties versions() throws IOException {
         final Properties versions = new Properties();
         try (final InputStream source = AppBootstrap.class.getResourceAsStream("/bootstrap.properties")) {
@@ -310,9 +306,7 @@ public final class AppBootstrap {
         return new ProcessBuilder(command).directory(home.toFile()).inheritIO().start().waitFor();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     public interface Extension {
         default String name() { return this.getClass().getSimpleName(); }
         void load();

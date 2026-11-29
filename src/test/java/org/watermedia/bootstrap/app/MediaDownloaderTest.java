@@ -50,9 +50,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 public class MediaDownloaderTest {
     private static final long WAIT_MS = 30_000L;
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Names")
     class Names {

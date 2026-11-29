@@ -46,9 +46,7 @@ public class DialogTest {
         assertEquals(48 + 40 + 400, dialog.panel().measuredHeight(), "the title, the content padding and the whole box");
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // A 400 PX WIDE DIALOG WITH EVERY BAND: A 48 PX TITLE, A 30 PX HEADER (54 WITH ITS PADDING), A LIST OF 40 PX ROWS
     // INSIDE THE 20 PX CONTENT PADDING AND A 34 PX BUTTON (58 WITH THE FOOTER PADDING), SO THE BANDS TAKE 160 PX

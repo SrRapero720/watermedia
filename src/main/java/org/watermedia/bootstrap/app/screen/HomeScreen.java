@@ -162,9 +162,7 @@ public class HomeScreen extends BaseScreen {
         return this.ctx.backendsLoading || this.ctx.upload.working || this.ctx.cleanup.working || this.textInputActive();
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected Element<?> build() {
@@ -240,9 +238,7 @@ public class HomeScreen extends BaseScreen {
                 .enabled(clEnabled);
     }
 
-    // ==========================================================================
     // TREE CONSTRUCTION
-    // ==========================================================================
 
     private Dialog buildUploadDialog() {
         final Stepper strip = new Stepper("SCAN", "UPLOAD", "ISSUE")
@@ -327,9 +323,7 @@ public class HomeScreen extends BaseScreen {
                 .actions(this.cleanupCancel, this.cleanupPrimary);
     }
 
-    // ==========================================================================
     // MENU BEHAVIOR
-    // ==========================================================================
 
     private void rebuildMenu() {
         this.actions.clear();
@@ -461,9 +455,7 @@ public class HomeScreen extends BaseScreen {
         });
     }
 
-    // ==========================================================================
     // UPLOAD DIALOG BEHAVIOR
-    // ==========================================================================
 
     // STATE AND FLOW LIVE IN ctx.upload, REACHED THROUGH navigateAction
 
@@ -513,9 +505,7 @@ public class HomeScreen extends BaseScreen {
         return row;
     }
 
-    // ==========================================================================
     // CLEANUP DIALOG BEHAVIOR
-    // ==========================================================================
 
     // STATE AND FLOW LIVE IN ctx.cleanup, REACHED THROUGH navigateAction
 
@@ -551,9 +541,7 @@ public class HomeScreen extends BaseScreen {
         this.invalidate();
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static Color uploadStateColor(final LogUploader.FileEntry entry) {
         if (entry.uploaded || "READY".equals(entry.state)) return AppTheme.GREEN;
@@ -576,9 +564,7 @@ public class HomeScreen extends BaseScreen {
         counter.text(length + "/" + limit).color(length >= limit ? AppTheme.AMBER : AppTheme.TEXT_FAINT);
     }
 
-    // ==========================================================================
     // NESTED TYPES: MENU GRID
-    // ==========================================================================
 
     /** Navigation vocabulary of the app: the home menu actions plus the cross-screen moves. */
     public enum Action {
@@ -946,9 +932,7 @@ public class HomeScreen extends BaseScreen {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES: DIALOG BUILDING BLOCKS
-    // ==========================================================================
 
     // ONE FILE OR SUMMARY ROW: STATUS PIP, NAME (WITH A PROGRESS BAR UNDER IT WHILE IT WORKS), SIZE AND STATE BADGE; A
     // ListRow WHOSE ONLY ADDITION IS THIS TWO-LINE LAYOUT OF LIVE ELEMENTS, BOUND EVERY FRAME BY ITS BINDER

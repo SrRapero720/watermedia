@@ -23,18 +23,14 @@ public class RenderEngineBatchTest {
     private RecordingBackend backend;
     private RenderEngine engine;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     @BeforeEach
     void setup() {
         this.backend = new RecordingBackend();
         this.engine = new RenderEngine(this.backend);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Batching")
     class Batching {

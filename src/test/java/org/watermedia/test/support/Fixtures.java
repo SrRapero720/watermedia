@@ -343,9 +343,7 @@ public final class Fixtures {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     // WRITES ONE MONO S16 PCM STREAM PER LEVEL, EACH WITH ITS TITLE AND LANGUAGE WHEN NOT NULL; defaults FLAGS ONE DEFAULT.
     // FROM PACKET holeAt ON (-1 FOR NEVER) THE TIMESTAMPS RUN hole PACKETS LATE

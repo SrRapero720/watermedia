@@ -43,9 +43,7 @@ public class PlatformApiTest {
     private List<Platform> savedBuiltin;
     private List<Platform> savedCustom;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void clientBootstrap() { MediaBootstrap.client(); }
@@ -65,9 +63,7 @@ public class PlatformApiTest {
         PlatformAPI.CUSTOM.addAll(this.savedCustom);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static Platform register(final Resolver resolver) {
         final Platform platform = stub("stub", resolver);
@@ -86,9 +82,7 @@ public class PlatformApiTest {
         return new Resolution(null, new Source(MediaType.VIDEO, null, null, new HttpHeaders(), List.of(new Quality(URI.create(url), 0, 0)), null, null));
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Probe order")

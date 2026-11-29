@@ -40,9 +40,7 @@ public class M3UToolTest {
     // A REMOTE PLAYLIST KEEPS ONLY ENTRIES ON STREAMING SCHEMES, SO EVERY SOURCE LIVES ON A WEB ORIGIN
     private static final String BASE = "https://cdn.test/";
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Errors")

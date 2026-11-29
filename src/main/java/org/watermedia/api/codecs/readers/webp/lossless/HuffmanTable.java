@@ -160,9 +160,7 @@ public final class HuffmanTable {
         return this.isSingleSymbol ? this.singleSymbolValue : -1;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     // DECODES THE NEXT SYMBOL FROM THE LSB-FIRST BITSTREAM, OR RETURNS THE SOLE SYMBOL WITHOUT CONSUMING BITS
     int read(final BitReader reader) throws CodecException {
         if (this.isSingleSymbol) return this.singleSymbolValue;
@@ -206,9 +204,7 @@ public final class HuffmanTable {
         throw new CodecException(DataTool.errCode(WaterMedia.ERR_VP8L_TABLE_CODE_SLOW) + "Failed to read the huffman code due to invalid code (code=" + code + ")");
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // A ONE-SYMBOL CODE COSTS ZERO BITS (RFC 9649), SO NO LOOKUP ARRAY IS BUILT AT ALL: ALLOCATING
     // ONE WOULD MAKE A 20-BIT HUFFMAN GROUP COST KILOBYTES OF LIVE TABLES NOBODY EVER READS
     private static HuffmanTable singleSymbolTable(final int symbol) {

@@ -184,9 +184,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
                 this.queueFamily, this.hostImport, this.minAlign, this.wideLines, this.ycbcrSampler, this.decodeCodecs);
     }
 
-    // ==========================================================================
     // LIFECYCLE
-    // ==========================================================================
     @Override
     public void init() {
         this.ensureCore();
@@ -254,9 +252,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
         WaterMedia.LOGGER.info(IT, "VulkanRenderBackend cleaned up");
     }
 
-    // ==========================================================================
     // PER-FRAME FLOW
-    // ==========================================================================
     @Override
     public void beginFrame() {
         this.frameValid = false;
@@ -386,9 +382,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
         this.vpDirty = true;
     }
 
-    // ==========================================================================
     // TREE CACHE LAYERS
-    // ==========================================================================
     @Override
     public boolean beginLayer(final int index, final float r, final float g, final float b, final float a) {
         if (!this.frameValid || !this.layerSupport) return false;
@@ -448,9 +442,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
         this.layerEpoch++;
     }
 
-    // ==========================================================================
     // DRAWING
-    // ==========================================================================
     @Override
     public void useProjection(final Matrix4f projection) {
         projection.get(this.proj);
@@ -652,9 +644,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
         this.boundSet = VK_NULL_HANDLE;
     }
 
-    // ==========================================================================
     // TEXTURES
-    // ==========================================================================
     @Override
     public TextureHandle createTexture(final int width, final int height, final ByteBuffer rgba) {
         this.ensureCore();
@@ -691,9 +681,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
         }
     }
 
-    // ==========================================================================
     // VKContext
-    // ==========================================================================
     @Override
     public Supplier<GFXEngine> mediaEngineSupplier(final Thread renderThread, final Executor renderExecutor) {
         // VKEngine BORROWS THIS BACKEND'S DEVICE (THIS IS THE VKContext); THE THREAD AND EXECUTOR ARE UNUSED
@@ -772,9 +760,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
         return new VKContext.DeviceInfo(this.features, List.copyOf(this.instanceExtensions), List.copyOf(this.deviceExtensions), this.queueCounts.clone());
     }
 
-    // ==========================================================================
     // CONSTRUCTION
-    // ==========================================================================
     private void createInstanceAndSurface() {
         try (final MemoryStack stack = stackPush()) {
             // API VERSION IS min(LOADER, 1.4) BUT NEVER BELOW 1.1: A HIGHER apiVersion ONLY WIDENS WHAT MAY BE USED
@@ -1014,9 +1000,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
         return -1;
     }
 
-    // ==========================================================================
     // CORE / SWAPCHAIN LIFECYCLE
-    // ==========================================================================
     private void ensureCore() {
         // THE EXTENT-INDEPENDENT RESOURCES, BUILT ONCE: THE RENDER PASS AND PIPELINES NEED ONLY THE SURFACE FORMAT,
         // NOT THE SWAPCHAIN, SO createTexture() CAN RUN BEFORE ANY FRAME
@@ -1364,9 +1348,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
         this.imagesInFlight = new long[0];
     }
 
-    // ==========================================================================
     // HELPERS: TREE CACHE LAYERS
-    // ==========================================================================
     private boolean createLayer(final int index) {
         // A DEVICE-LOCAL IMAGE THE LAYER PASS RENDERS INTO AND THE WINDOW PASS SAMPLES; A FAILURE DISABLES THE CACHE
         try (final MemoryStack stack = stackPush()) {
@@ -1419,9 +1401,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
         this.layerMemory[index] = 0L;
     }
 
-    // ==========================================================================
     // HELPERS: DRAWING
-    // ==========================================================================
     private void beginRenderPass() {
         try (final MemoryStack stack = stackPush()) {
             final VkClearValue.Buffer clear = VkClearValue.calloc(1, stack);
@@ -1460,9 +1440,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
         return r;
     }
 
-    // ==========================================================================
     // PER-FRAME VERTEX BUFFER (GROWABLE)
-    // ==========================================================================
     private void allocVbo(final Frame f, final int capVerts) {
         try (final MemoryStack stack = stackPush()) {
             final long size = (long) capVerts * VERTEX_BYTES;
@@ -1506,9 +1484,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
         f.retired.clear();
     }
 
-    // ==========================================================================
     // DESCRIPTOR SETS (PER-FRAME, GROWABLE POOL CHAIN)
-    // ==========================================================================
     private long textureSet(final MemoryStack stack, final Frame f, final long view) {
         // A FRAME SAMPLES FEW DISTINCT VIEWS, SO A LINEAR SCAN OVER ITS VIEW -> SET PAIRS BEATS A BOXED MAP
         for (int i = 0; i < f.viewSetCount; i++) if (f.viewSets[i * 2] == view) return f.viewSets[i * 2 + 1];
@@ -1557,9 +1533,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
         vkUpdateDescriptorSets(this.device, write, null);
     }
 
-    // ==========================================================================
     // HELPERS: TEXTURES
-    // ==========================================================================
     private TextureRecord uploadTexture(final int w, final int h, final ByteBuffer rgba) {
         // A SAMPLED R8G8B8A8_UNORM DEVICE-LOCAL IMAGE: THE TIGHTLY PACKED RGBA GOES THROUGH A HOST-VISIBLE STAGING
         // BUFFER AND THE IMAGE ENDS IN SHADER_READ_ONLY, SUBMITTED UNDER THE SHARED QUEUE LOCK
@@ -1704,9 +1678,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static boolean hasDeviceExtension(final VkPhysicalDevice pd, final MemoryStack stack, final String name) {
         final IntBuffer count = stack.mallocInt(1);
         vkEnumerateDeviceExtensionProperties(pd, (ByteBuffer) null, count, null);
@@ -1724,9 +1696,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
         dst.put(x).put(y).put(0f).put(0f).put(0f).put(0f).put(0f).put(0f);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // ONE FRAME IN FLIGHT: ITS COMMAND BUFFER, SYNC PRIMITIVES, GROWABLE VERTEX BUFFER AND DESCRIPTOR POOLS
     private static final class Frame {
         VkCommandBuffer cmd;

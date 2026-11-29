@@ -146,9 +146,7 @@ public final class ListView<D> extends Group<ListView<D>> {
         return true;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onUpdate() {
@@ -244,9 +242,7 @@ public final class ListView<D> extends Group<ListView<D>> {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private void rebuild() {
         this.clear();

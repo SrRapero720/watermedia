@@ -107,9 +107,7 @@ public class AppEnvironmentTest {
         assertTrue(Files.isDirectory(AppEnvironment.CURRENT.app()), "the classes directory of the build");
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static Path jar(final Path folder) throws IOException {
         return Files.createFile(Files.createDirectories(folder).resolve("watermedia.jar"));
     }

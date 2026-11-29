@@ -42,9 +42,7 @@ public final class WaterMediaConfig extends WaterMedia.Module {
         if (!LOADED.compareAndSet(false, true)) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_CONFIG_LOADED) + "Failed to load WaterMediaConfig, it is already loaded");
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     @Override
     protected void start(final String name, final Path tmp, final Path cwd, final boolean clientSide) throws InterruptedException {
         WaterConfig.init();
@@ -61,9 +59,7 @@ public final class WaterMediaConfig extends WaterMedia.Module {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     /** Settings of the house image codecs and the FFmpeg natives. */
     @Spec(value = "codecs", disableStatic = true)
     public static final class Codecs {

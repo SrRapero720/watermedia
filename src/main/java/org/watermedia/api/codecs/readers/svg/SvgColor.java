@@ -65,9 +65,7 @@ final class SvgColor {
 
     private SvgColor() {}
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     // PARSES A COLOUR; RETURNS currentColor FOR "currentColor", INVALID WHEN UNRECOGNISED.
     // VALID RESULTS ARE UNSIGNED 32-BIT ARGB: CALLERS CHECK AGAINST INVALID THEN CAST TO int
     static long parse(final String raw, final int currentColor) {
@@ -87,9 +85,7 @@ final class SvgColor {
         return named != null ? named & 0xFFFFFFFFL : INVALID;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static long parseHex(final String s) {
         final String h = s.substring(1);
         try {

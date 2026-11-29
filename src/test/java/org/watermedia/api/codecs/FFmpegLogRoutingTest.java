@@ -48,9 +48,7 @@ public class FFmpegLogRoutingTest {
     private static final int LINES = 250;
     private static final String MARKER = "FFmpeg";
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     // CHILD-JVM PROBE: A DECODER WHOSE THREADS LOG EVERY FRAME, AND AN EXIT IN THE MIDDLE OF IT
     public static void main(final String[] arguments) throws Exception {
@@ -73,9 +71,7 @@ public class FFmpegLogRoutingTest {
         MediaBootstrap.client();
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // THE EVENTS THE FFmpeg MARKER CARRIES THAT MATCH filter
     private static List<LogEvent> routed(final LogCapture capture, final Predicate<LogEvent> filter) {
@@ -104,9 +100,7 @@ public class FFmpegLogRoutingTest {
         return player;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Lines")

@@ -51,9 +51,7 @@ public class PlatformSearchTest {
     private List<Platform> savedBuiltin;
     private List<Platform> savedCustom;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void clientBootstrap() { MediaBootstrap.client(); }
@@ -78,18 +76,14 @@ public class PlatformSearchTest {
         resetSearchState();
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     // A STUB OF ONE HIT WHOSE PROBES OF query STAY IN FLIGHT UNTIL THE CASE OPENS release
     private StubPlatform holding(final String query) {
         return new StubPlatform(1, query, this.release);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static boolean awaitDone(final String query) {
         return PlayerWait.awaitCondition(() -> !PlatformAPI.searching(query), DONE_MS);
@@ -118,9 +112,7 @@ public class PlatformSearchTest {
         return f;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("History")

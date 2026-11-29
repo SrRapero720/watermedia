@@ -26,9 +26,7 @@ public class TxAnimatedImageTest {
     private static final long STEP_SETTLE_MS = 2_000L;
     private static final int TEXTURE_CAP = 16;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void boot() { MediaBootstrap.client(); }

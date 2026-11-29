@@ -22,9 +22,7 @@ public class ThreadToolTest {
 
     private static final long TIMEOUT_MS = 2_000L;
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Naming")

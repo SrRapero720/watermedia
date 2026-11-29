@@ -103,9 +103,7 @@ public class OdyseePlatformTest {
     private OdyseePlatform platform;
     private boolean previousMature;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeEach
     void start() {
@@ -121,9 +119,7 @@ public class OdyseePlatformTest {
         this.http.close();
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     // THE STAND-IN: /proxy ANSWERS resolve AND get LIKE api.na-backend.odysee.com, /live LIKE api.odysee.live, /content THE HLS MASTER
     private void serve(final HttpExchange exchange) throws IOException {
@@ -178,9 +174,7 @@ public class OdyseePlatformTest {
         exchange.close();
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // ONE PROXY CLAIM AS THE REAL resolve ANSWERS IT: THE value BODY GIVEN PLUS ITS IDS, URLS AND SIGNING CHANNEL
     private static String claim(final String claimId, final String valueType, final String value, final String channelId, final String channelName, final String channelTitle) {
@@ -190,9 +184,7 @@ public class OdyseePlatformTest {
                 + " \"value\": {" + value + "}" + channel + "}";
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Claim URIs")

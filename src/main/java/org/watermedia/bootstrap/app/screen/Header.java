@@ -55,9 +55,7 @@ public final class Header extends Group<Header> {
         return this;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onMeasure(final int innerAvailWidth, final int innerAvailHeight) {
@@ -144,9 +142,7 @@ public final class Header extends Group<Header> {
         super.onDraw(canvas);
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private int tagWidth(final String label) {
         return this.ctx.text.width(label.toUpperCase(Locale.ROOT), AppTheme.TEXT_BODY) + 28;

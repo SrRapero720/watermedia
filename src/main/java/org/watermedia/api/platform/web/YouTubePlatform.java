@@ -135,9 +135,7 @@ public final class YouTubePlatform extends YtDlpPlatform {
         return out;
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     // RETRIES WITH A po_token BOUND TO A FRESH visitorData FOR EVERY WEB-FAMILY gvs CONTEXT; yt-dlp KEEPS ITS DEFAULT
     // CLIENTS (FORCING THE WEB ONES YIELDS NO FORMATS). A FAILED RETRY REPORTS ITS CAUSE; AN EXTRACTION VERDICT PASSES THROUGH
@@ -233,9 +231,7 @@ public final class YouTubePlatform extends YtDlpPlatform {
         return visitorData;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // "Sign in to confirm you're not a bot"
     private static boolean botRestricted(final IOException e) {

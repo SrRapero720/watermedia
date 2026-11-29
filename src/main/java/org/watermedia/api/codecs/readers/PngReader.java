@@ -230,9 +230,7 @@ public final class PngReader extends ImageReader {
     @Override public int height() { return this.ihdr.height(); }
     @Override public ImageData.Scan scan() { return this.scan; }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     @Override protected PixelFormat decodedFormat() { return PixelFormat.BGRA; }
 
     @Override
@@ -362,9 +360,7 @@ public final class PngReader extends ImageReader {
         if (this.inflater != null) this.inflater.end();
     }
 
-    // ==========================================================================
     // CHUNKS
-    // ==========================================================================
     // NEXT CHUNK, OR NULL AT EOF; A CRC MISMATCH FAILS THE DECODE WHEN codecs.png.failOnCorruptedData IS SET
     private PngChunk nextChunk() throws IOException {
         final PngChunk c;
@@ -597,9 +593,7 @@ public final class PngReader extends ImageReader {
         }
     }
 
-    // ==========================================================================
     // PIXELS
-    // ==========================================================================
     private void flattenAlpha(final int[] pixels, final int w, final int h, final int stride) {
         final int bgColor = this.background();
         final int bgR = (bgColor >> 16) & 0xFF;
@@ -849,9 +843,7 @@ public final class PngReader extends ImageReader {
         }
     }
 
-    // ==========================================================================
     // COMPOSITING
-    // ==========================================================================
     // DISPOSES THE FRAME RECTANGLE FOR THE NEXT ONE: LEFT ALONE, FILLED WITH THE BACKGROUND OR RESTORED FROM THE SNAPSHOT
     private void applyDispose(final FCTL fctl) {
         switch (fctl.dispose() & 0xFF) {
@@ -887,9 +879,7 @@ public final class PngReader extends ImageReader {
         }
     }
 
-    // ==========================================================================
     // STREAM SCAN
-    // ==========================================================================
     // WALKS THE CHUNK LAYOUT WITHOUT CRC OR PIXEL WORK: acTL PLAYS AND THE fcTL DELAYS; SETS fctlSeen
     private ImageData.Scan scan(final ByteBuffer source) {
         final ByteBuffer buffer = source.slice().order(ByteOrder.BIG_ENDIAN);
@@ -939,9 +929,7 @@ public final class PngReader extends ImageReader {
         return new ImageData.Scan(frameCount, delayArray, total, declaredRepeat);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static float[] buildGammaLUT(final GAMA gamma, final SRGB srgb, final CICP cicp) {
         final float fileGamma;
         if (srgb != null) {
@@ -1170,9 +1158,7 @@ public final class PngReader extends ImageReader {
         return (row[byteOffset] >> bitInByte) & mask;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // ONE COMPRESSED PAYLOAD: AN IDAT BODY, OR AN fdAT BODY PAST ITS SEQUENCE NUMBER
     private record ChunkSlice(byte[] data, int offset, int length) {}
 }

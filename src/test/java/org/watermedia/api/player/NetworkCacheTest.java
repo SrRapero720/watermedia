@@ -45,9 +45,7 @@ public class NetworkCacheTest {
     private static final long TIMEOUT_MS = 5_000L;
     private static final long LEAVE_MS = 1_000L; // GIVING UP IS IMMEDIATE, WHILE THE TRICKLE WOULD NEED HOURS TO REACH ITS LIMIT
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     // THE STORE IS PROCESS-WIDE: LATER CLASSES OF THIS JVM MUST NOT WRITE INTO A TEMP DIRECTORY JUNIT ALREADY DELETED.
     // BEFORE WaterMedia LOADS THERE IS NOTHING TO RESTORE; ITS PLAYER MODULE OPENS THE PRODUCTION STORE ITSELF
@@ -56,9 +54,7 @@ public class NetworkCacheTest {
         if (WaterMedia.loaded()) NetworkCache.start(WaterMedia.tmp().resolve("cache"));
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Cached reads")

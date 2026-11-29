@@ -29,9 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @DisplayName("DefensiveCheck")
 public class DefensiveCheckTest {
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("found")
     class Found {

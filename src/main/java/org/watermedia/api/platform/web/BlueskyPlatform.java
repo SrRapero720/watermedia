@@ -118,9 +118,7 @@ public final class BlueskyPlatform implements Platform {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // THE NETWORK'S LABELS TRAVEL ON THE POST VIEW AND ON ITS AUTHOR; THE GATE RUNS BEFORE ANY MEDIA IS TOUCHED, FOR
     // THE POST ITSELF AND FOR THE POST IT QUOTES

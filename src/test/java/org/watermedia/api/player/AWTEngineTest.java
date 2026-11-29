@@ -29,9 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DisplayName("AWTEngine")
 public class AWTEngineTest {
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void boot() {
@@ -39,9 +37,7 @@ public class AWTEngineTest {
         MediaBootstrap.client();
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // THE SOFTWARE SINK'S OWN EVENTS: THE CAPTURE SPANS THE WHOLE PROJECT LOGGER, WHICH OTHER THREADS MAY WRITE TO MEANWHILE
     private static List<LogEvent> sinkEvents(final LogCapture capture) {
@@ -50,9 +46,7 @@ public class AWTEngineTest {
                 .toList();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Frame uploads")

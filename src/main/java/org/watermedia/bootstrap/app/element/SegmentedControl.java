@@ -83,9 +83,7 @@ public final class SegmentedControl extends Element<SegmentedControl> {
         return true;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onUpdate() {
@@ -146,9 +144,7 @@ public final class SegmentedControl extends Element<SegmentedControl> {
         canvas.stroke(base, y, w, h, AppTheme.alpha(this.accent, 120), 1f);
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private void slide() {
         // RESTARTS THE EASE FROM THE CURRENT VISUAL THUMB POSITION; A CONTROL THAT NEVER DREW (A FRESHLY REBUILT ROW

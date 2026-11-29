@@ -144,9 +144,7 @@ public final class ImgurPlatform implements Platform {
         return out;
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private Source entry(final Image img, final String fallbackTitle, final String accountUrl, final URI uri) throws PlatformException {
         if (Boolean.TRUE.equals(img.nsfw()) && !WaterMediaConfig.platforms.allowMatureContent)
@@ -178,9 +176,7 @@ public final class ImgurPlatform implements Platform {
                 null, null);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // DATA RECORDS BIND ONLY THE CONSUMED FIELDS: IMGUR SENDS null FOR MANY NUMERIC FIELDS
     // DEPENDING ON THE ENDPOINT, AND A null INTO A PRIMITIVE RECORD COMPONENT MAKES GSON THROW

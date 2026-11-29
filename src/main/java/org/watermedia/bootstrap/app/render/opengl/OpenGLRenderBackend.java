@@ -82,9 +82,7 @@ public final class OpenGLRenderBackend implements RenderBackend {
         this.window = window;
     }
 
-    // ==========================================================================
     // CONTEXT / CAPABILITIES
-    // ==========================================================================
     @Override
     public Supplier<GFXEngine> mediaEngineSupplier(final Thread renderThread, final Executor renderExecutor) {
         return () -> PlayerAPI.glEngine(renderThread, renderExecutor);
@@ -100,9 +98,7 @@ public final class OpenGLRenderBackend implements RenderBackend {
         return this.deviceVersion;
     }
 
-    // ==========================================================================
     // PER-FRAME FLOW
-    // ==========================================================================
     @Override
     public void beginFrame() {
         this.init();
@@ -127,9 +123,7 @@ public final class OpenGLRenderBackend implements RenderBackend {
         glfwSwapBuffers(this.window);
     }
 
-    // ==========================================================================
     // LIFECYCLE (SHADERS / BUFFERS)
-    // ==========================================================================
     @Override
     public void init() {
         if (this.initialized) return;
@@ -251,9 +245,7 @@ public final class OpenGLRenderBackend implements RenderBackend {
         this.layerEpoch++;
     }
 
-    // ==========================================================================
     // TREE CACHE LAYERS
-    // ==========================================================================
     @Override
     public boolean beginLayer(final int index, final float r, final float g, final float b, final float a) {
         if (this.layerFailed || this.viewW <= 0 || this.viewH <= 0) return false;
@@ -299,9 +291,7 @@ public final class OpenGLRenderBackend implements RenderBackend {
         this.layerEpoch++;
     }
 
-    // ==========================================================================
     // TEXTURES
-    // ==========================================================================
     @Override
     public TextureHandle createTexture(final int width, final int height, final ByteBuffer rgba) {
         this.init();
@@ -341,9 +331,7 @@ public final class OpenGLRenderBackend implements RenderBackend {
         this.projectionDirty = true;
     }
 
-    // ==========================================================================
     // DRAWING
-    // ==========================================================================
     @Override
     public void draw(final DrawMode mode, final float[] vertices, final int vertexCount, final boolean textured) {
         this.init();
@@ -465,9 +453,7 @@ public final class OpenGLRenderBackend implements RenderBackend {
         this.scissorOn = false;
     }
 
-    // ==========================================================================
     // HELPERS: CONTEXT / CAPABILITIES
-    // ==========================================================================
     private void attachContext() {
         // THE REAL CONTEXT IS PINNED TO 3.2 CORE, WHICH SOME DRIVERS (NVIDIA) REPORT VERBATIM RATHER THAN THE GPU MAX,
         // SO A THROWAWAY DEFAULT-HINTS CONTEXT PROBES THE DRIVER'S HIGHEST VERSION FIRST
@@ -520,9 +506,7 @@ public final class OpenGLRenderBackend implements RenderBackend {
         } catch (final Throwable ignored) {}
     }
 
-    // ==========================================================================
     // HELPERS: TREE CACHE LAYERS
-    // ==========================================================================
     private boolean createLayer(final int index) {
         final int texture = GL11.glGenTextures();
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
@@ -561,9 +545,7 @@ public final class OpenGLRenderBackend implements RenderBackend {
         }
     }
 
-    // ==========================================================================
     // HELPERS: DRAWING
-    // ==========================================================================
     private void softVertex(final int index, final float x, final float y) {
         final int off = index * FLOATS_PER_VERTEX;
         this.softQuad[off] = x;
@@ -576,9 +558,7 @@ public final class OpenGLRenderBackend implements RenderBackend {
         this.softQuad[off + 7] = 0f;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static int compileShader(final int type, final String name) {
         // THE UI CANNOT DRAW WITHOUT ITS BUNDLED SHADERS, SO ANY FAILURE ABORTS THE BACKEND
         final String source;

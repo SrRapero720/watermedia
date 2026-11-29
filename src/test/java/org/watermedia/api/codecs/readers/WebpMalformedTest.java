@@ -30,9 +30,7 @@ import static org.watermedia.test.support.ImageBytes.webpChunk;
 @DisplayName("WebP malformed inputs")
 public class WebpMalformedTest {
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // A SQUARE ANIMATED VP8X CANVAS WITH ITS ANIM CHUNK, THEN ONE ANMF CHUNK REPEATED; THE CHUNKS ONLY, NO RIFF PREAMBLE
     private static byte[] animation(final byte[] frame, final int size, final int count) {
         final ImageBytes out = new ImageBytes().raw(webpChunk("VP8X", vp8x(0x02, size, size))).raw(webpChunk("ANIM", new byte[6]));
@@ -51,9 +49,7 @@ public class WebpMalformedTest {
         return Arrays.copyOfRange(file, 12, file.length);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Geometry")
     class Geometry {

@@ -90,9 +90,7 @@ public final class M3UTool {
         }
     }
 
-    // ==========================================================================
     // PARSERS: ONE indexOf PASS OVER THE BODY EACH, NO REGEX SPLIT OR String[]
-    // ==========================================================================
     private static Master parseMaster(final String content, final URI source) {
         final List<Variant> variants = new ArrayList<>();
         final List<Rendition> renditions = new ArrayList<>();
@@ -283,9 +281,7 @@ public final class M3UTool {
         return new Iptv(source, List.copyOf(channels));
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // KEY=VALUE / KEY="VALUE" PAIRS OF A TAG BODY; IPTV KEYS ARE LOWER-CASED FOR STABLE tvg-* LOOKUPS
     private static Map<String, String> attributes(final String body, final boolean lower) {
         final Map<String, String> attrs = new HashMap<>();
@@ -312,9 +308,7 @@ public final class M3UTool {
         return null;
     }
 
-    // ==========================================================================
     // NESTED TYPES: PLAYLISTS
-    // ==========================================================================
     /** A parsed playlist of one of the three M3U shapes. */
     public sealed interface Playlist permits Master, Media, Iptv {
         /** The URI this playlist was parsed from; entry URLs are already resolved against it. */
@@ -340,9 +334,7 @@ public final class M3UTool {
         @Override public String kind() { return "iptv"; }
     }
 
-    // ==========================================================================
     // NESTED TYPES: DATA RECORDS
-    // ==========================================================================
     /** One rendition of a {@link Master}'s quality ladder. URL is absolute. */
     public record Variant(URI uri, long bandwidth, int width, int height, double fps,
                           String codecs, String videoGroup, String audioGroup, String name) {

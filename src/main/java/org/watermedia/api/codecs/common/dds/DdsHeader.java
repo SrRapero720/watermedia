@@ -136,9 +136,7 @@ public final class DdsHeader {
         return delays;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     /** Parsed DDS prefix: dimensions, the file's BC layout and the frame count. */
     public record Info(int width, int height, PixelFormat format, int arraySize) {
         /** Compressed byte size of one frame, edges padded up to the 4x4 block grid. */

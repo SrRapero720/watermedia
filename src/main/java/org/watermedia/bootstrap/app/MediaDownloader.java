@@ -226,9 +226,7 @@ public final class MediaDownloader {
         });
     }
 
-    // ==========================================================================
     // WHAT THE PICKS LEAD TO
-    // ==========================================================================
     /** Returns what the picked resolution holds, or null until its probe lands. */
     public FFTranscoder.Info info() {
         return this.source == null ? null : this.infos.get(this.source.uri(this.quality));
@@ -331,9 +329,7 @@ public final class MediaDownloader {
                 && this.durationMs() > 0 && (this.videoOn() || this.audioOn());
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     // ENDS A RUNNING DOWNLOAD BEFORE THE PROCESS EXITS, SO ITS UNFINISHED FILE IS DELETED
     void shutdown() {
         final Thread running = this.worker;
@@ -343,9 +339,7 @@ public final class MediaDownloader {
         catch (final InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
     // THE SOURCE'S SEPARATE AUDIO INPUT, THE ORIGINAL LANGUAGE FIRST, OR NULL WHEN THE RESOLUTIONS CARRY THEIR OWN SOUND
     private URI track() {
         return this.source == null || this.source.audioTracks().isEmpty() ? null : this.source.audioTracks().get(0).uri();
@@ -499,9 +493,7 @@ public final class MediaDownloader {
         });
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     /** Formats bits per second as {@code 128 kbps} or {@code 4.20 Mbps}. */
     public static String rate(final long bps) {
         return bps >= 1_000_000L ? String.format(Locale.ROOT, "%.2f Mbps", bps / 1_000_000.0) : Math.round(bps / 1_000.0) + " kbps";
@@ -523,9 +515,7 @@ public final class MediaDownloader {
         return name.isEmpty() || RESERVED.matcher(name).matches() ? "watermedia-" + (name.isEmpty() ? "download" : name) : name;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     /** Shortcut of picks: the source as it comes, the widest playback, or the sound alone. */
     public enum Preset { SOURCE, COMPATIBILITY, AUDIO }
 

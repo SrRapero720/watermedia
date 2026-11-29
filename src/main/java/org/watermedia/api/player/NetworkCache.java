@@ -60,9 +60,7 @@ final class NetworkCache {
 
     private NetworkCache() {}
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
 
     /** Opens the cache store at {@code dir}; a previous store, if any, is simply replaced. */
     public static synchronized void start(final Path dir) throws IOException {
@@ -146,9 +144,7 @@ final class NetworkCache {
         return new CachedFile(done.file(), false, done.body().contentType);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // ONE TRANSFER PER KEY, SHARED BY CONCURRENT CALLERS. SOCKET I/O IGNORES INTERRUPTS, SO THE TRANSFER RUNS ON A CACHE WORKER
     // AND EVERY CALLER WAITS INTERRUPTIBLY: A STOPPED PLAYER LEAVES AT ONCE AND THE SHARED TRANSFER STILL FILLS THE CACHE
@@ -424,9 +420,7 @@ final class NetworkCache {
         return DataTool.sha256(key.toString().getBytes(StandardCharsets.UTF_8));
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     public record CachedBytes(byte[] bytes, String contentType, boolean cached, long expiresAt) {}
     public record CachedFile(Path path, boolean cached, String contentType) {}

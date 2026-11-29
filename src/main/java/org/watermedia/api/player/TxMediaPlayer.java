@@ -181,9 +181,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         this.arm();
     }
 
-    // ==========================================================================
     // PUBLIC API: CONTROLS
-    // ==========================================================================
     @Override
     public boolean pause(final boolean paused) {
         final Status status = this.status;
@@ -356,9 +354,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         }
     }
 
-    // ==========================================================================
     // PUBLIC API: STATE QUERIES
-    // ==========================================================================
     @Override
     public Status status() {
         // TEXTURE MODE AND TIMED STATICS RESOLVE THE ENDED TRANSITION LAZILY FROM THE PASSIVE CLOCK
@@ -431,9 +427,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         return true;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     // LAUNCHES A PREPARE PASS, TEARING DOWN THE ONE IN FLIGHT. THE PAUSE INTENT AND THE INITIAL SEEK
     // ARE SEEDED HERE ONLY, NEVER FROM A LEFTOVER TRIGGER OF A PRIOR SESSION
     @Override
@@ -486,9 +480,7 @@ public final class TxMediaPlayer extends MediaPlayer {
     @Override
     boolean holdStatus() { return this.releasing; }
 
-    // ==========================================================================
     // LIFECYCLE
-    // ==========================================================================
     // CANCELS THE PIPELINE, DROPS THE TIMELINE AND REWINDS TO 0; SHARED BY stop() AND THE RESTART IN launch().
     // ANSWERS WHETHER A TRANSITION TO STOPPED HAPPENED
     private boolean teardown(final boolean restart) {
@@ -550,9 +542,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         this.deliverStatus();
     }
 
-    // ==========================================================================
     // MODE DISPATCH
-    // ==========================================================================
     // OPENS THE SOURCE ONCE, READS METADATA AND DISPATCHES TO EXACTLY ONE OF THE THREE PLAYBACK MODES BELOW. MODE 3 HANDS
     // THE READER OFF TO A LIFECYCLE THREAD, OTHERWISE THE FINALLY BLOCK CLOSES IT (handedOff GUARDS A DOUBLE CLOSE)
     private void prepare(final int serial) {
@@ -635,9 +625,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         return true;
     }
 
-    // ==========================================================================
     // MODE 1: STATIC IMAGE
-    // ==========================================================================
     // ONE FRAME IS UPLOADED ONCE AND THE READER IS MARKED EXHAUSTED. NO LIFECYCLE
     // THREAD IS NEEDED: THE GFX HANDLE REMAINS LIVE UNTIL STOP/RELEASE.
     private void showStatic(final ImageReader reader, final int serial) throws IOException {
@@ -667,9 +655,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         }
     }
 
-    // ==========================================================================
     // MODE 2: PRE-UPLOADED FRAME TEXTURES + PASSIVE CLOCK
-    // ==========================================================================
     // ALL FRAMES ARE DECODED UP FRONT AND UPLOADED AS PER-FRAME TEXTURES. NO THREAD EXISTS:
     // texture() RESOLVES THE DISPLAYED FRAME FROM ELAPSED TIME ON EVERY CALL, SO PLAYBACK COSTS
     // ZERO UPLOADS, ZERO WAKEUPS, AND HAS NO SLEEP DRIFT.
@@ -792,9 +778,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         return true;
     }
 
-    // ==========================================================================
     // MODE 3: STREAMING DECODE WITH PREFETCH
-    // ==========================================================================
     // EACH next() DECODES ONE FRAME ON DEMAND; WHILE A FRAME IS DISPLAYED THE LOOP DECODES AHEAD INTO A BOUNDED QUEUE, AND
     // AN EMPTY QUEUE ENTERS BUFFERING, REFILLS A SMALL BATCH AND RESUMES. SEEK, LOOP AND STEP-BACKWARDS REWIND THE SOURCE
     // (reset() WHEN SUPPORTED) AND DECODE FORWARD, BECAUSE ANIMATED FRAMES DEPEND ON PRIOR ONES
@@ -1009,9 +993,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         }
     }
 
-    // ==========================================================================
     // SHARED: SOURCE LIFECYCLE
-    // ==========================================================================
     private ImageReader openSource() throws IOException {
         final URI uri = this.source.uri(this.quality);
         super.quality(this.source.qualityOf(uri));
@@ -1125,9 +1107,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         }
     }
 
-    // ==========================================================================
     // SHARED: SIGNALS (CALLER TO LIFECYCLE THREAD)
-    // ==========================================================================
     private boolean signaled() {
         return this.triggerStop || this.triggerPause || this.triggerResume
                 || this.triggerNextFrame || this.triggerPrevFrame || this.seekTarget >= 0L;
@@ -1152,9 +1132,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         }
     }
 
-    // ==========================================================================
     // SHARED: BUFFER POOL & GPU UPLOAD
-    // ==========================================================================
     // BORROWS A FRAME-SIZED DIRECT BUFFER, REUSING A POOLED BUFFER WHEN POSSIBLE.
     private ByteBuffer borrowBuffer() {
         final ByteBuffer pooled = this.bufferPool.pollFirst();
@@ -1242,9 +1220,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         this.prefetchQueue.clear();
     }
 
-    // ==========================================================================
     // SHARED: STATE RESET
-    // ==========================================================================
     private void resetForStart(final boolean initialPause) {
         this.triggerStop = false;
         this.triggerPause = initialPause;
@@ -1281,9 +1257,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         this.inFlight.clear();
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // FINDS THE FRAME WHOSE DISPLAY WINDOW CONTAINS time IN A CUMULATIVE TIMELINE.
     private static int frameAt(final long[] timeline, final long time) {
         int idx = Arrays.binarySearch(timeline, time);
@@ -1298,9 +1272,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         return delays[delays.length - 1];
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // SINGLE PRE-DECODED FRAME HELD IN THE PREFETCH QUEUE. CARRIES ITS OWN UPLOAD
     // DIMENSIONS SO FRAMES QUEUED BEFORE A HOT scale/LOD CHANGE DRAIN CORRECTLY.
     private record PrefetchedFrame(ByteBuffer pixels, long delay, int index, int width, int height) {}

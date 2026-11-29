@@ -131,9 +131,7 @@ public final class VP8LosslessDecoder {
         return pixels;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static Transform readTransform(final BitReader reader, final Transform.Type type, final int width, final int height) throws CodecException {
         return switch (type) {
             case PREDICTOR, COLOR -> {
@@ -257,9 +255,7 @@ public final class VP8LosslessDecoder {
         return pixels;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // THE FIVE PREFIX CODES OF ONE VP8L META GROUP
     record HuffmanGroup(
             HuffmanTable green,    // GREEN + LENGTH + COLOR CACHE

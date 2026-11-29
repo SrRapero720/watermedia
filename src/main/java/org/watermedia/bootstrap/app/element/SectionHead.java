@@ -57,9 +57,7 @@ public final class SectionHead extends Element<SectionHead> {
         paint(canvas, label, count, x, y, width, 3, 21, 18, 12);
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onDraw(final Canvas canvas) {
@@ -67,9 +65,7 @@ public final class SectionHead extends Element<SectionHead> {
         else draw(canvas, this.label, this.count, this.left, this.top, this.measuredWidth);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static void paint(final Canvas canvas, final String label, final String count, final int x, final int y, final int width,
                               final int tabTop, final int tabH, final int labelX, final int countGap) {

@@ -33,9 +33,7 @@ public final class Xmp {
         for (final String author: texts(xml, "dc:creator", "rdf:li")) metadata.author(author);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static String first(final String xml, final String outerTag, final String innerTag) {
         final List<String> values = texts(xml, outerTag, innerTag);
         return values.isEmpty() ? null : values.get(0);

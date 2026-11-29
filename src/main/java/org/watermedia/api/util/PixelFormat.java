@@ -75,9 +75,7 @@ public enum PixelFormat {
         this.blockBytes = blockBytes;
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
     /** Number of separate data planes one frame carries (compressed formats are a single block plane). */
     public int planes() { return this.planes; }
 
@@ -133,9 +131,7 @@ public enum PixelFormat {
         return total;
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
     private void check(final int plane, final int size) {
         if (plane < 0 || plane >= this.planes) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PIXELFORMAT_PLANE_MISSING) + "Failed to read the plane due to no such plane in " + this + ": " + plane);
         if (size < 0) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PIXELFORMAT_PLANE_SIZE) + "Failed to read the plane due to negative size: " + size);

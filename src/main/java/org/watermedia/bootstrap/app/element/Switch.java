@@ -57,9 +57,7 @@ public final class Switch extends Element<Switch> {
         return true;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onUpdate() {
@@ -88,9 +86,7 @@ public final class Switch extends Element<Switch> {
         canvas.fill(knobX, trackY + INSET, KNOB, KNOB, AppTheme.TEXT);
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private void slide() {
         // RESTARTS THE EASE FROM THE CURRENT KNOB POSITION; BEFORE THE FIRST DRAW IT SNAPS, SO A FRESHLY BUILT ROW

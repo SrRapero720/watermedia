@@ -89,9 +89,7 @@ public interface RenderBackend {
         return "";
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     /** Texture handle owned by the active render backend. */
     record TextureHandle(int id, int width, int height) {
         public static final TextureHandle NONE = new TextureHandle(-1, 0, 0);

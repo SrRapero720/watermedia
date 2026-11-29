@@ -245,9 +245,7 @@ public final class PlayerScreen extends BaseScreen {
         return true;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected Element<?> build() {
@@ -272,9 +270,7 @@ public final class PlayerScreen extends BaseScreen {
         if (this.videoDialog != null) this.syncVideoDialog();
     }
 
-    // ==========================================================================
     // PLAYER CONTROL
-    // ==========================================================================
 
     private void startPlayer() {
         if (this.ctx.media.selectedMRL == null || this.ctx.media.selectedSource == null) return;
@@ -404,9 +400,7 @@ public final class PlayerScreen extends BaseScreen {
         canvas.text(label, x + 11, y + Math.max(0, (22 - canvas.textHeight(AppTheme.TEXT_BODY, false)) / 2), color, AppTheme.TEXT_BODY, false);
     }
 
-    // ==========================================================================
     // SPEED MENU
-    // ==========================================================================
 
     // THE OVERLAY ONLY HOSTS THE TWO DIALOGS AND THE SPEED MENU, SO ANY OTHER CHILD IS THE MENU
     private boolean speedMenuOpen() {
@@ -429,9 +423,7 @@ public final class PlayerScreen extends BaseScreen {
         return nearest;
     }
 
-    // ==========================================================================
     // QUALITY DIALOG (SOURCE + QUALITY SELECTION)
-    // ==========================================================================
 
     private void openQualityDialog() {
         if (this.ctx.media.availableSources == null || this.ctx.media.availableSources.length == 0) return;
@@ -661,9 +653,7 @@ public final class PlayerScreen extends BaseScreen {
                 .trail((canvas, row, x, y, w, h) -> this.drawTypeTag(canvas, x + w - tagW - 12, y + Math.max(0, (h - 22) / 2), source.type()));
     }
 
-    // ==========================================================================
     // VIDEO DIALOG (UPLOAD RESOLUTION CAP + LOD LEVEL)
-    // ==========================================================================
 
     private void openVideoDialog() {
         if (this.ctx.media.player == null || this.ctx.media.player.error()) return;
@@ -816,9 +806,7 @@ public final class PlayerScreen extends BaseScreen {
         this.ctx.requestRender();
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // A PICKABLE DIALOG ROW (QUALITY OR LOD); strong IS THE LOD LOOK: A HOVER TINT, A 2 px PICKED BORDER AND A
     // RIGHT-ALIGNED DETAIL, WHERE QUALITY ROWS START IT 62 px FROM THE EDGE
@@ -836,9 +824,7 @@ public final class PlayerScreen extends BaseScreen {
         return picked == null ? row : row.picked(picked);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // DIALOG CONTENT ROW: CHILDREN GET EACH KEY FIRST, THEN THE HANDLER RUNS ON RELEASE;
     // THE HOSTING Dialog SWALLOWS WHATEVER IS LEFT
@@ -884,9 +870,7 @@ public final class PlayerScreen extends BaseScreen {
             return true;
         }
 
-        // ======================================================================
         // INTERNAL API
-        // ======================================================================
 
         @Override
         protected void onUpdate() {
@@ -977,9 +961,7 @@ public final class PlayerScreen extends BaseScreen {
             }
         }
 
-        // ======================================================================
         // HELPERS
-        // ======================================================================
 
         private int metric(final Canvas canvas, final String label, final String value, final int x, final int y, final Color valueColor) {
             final TextRenderer text = PlayerScreen.this.text;
@@ -1097,9 +1079,7 @@ public final class PlayerScreen extends BaseScreen {
             return best > 4 ? best : limit;
         }
 
-        // ======================================================================
         // NESTED TYPES
-        // ======================================================================
 
         // WRAPPED LINES OF ONE ROW, REBUILT ONLY WHEN ITS TEXT, WIDTH OR LINE CAP CHANGES; ONLY onDraw
         // TOUCHES IT, ON THE RENDER THREAD, SO IT NEEDS NO SYNCHRONIZATION
@@ -1249,9 +1229,7 @@ public final class PlayerScreen extends BaseScreen {
             return hit;
         }
 
-        // ======================================================================
         // INTERNAL API
-        // ======================================================================
 
         @Override
         protected void onUpdate() {
@@ -1459,9 +1437,7 @@ public final class PlayerScreen extends BaseScreen {
             super.onDraw(canvas);
         }
 
-        // ======================================================================
         // HELPERS
-        // ======================================================================
 
         // ICON-ONLY TRANSPORT KEY WITH THE SHARED GUARD: NO-OP WITHOUT A HEALTHY PLAYER, CHIME ON HIT
         private IconButton key(final String icon, final Color color, final int w, final Consumer<MediaPlayer> action) {

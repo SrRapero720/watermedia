@@ -37,9 +37,7 @@ public final class FrameQueue {
         }
     }
 
-    // ==========================================================================
     // WRITER SIDE (DECODE THREAD)
-    // ==========================================================================
     /**
      * Returns the next writable slot, blocking while the queue is full (intentional backpressure), or null when the
      * queue was aborted or the wait was interrupted. The writer moves the decoded frame in with
@@ -71,9 +69,7 @@ public final class FrameQueue {
         }
     }
 
-    // ==========================================================================
     // READER SIDE (RENDER OR CALLER THREAD)
-    // ==========================================================================
     /** Returns the oldest frame without consuming it, or null at once when the queue is empty or aborted. */
     public Slot peek() {
         synchronized (this.lock) {
@@ -100,9 +96,7 @@ public final class FrameQueue {
         }
     }
 
-    // ==========================================================================
     // CONTROL
-    // ==========================================================================
     /** Frames available for reading. */
     public int remaining() {
         synchronized (this.lock) { return this.size; }
@@ -151,9 +145,7 @@ public final class FrameQueue {
         for (int i = 0; i < this.capacity; i++) this.queue[i].destroy();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     /** Wrapper for a slot with its AVFrame and presentation metadata. */
     public static final class Slot {
         /** Pre-allocated AVFrame. Pixel data is filled via {@code av_frame_move_ref}. */

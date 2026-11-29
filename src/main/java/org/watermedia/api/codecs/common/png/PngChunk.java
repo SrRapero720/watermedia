@@ -124,9 +124,7 @@ public record PngChunk(int length, int type, byte[] data, int crc) {
         buffer.putInt(this.crc);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static int readIntBE(final InputStream in) throws IOException {
         final int b1 = in.read();
         final int b2 = in.read();

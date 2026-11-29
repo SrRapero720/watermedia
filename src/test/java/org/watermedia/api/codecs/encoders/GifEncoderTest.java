@@ -51,9 +51,7 @@ public class GifEncoderTest {
     private static final int FPS = 25;
     private static final long FRAME_US = 1_000_000L / FPS;
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // ENCODES THE FRAMES AT THEIR TIMESTAMPS INTO MEMORY THROUGH CodecsAPI
     private static byte[] encode(final int width, final int height, final PixelFormat format, final int quality, final int repeat,
                                  final long[] ptsUs, final byte[]... frames) throws IOException {
@@ -198,9 +196,7 @@ public class GifEncoderTest {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Exact palettes")
     class Exact {

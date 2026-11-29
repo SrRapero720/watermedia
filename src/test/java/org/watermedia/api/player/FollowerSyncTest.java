@@ -46,9 +46,7 @@ public class FollowerSyncTest {
     private final List<ServerMediaPlayer> players = new ArrayList<>();
     private Network network;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @AfterEach
     void tearDown() throws InterruptedException {
@@ -62,9 +60,7 @@ public class FollowerSyncTest {
         if (network != null && network.failure != null) throw new AssertionError("The network thread failed", network.failure);
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     // A CLOCK FOR A SESSION OF THE GIVEN LENGTH, WITH THE NETWORK THAT CARRIES ITS SNAPSHOTS
     private ServerMediaPlayer clock(final long durationMs) {
@@ -88,9 +84,7 @@ public class FollowerSyncTest {
         return player;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static void await(final String what, final BooleanSupplier condition) {
         assertTrue(PlayerWait.awaitCondition(condition, AWAIT_MS), "timed out waiting for: " + what);
@@ -104,9 +98,7 @@ public class FollowerSyncTest {
         return position >= before - slackMs && position <= after + slackMs;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Mirror")

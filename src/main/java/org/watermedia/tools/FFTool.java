@@ -35,9 +35,7 @@ public final class FFTool {
 
     private FFTool() {}
 
-    // ==========================================================================
     // FORMATS AND NATIVES
-    // ==========================================================================
     /** Maps an FFmpeg pixel format to its engine layout, or null when no engine layout matches. */
     public static Pixels pixels(final int avPixFmt) {
         return switch (avPixFmt) {
@@ -184,9 +182,7 @@ public final class FFTool {
     /** Records whether the loaded natives came from WaterMedia Binaries; the FFmpeg boot calls it once. */
     public static void bundled(final boolean value) { bundled = value; }
 
-    // ==========================================================================
     // NATIVE TLS
-    // ==========================================================================
     /** Exports the JVM trust anchors as the PEM bundle every input verifies against, after checking the patched transport options. */
     public static void startTLS() throws Exception {
         // HTTP MUST RETAIN TLS OPTIONS AND CREDENTIAL ORIGINS FOR NESTED MEDIA REQUESTS.
@@ -254,9 +250,7 @@ public final class FFTool {
             throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_FFTOOL_TLS_NATIVE) + "Failed to configure native HTTPS verification");
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     /** Engine pixel layout and sample precision of an FFmpeg pixel format. */
     public record Pixels(PixelFormat format, int bits) {}
 

@@ -97,9 +97,7 @@ public sealed class YtDlpPlatform implements Platform permits YouTubePlatform {
         return this.extract(info);
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     /** Runs yt-dlp with the configured network timeout; shorthand for {@link #info(String, List, int)}. */
     protected JsonObject info(final String url, final List<String> extraArgs) throws IOException {
@@ -218,9 +216,7 @@ public sealed class YtDlpPlatform implements Platform permits YouTubePlatform {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private Result single(final JsonObject media) throws PlatformException {
         // RESPECT THE MATURE-CONTENT GATE (yt-dlp REPORTS age_limit; >=18 IS AGE-RESTRICTED)
@@ -312,9 +308,7 @@ public sealed class YtDlpPlatform implements Platform permits YouTubePlatform {
         throw new PlatformException(this.name(), DataTool.errCode(WaterMedia.ERR_YTDLP_NO_STREAMS) + "Failed to resolve " + str(media, "webpage_url") + " due to no usable streams");
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static String readAll(final InputStream in) {
         try (in) {
@@ -411,9 +405,7 @@ public sealed class YtDlpPlatform implements Platform permits YouTubePlatform {
         return signed != null ? signed : Instant.now().plus(FALLBACK_TTL);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // PAIRS A RESOLVED SOURCE WITH ITS EXPIRATION
     private record Result(Instant expires, Source source) {}

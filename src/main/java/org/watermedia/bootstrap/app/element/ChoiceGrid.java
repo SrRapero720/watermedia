@@ -97,9 +97,7 @@ public final class ChoiceGrid extends Element<ChoiceGrid> {
         super.clearHover();
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onMeasure(final int innerAvailWidth, final int innerAvailHeight) {
@@ -129,9 +127,7 @@ public final class ChoiceGrid extends Element<ChoiceGrid> {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private int cellWidth() {
         return Math.max(0, (this.innerWidth() - GAP * (this.columns - 1)) / this.columns);

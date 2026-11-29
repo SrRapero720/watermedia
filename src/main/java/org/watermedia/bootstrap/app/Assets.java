@@ -57,9 +57,7 @@ public final class Assets {
         this.duckFrameIds = new int[0];
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
     private void loadIcon(final long window) {
         // WINDOW/TASKBAR ICON: THE OS SCALES IT DOWN SMALL, SO USE THE DEDICATED icon.png
         try (final InputStream in = IOTool.jarOpenFile("icon.png")) {
@@ -157,9 +155,7 @@ public final class Assets {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static TextureData createGlowTexture(final BufferedImage source, final Color color,
                                                  final int radius, final float strength) {
         final BufferedImage glow = createAlphaGlow(source, color, radius, strength);
@@ -248,8 +244,6 @@ public final class Assets {
         return buffer;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     private record TextureData(int textureId, int width, int height) {}
 }

@@ -185,9 +185,7 @@ public class OpenMultimediaScreen extends BaseScreen {
                 || Previews.animating(this.thumbPlayers.values());
     }
 
-    // ==========================================================================
     // INPUT
-    // ==========================================================================
 
     // THE TREE HANDLES POINTERS; ONLY THE SCREEN SHORTCUTS LIVE HERE
 
@@ -231,9 +229,7 @@ public class OpenMultimediaScreen extends BaseScreen {
         return this.contains(mx, my); // SWALLOWED INSIDE THE SLOT SO THE HOME SCREEN DOES NOT SCROLL
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected Element<?> build() {
@@ -387,9 +383,7 @@ public class OpenMultimediaScreen extends BaseScreen {
         this.searchRenderedDone = this.search == null || !PlatformAPI.searching(this.searchQuery);
     }
 
-    // ==========================================================================
     // ACTIONS
-    // ==========================================================================
 
     private void pasteFromClipboard() {
         // AN EMPTY OR UNREADABLE CLIPBOARD KEEPS THE URL ALREADY TYPED
@@ -499,9 +493,7 @@ public class OpenMultimediaScreen extends BaseScreen {
         }
     }
 
-    // ==========================================================================
     // SEARCH MODE
-    // ==========================================================================
 
     // TRUE WHEN THE INPUT IS NOT loadable(); MEMOIZED ON THE INPUT TEXT BECAUSE IT RUNS EVERY FRAME
     // AND loadable() BLOCKS ON A FILE SYSTEM STAT
@@ -656,9 +648,7 @@ public class OpenMultimediaScreen extends BaseScreen {
                 .height(RESULT_ROW_H);
     }
 
-    // ==========================================================================
     // THUMBNAIL PLAYERS
-    // ==========================================================================
 
     private void releaseThumbs() {
         if (!this.thumbPlayers.isEmpty()) {
@@ -703,9 +693,7 @@ public class OpenMultimediaScreen extends BaseScreen {
         return null;
     }
 
-    // ==========================================================================
     // PREVIEW AND LOADING STATE
-    // ==========================================================================
 
     // FOLLOWS THE loading FLAG, WHICH ALSO FLIPS OUTSIDE INPUT EVENTS
     private void syncLoadDialog() {
@@ -822,9 +810,7 @@ public class OpenMultimediaScreen extends BaseScreen {
         return best == MediaQuality.UNKNOWN ? null : best.name();
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // THE ONE "URL/PATH VS SEARCH QUERY" RULE, SHARED BY searchMode() AND ensurePreviewMRL();
     // text MUST BE TRIMMED AND NON-EMPTY
@@ -845,9 +831,7 @@ public class OpenMultimediaScreen extends BaseScreen {
         return row.height(20).enabled(false);
     }
 
-    // ==========================================================================
     // NESTED TYPES: BODY (SCRIM + CENTERED DIALOG PANEL)
-    // ==========================================================================
 
     // THE SCRIM COVERS THE WHOLE SLOT AND THE PANEL IS CENTERED WITH AN 8 PX TOP MARGIN AND A 36 PX BOTTOM GAP
     private final class Body extends Group<Body> {
@@ -1007,9 +991,7 @@ public class OpenMultimediaScreen extends BaseScreen {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES: PREVIEW PANEL (TV FRAME, CRT, STATE CONTENT, QUALITY CHIP)
-    // ==========================================================================
 
     private final class PreviewPanel extends Group<PreviewPanel> {
         private final CrtOverlay crt = new CrtOverlay();

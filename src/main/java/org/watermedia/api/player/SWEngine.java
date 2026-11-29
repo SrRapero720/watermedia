@@ -44,9 +44,7 @@ public abstract sealed class SWEngine extends GFXEngine permits JFXEngine, AWTEn
         this.onFrame = onFrame;
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
 
     @Override
     public boolean supports(final PixelFormat format, final int bits) {
@@ -54,9 +52,7 @@ public abstract sealed class SWEngine extends GFXEngine permits JFXEngine, AWTEn
         return (format == PixelFormat.BGRA || format == PixelFormat.RGBA) && bits == 8;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     boolean apply(final PixelFormat format, final int width, final int height, final int bits, final Colorimetry color) {

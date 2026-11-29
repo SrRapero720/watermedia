@@ -57,9 +57,7 @@ public class SiteListsTest {
     private boolean blacklistEnable;
     private String[] blacklistSites;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void clientBootstrap() { MediaBootstrap.client(); }
@@ -89,9 +87,7 @@ public class SiteListsTest {
         black.sites = this.blacklistSites;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static void whitelist(final boolean trustLocal, final String... sites) {
         WaterMediaConfig.player.whitelist.enable = true;
@@ -174,9 +170,7 @@ public class SiteListsTest {
         assertNull(player, () -> "a player was built for " + mrl.uri());
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Switches")

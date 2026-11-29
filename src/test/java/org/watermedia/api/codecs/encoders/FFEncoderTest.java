@@ -54,9 +54,7 @@ public class FFEncoderTest {
     private static final Path DIRECTORY = Path.of("build", "test-ff-encoder");
     private static final int WIDTH = 128, HEIGHT = 96, FPS = 30, RATE_HZ = 48_000, SECONDS = 1;
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // FEEDS SECONDS OF A MOVING GRADIENT AND A 440 HZ TONE, INTERLEAVING AUDIO AFTER EVERY FRAME LIKE A CAPTURE WOULD
     private static void encode(final Encoder encoder, final Encoder.Video video, final Encoder.Audio audio) throws IOException {
         try (encoder) {
@@ -92,9 +90,7 @@ public class FFEncoderTest {
         return pcm.flip();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Arguments")
     class Arguments {

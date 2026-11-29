@@ -40,9 +40,7 @@ public class ALSinkTest {
 
     private OpenALContext al;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     void openContext() {
@@ -55,9 +53,7 @@ public class ALSinkTest {
         if (this.al != null) this.al.close();
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // FORMATS S16 STEREO AND QUEUES chunks CHUNKS OF CHUNK_FRAMES WITHOUT PLAYING THEM
     private static void fill(final ALEngine engine, final int chunks) {
@@ -99,9 +95,7 @@ public class ALSinkTest {
         };
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Sink set")

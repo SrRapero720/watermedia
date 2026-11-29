@@ -23,17 +23,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @DisplayName("AlphaDecoder")
 public class AlphaDecoderTest {
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // ONE HEADER BYTE FOLLOWED BY THE PLANE BYTES
     private static ByteBuffer alph(final int header, final int... plane) {
         return ByteBuffer.wrap(new ImageBytes().u8(header).raw(plane).bytes());
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Uncompressed filter modes")
     class Filters {

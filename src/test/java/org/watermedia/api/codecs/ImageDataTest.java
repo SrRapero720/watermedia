@@ -20,18 +20,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @DisplayName("ImageData")
 public class ImageDataTest {
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // ONE 1x1 BGRA FRAME WHOSE ONLY DELAY IS THE WHOLE CYCLE
     private static ImageData single(final long duration, final int repeat) {
         final ByteBuffer[] frames = { ByteBuffer.allocate(4) };
         return new ImageData(frames, PixelFormat.BGRA, 1, 1, new long[] { duration }, duration, repeat);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Duration")
     class Duration {

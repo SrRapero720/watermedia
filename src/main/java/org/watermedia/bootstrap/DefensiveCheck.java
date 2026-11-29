@@ -180,9 +180,7 @@ public final class DefensiveCheck {
         else LOGGER.warn(IT, "TLauncher leftovers found but another launcher started the game; remove them: {}", footprints);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // RETURNS THE FIRST SIGNATURE IN THE TEXT WITH ITS SURROUNDING CONTEXT, OR NULL
     static String found(final String text) {
         if (text == null) return null;

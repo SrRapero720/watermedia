@@ -46,9 +46,7 @@ public final class SvgReader extends ImageReader {
     @Override public int height() { return this.h; }
     @Override public ImageData.Scan scan() { return ImageData.Scan.EMPTY; }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     @Override protected PixelFormat decodedFormat() { return this.format; }
 
     @Override
@@ -89,9 +87,7 @@ public final class SvgReader extends ImageReader {
         this.rendered = null;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // MINIMAL InputStream VIEW OVER A ByteBuffer SO StAX READS THE DOCUMENT WITHOUT COPYING IT TO A byte[]
     private static final class ByteBufferInputStream extends InputStream {
         private final ByteBuffer buf;

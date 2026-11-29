@@ -102,9 +102,7 @@ public final class PlatformAPI {
 
     private PlatformAPI() {}
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
 
     /** Searches every registered platform for {@code query} with the configured limit; shorthand for {@link #search(String, int, boolean)}. */
     public static List<PlatformResult> search(final String query) {
@@ -270,9 +268,7 @@ public final class PlatformAPI {
         return List.of(probeOrder());
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // INTERRUPTS THE PROBES IN FLIGHT AND DROPS THEIR PARTIAL LIST FROM THE CACHE; A FINISHED SEARCH ONLY RELEASES ITS TASKS
     private static void discardSearch() {
@@ -320,9 +316,7 @@ public final class PlatformAPI {
         return order;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // A CACHED SEARCH: THE PER-PLATFORM LIMIT IT WAS ASKED WITH AND THE READ-ONLY VIEW OF THE LIST ITS PROBES FILL
     private record Search(int limit, List<PlatformResult> hits) {}

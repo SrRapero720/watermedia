@@ -35,16 +35,12 @@ public class TxScalingTest {
     private static final int CAP_HEIGHT = 20;
     private static final int TEXTURE_CAP = 16;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void boot() { MediaBootstrap.client(); }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // STARTS A STATIC-IMAGE PLAYER WITH THE SCALING CONFIG AND WAITS FOR ITS FIRST FRAME, SO width()/height() REFLECT THE
     // UPLOAD SIZE; A START THAT FAILS RELEASES THE PLAYER BEFORE THE FAILURE PROPAGATES
@@ -63,9 +59,7 @@ public class TxScalingTest {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Static image")

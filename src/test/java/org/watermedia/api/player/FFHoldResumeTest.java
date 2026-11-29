@@ -75,9 +75,7 @@ public class FFHoldResumeTest {
 
     private boolean cache; // THE PROCESS-WIDE CACHE SWITCH AS THE CASE FOUND IT
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void boot() throws Exception {
@@ -104,9 +102,7 @@ public class FFHoldResumeTest {
         WaterMediaConfig.codecs.ffmpeg.cache = this.cache;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // WAITS UNTIL THE ORIGIN CUT EVERY CONNECTION THE PAUSE LEFT IDLE AND THE PAUSE MADE AT pausedNs OUTLASTED THE HOLD
     private static void holdPastTheCut(final Playback playback, final long pausedNs) throws InterruptedException {
@@ -144,9 +140,7 @@ public class FFHoldResumeTest {
                         + origin.requests("/segment1.ts") + "/" + origin.requests("/segment2.ts"));
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Long hold")

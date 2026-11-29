@@ -61,9 +61,7 @@ public final class Text extends Element<Text> {
 
     public String text() { return this.text; }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onMeasure(final int innerAvailWidth, final int innerAvailHeight) {

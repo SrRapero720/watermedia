@@ -51,9 +51,7 @@ public class SFXEngineTest {
     private static final int RATE_HZ = 48_000;
     private static final int MS_BYTES = RATE_HZ / 1_000 * 4; // ONE MILLISECOND OF S16 STEREO
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void boot() {
@@ -61,9 +59,7 @@ public class SFXEngineTest {
         MediaBootstrap.client();
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // OPENS AN S16 STEREO LINE OF bufferMs, SKIPPING THE CASE WHEN JAVA SOUND HAS NO OUTPUT LINE (HEADLESS CI)
     private static JSEngine open(final int bufferMs) {
@@ -96,9 +92,7 @@ public class SFXEngineTest {
         assertEquals(expected, control.getValue(), 0.01f, "MASTER_GAIN for volume " + volume);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("JSEngine (Java Sound, no OpenAL context)")

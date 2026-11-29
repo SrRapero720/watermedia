@@ -101,9 +101,7 @@ public final class VP8LossyDecoder {
         return DataTool.yuvToBgra(yPln, uPln, vPln, frm.w, frm.h, yStr, uvStr);
     }
 
-    // ==========================================================================
     // RFC6386 SECTION 9: FRAME HEADER AND PARTITIONS
-    // ==========================================================================
     // RFC6386 SECTION 9.5: ONE BOOL DECODER PER TOKEN PARTITION. FILE SIZES CAN BE BROKEN (OVERLONG, TRUNCATED TABLE,
     // EMPTY PARTITION): STRICT MODE FAILS, codecs.vp8.brokenTokens CLAMPS THEM AND STANDS IN THE PREVIOUS PARTITION OR
     // ZEROED DATA FOR AN UNUSABLE ONE, SO THE MACROBLOCK LOOP STILL RUNS BEST-EFFORT
@@ -273,9 +271,7 @@ public final class VP8LossyDecoder {
         return st;
     }
 
-    // ==========================================================================
     // RFC6386 SECTIONS 11-14: MACROBLOCK DECODING
-    // ==========================================================================
     private static void decodeMBs(final VP8BoolDecoder hdrBr, final VP8BoolDecoder[] tokBr, final State st,
                                   final byte[] yPln, final byte[] uPln, final byte[] vPln,
                                   final int yStr, final int uvStr, final int mbW, final int mbH) throws CodecException {
@@ -634,9 +630,7 @@ public final class VP8LossyDecoder {
         }
     }
 
-    // ==========================================================================
     // RFC6386 SECTION 12: INTRAFRAME PREDICTION
-    // ==========================================================================
     // A BORDER ROW OR COLUMN OF sz BYTES; LIBWEBP USES 127 FOR THE TOP ROW (mbY=0) AND 129 FOR THE LEFT COLUMN (mbX=0)
     private static byte[] fillBorder(final int sz, final int val) {
         final byte[] border = new byte[sz];
@@ -953,9 +947,7 @@ public final class VP8LossyDecoder {
         };
     }
 
-    // ==========================================================================
     // RFC6386 SECTION 15: LOOP FILTER
-    // ==========================================================================
     private static void applyLoopFilter(final State st, final byte[] yPln, final byte[] uPln, final byte[] vPln,
                                         final int yStr, final int uvStr, final int mbW, final int mbH, final boolean keyFrame) {
         for (int mbY = 0; mbY < mbH; mbY++) {
@@ -1181,9 +1173,7 @@ public final class VP8LossyDecoder {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // RFC6386 SECTION 12.1: 16X16 LUMA AND 8X8 CHROMA PREDICTION MODES
     enum MBMode {
         DC, V, H, TM;

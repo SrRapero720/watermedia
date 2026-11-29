@@ -80,9 +80,7 @@ final class SvgDocument {
         this.collectGradients(root);
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     double intrinsicWidth() { return this.intrinsicW; }
     double intrinsicHeight() { return this.intrinsicH; }
 
@@ -95,9 +93,7 @@ final class SvgDocument {
         for (final SvgNode child: this.root.children()) this.renderNode(child, base, out, 1);
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
     private Affine viewTransform(final int outW, final int outH) {
         if (this.hasViewBox) {
             final double sx = outW / this.vbW, sy = outH / this.vbH;
@@ -246,9 +242,7 @@ final class SvgDocument {
         return new SvgPaint.Linear(x1, y1, x2, y2, userSpace, gt, offs, cols);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static boolean hidden(final SvgNode node) {
         final String display = node.attr("display");
         return display != null && display.trim().equalsIgnoreCase("none");

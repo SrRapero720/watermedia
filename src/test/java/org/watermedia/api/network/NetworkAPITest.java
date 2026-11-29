@@ -51,9 +51,7 @@ public class NetworkAPITest {
     private String previousRemote;
     private int previousTimeout;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     // CHILD-JVM PROBE: THE MODULE STARTS ONCE PER PROCESS, SO THE HOST OF THE FILE SERVER GETS ITS OWN JVM
     public static void main(final String[] arguments) throws Exception {
         if (arguments.length != 1 || !arguments[0].equals("host")) throw new IllegalArgumentException("Unknown file server probe");
@@ -88,9 +86,7 @@ public class NetworkAPITest {
         forget();
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static Field field(final String name) throws ReflectiveOperationException {
         final Field field = NetworkAPI.class.getDeclaredField(name);
         field.setAccessible(true);
@@ -117,9 +113,7 @@ public class NetworkAPITest {
                 .filter(message -> message.startsWith("Could not reach the remote file server at ")).toList();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("enable")
     class Enable {

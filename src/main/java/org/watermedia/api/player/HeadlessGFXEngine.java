@@ -30,9 +30,7 @@ public final class HeadlessGFXEngine extends GFXEngine {
         this.preload = preload;
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
 
     @Override
     public boolean preload() { return this.preload; }
@@ -50,9 +48,7 @@ public final class HeadlessGFXEngine extends GFXEngine {
         return frames == null ? null : frames.clone();
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     boolean preload(final ByteBuffer[] frames) {

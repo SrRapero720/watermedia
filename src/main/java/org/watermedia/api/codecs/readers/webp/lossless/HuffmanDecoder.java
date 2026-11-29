@@ -16,9 +16,7 @@ final class HuffmanDecoder {
 
     private HuffmanDecoder() {}
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     // READS THE GREEN, RED, BLUE, ALPHA AND DISTANCE TABLES OF ONE GROUP. GREEN HOLDS 256 LITERALS, 24 LENGTH
     // CODES AND THE COLOR CACHE; RED, BLUE AND ALPHA 256 SYMBOLS; DISTANCE 40
     static VP8LosslessDecoder.HuffmanGroup readGroup(final BitReader reader, final int colorCacheSize) throws CodecException {
@@ -30,9 +28,7 @@ final class HuffmanDecoder {
         return new VP8LosslessDecoder.HuffmanGroup(green, red, blue, alpha, dist);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // READS ONE SIMPLE OR LENGTH-CODED TABLE FOR THE DECLARED ALPHABET SIZE
     private static HuffmanTable readTable(final BitReader reader, final int alphabetSize) throws CodecException {
         final boolean isSimple = reader.readBool();

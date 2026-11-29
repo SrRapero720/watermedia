@@ -121,9 +121,7 @@ public final class NewgroundsPlatform implements Platform {
         }
     }
 
-    // ==========================================================================
     // MOVIES, AUDIO AND ART
-    // ==========================================================================
 
     // THE PAGE CARRIES THE RATING AND METADATA; THE PLAYER JSON THE FILES. GUESTS HIT A LOGIN WALL ON ADULT MOVIES,
     // YET THE JSON IS STILL SERVED, SO WITH THE GATE OPEN THEY PLAY WITH THE JSON'S OWN TITLE AND AUTHOR
@@ -234,9 +232,7 @@ public final class NewgroundsPlatform implements Platform {
         return sources;
     }
 
-    // ==========================================================================
     // PAGE HELPERS
-    // ==========================================================================
 
     // THE E/T/M/A RATING OF A PAGE: MATURE (17+) AND ADULT (18+) ARE BLOCKED WHILE THE GATE IS OFF; AUDIO PAGES SHOW NONE
     private static void gate(final String html, final String item) throws MatureContentException {
@@ -308,9 +304,7 @@ public final class NewgroundsPlatform implements Platform {
         }
     }
 
-    // ==========================================================================
     // NG GUARD: THE PROOF-OF-WORK INTERSTITIAL EVERY GUEST REQUEST MEETS
-    // ==========================================================================
 
     // SOLVES THE GUARD'S PUZZLE AND SUBMITS THE ANSWER, WHICH CLEARS THIS MACHINE'S ADDRESS SERVER-SIDE (NO COOKIE IS
     // GRANTED); CONCURRENT CALLERS WAIT FOR ONE SOLVE, AND ONE BLOCKED BEFORE THE LAST CLEARANCE IS COVERED BY IT
@@ -390,9 +384,7 @@ public final class NewgroundsPlatform implements Platform {
         }
     }
 
-    // ==========================================================================
     // BLAKE2B (RFC 7693), UNKEYED, DIGESTS OF 1 TO 64 BYTES
-    // ==========================================================================
 
     static byte[] blake2b(final int length, final byte[] data) {
         final long[] h = BLAKE2B_IV.clone();
@@ -440,9 +432,7 @@ public final class NewgroundsPlatform implements Platform {
         v[b] = Long.rotateRight(v[b] ^ v[c], 63);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // A SITE RESPONSE AFTER THE GUARD: WHERE IT LANDED, ITS STATUS AND BODY
     private record Fetched(URI uri, int status, String body) {

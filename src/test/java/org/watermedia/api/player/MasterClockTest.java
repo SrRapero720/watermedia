@@ -25,9 +25,7 @@ public class MasterClockTest {
     private static final long ADVANCE_MS = 20L; // WALL-CLOCK TIME THAT LETS PLAYING TIME DIVERGE FROM ZERO BEFORE A READ
     private static final long JOIN_MS = 2_000L;
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // A CLOCK STARTED AND LANDED AT 0, AS A PLAYER LEAVES IT ONCE EVERY STREAM HAS ITS FIRST FRAME
     private static MasterClock playing() {
@@ -39,9 +37,7 @@ public class MasterClockTest {
         return clock;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("State machine")

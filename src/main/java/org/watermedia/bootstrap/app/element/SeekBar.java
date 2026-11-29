@@ -62,9 +62,7 @@ public final class SeekBar extends Element<SeekBar> {
         this.invalidate();
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onMeasure(final int innerAvailWidth, final int innerAvailHeight) {
@@ -96,9 +94,7 @@ public final class SeekBar extends Element<SeekBar> {
         return true;
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private void apply(final double mx) {
         final int w = this.innerWidth();

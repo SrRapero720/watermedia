@@ -66,9 +66,7 @@ public abstract class ImageReader implements Closeable {
         this.requestedFormat = requestedFormat;
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
     /** Format short name (e.g. {@code "PNG"}, {@code "GIF"}). */
     public String name() {
         // FORMAT NAMES ARE UPPERCASE ("PNG", "WEBP") WHATEVER THE CLASS CASING IS
@@ -250,9 +248,7 @@ public abstract class ImageReader implements Closeable {
         this.dispose();
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     // LAYOUT OF THE BUFFER decode() RETURNS; A READER THAT HONOURS requestedFormat ITSELF REPORTS IT HERE
     protected abstract PixelFormat decodedFormat();
 
@@ -270,9 +266,7 @@ public abstract class ImageReader implements Closeable {
     // RELEASES WHAT THE READER HOLDS BEYOND ITS BUFFERS; RUNS ONCE, ON THE CLOSING THREAD
     protected void dispose() {}
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
     private void checkOpen() {
         if (this.closed) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_IMAGEREADER_CLOSED) + "Failed to use the " + this.name() + " reader, it is closed");
     }

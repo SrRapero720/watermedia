@@ -34,9 +34,7 @@ public final class ServiceLifecycleProbe {
 
     private ServiceLifecycleProbe() {}
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     public static void main(final String[] arguments) throws Exception {
         final Path root = Path.of("").toAbsolutePath();
         WaterConfig.setPath(root.resolve("config"));
@@ -55,9 +53,7 @@ public final class ServiceLifecycleProbe {
         System.out.println("PROBE_OK " + arguments[0]);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // A RESOLUTION THAT EXPIRES AT ONCE: THE NEXT CACHE SWEEP FORGETS ITS HANDLE AND A RELOAD GIVES THE CANONICAL ONE
     private static void evicted() throws Exception {
         for (final Platform platform: PlatformAPI.platforms()) PlatformAPI.unregister(platform);

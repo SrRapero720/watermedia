@@ -38,18 +38,14 @@ public class ColorimetryTest {
 
     private static final float EPSILON = 1e-4f;
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // ONE vec4 OF THE 16 SHADER CONSTANTS: RANGE FROM 0, MATRIX FROM 4, CHROMA COORDINATES FROM 8, DISPLAY FROM 12
     private static float[] slice(final float[] constants, final int from) {
         return Arrays.copyOfRange(constants, from, from + 4);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Untagged guess")

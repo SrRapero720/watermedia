@@ -87,9 +87,7 @@ public final class DTubePlatform implements Platform {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static String extract(final String html, final Pattern pattern) {
         final Matcher m = pattern.matcher(html);

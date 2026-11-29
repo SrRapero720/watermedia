@@ -225,9 +225,7 @@ public final class IOTool {
         return source.toString();
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // NORMALISED ARCH TOKEN ("x86_64"/"aarch64"), OR null IF UNSUPPORTED
     private static String arch() {
         final String arch = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);

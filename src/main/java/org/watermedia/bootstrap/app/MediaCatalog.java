@@ -39,9 +39,7 @@ public final class MediaCatalog {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     public record TestURI(String name, String uri, boolean debug) {}
     public record URIGroup(String name, TestURI[] uris) {}
     public record IptvChannel(String name, String url, String logo, String region, String group, String tvgId, String source) {}

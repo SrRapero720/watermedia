@@ -129,9 +129,7 @@ public final class GifReader extends ImageReader {
     @Override public int height() { return this.lsd.height(); }
     @Override public ImageData.Scan scan() { return this.scan; }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     @Override protected PixelFormat decodedFormat() { return PixelFormat.BGRA; }
 
     @Override
@@ -233,9 +231,7 @@ public final class GifReader extends ImageReader {
         return true;
     }
 
-    // ==========================================================================
     // FRAME DECODE
-    // ==========================================================================
     private void renderImage(final byte[] indexes, final int pixelCount, final ImageDescriptor id, final ColorTable colorTable) {
         final int transparentIndex = this.gce != null && this.gce.transparentColorFlag() ? this.gce.transparentColorIndex() : -1;
         final int[] canvas = this.canvas;
@@ -412,9 +408,7 @@ public final class GifReader extends ImageReader {
         }
     }
 
-    // ==========================================================================
     // STREAM SCAN
-    // ==========================================================================
     // WALKS THE BLOCK STREAM ONCE WITHOUT DECODING: FRAME DELAYS, THE LOOP COUNT, COMMENTS AND APPLICATION EXTENSIONS.
     // IT SKIPS EXACTLY WHAT hasMore() SKIPS, SO BOTH AGREE ON THE FRAME COUNT; A MALFORMED BLOCK ENDS THE WALK
     private ImageData.Scan scan(final ByteBuffer buffer) {
@@ -489,9 +483,7 @@ public final class GifReader extends ImageReader {
         return ImageData.Scan.of(delayArray, loops < 0 ? 1 : loops == 0 ? ImageData.REPEAT_FOREVER : loops + 1);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // BROWSERS STRETCH GCE DELAYS OF 10 MS OR LESS (INCLUDING A MISSING GCE) TO 100 MS; GIFS ARE AUTHORED AGAINST THAT RULE
     private static long delayOf(final int centiseconds) {
         final long ms = (long) centiseconds * DELAY_UNIT_MS;

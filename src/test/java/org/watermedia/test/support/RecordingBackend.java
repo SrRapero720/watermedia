@@ -90,9 +90,7 @@ public final class RecordingBackend implements RenderBackend {
     @Override public void clearClip() { this.clipClears++; }
     @Override public Supplier<GFXEngine> mediaEngineSupplier(final Thread renderThread, final Executor renderExecutor) { return () -> null; }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // RenderSystem KEEPS ITS ENGINE PRIVATE TO THE RENDER THREAD THAT BUILDS IT
     private static void engine(final RenderEngine engine) {
         try {

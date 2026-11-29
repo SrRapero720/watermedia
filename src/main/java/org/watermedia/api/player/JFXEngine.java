@@ -35,9 +35,7 @@ public final class JFXEngine extends SWEngine {
         super(onFrame);
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
 
     /** The current frame image; changes on a resolution change, so re-read it after each frame. */
     public Image image() {
@@ -50,9 +48,7 @@ public final class JFXEngine extends SWEngine {
         if (pb != null) Platform.runLater(() -> pb.updateBuffer(b -> null));
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     void allocSurface(final int width, final int height, final ByteBuffer bgra) {

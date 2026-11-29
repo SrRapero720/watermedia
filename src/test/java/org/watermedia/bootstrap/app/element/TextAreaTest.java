@@ -33,9 +33,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_REPEAT;
 @DisplayName("TextArea")
 public class TextAreaTest {
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // A FOCUSED 120x76 BOX: THE PADDING LEAVES 100x60 INSIDE, SO WITH A 10 PX ADVANCE AND 20 PX ROWS IT HOLDS 10
     // CHARACTERS PER ROW AND SHOWS 3 ROWS; THE CARET STARTS AT THE END OF THE VALUE
@@ -67,9 +65,7 @@ public class TextAreaTest {
         for (final char c: text.toCharArray()) assertTrue(area.dispatchChar(c), "typed " + c);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Editing")

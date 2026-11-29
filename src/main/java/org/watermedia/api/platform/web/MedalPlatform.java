@@ -96,9 +96,7 @@ public final class MedalPlatform implements Platform {
         return new Resolution(expires, entry);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // RESOLVES THE CLIP ID FROM EVERY KNOWN MEDAL SHAPE: /games/<slug>/clips/<id>, /<locale>/games/<slug>/clips/<id>,
     // THE SHORT /clip|/clips/<id> REDIRECTS, AND THE /?contentId=<id> QUERY; NULL FOR NON-CLIP MEDAL URLS
@@ -119,9 +117,7 @@ public final class MedalPlatform implements Platform {
         return uri.toString().contains(PRIVACY_PROTECTED);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // ONLY THE FIELDS ACTUALLY CONSUMED ARE BOUND; GSON IGNORES THE REST OF MEDAL'S LARGE PAYLOAD
     private record Content(String contentTitle, String contentDescription, String contentUrl, String contentUrlHls,

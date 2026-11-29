@@ -78,9 +78,7 @@ final class KeybindsBar extends Group<KeybindsBar> {
         return this;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onUpdate() {

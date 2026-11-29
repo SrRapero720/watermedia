@@ -50,9 +50,7 @@ public final class KeyChip extends Element<KeyChip> {
         return "info";
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onMeasure(final int innerAvailWidth, final int innerAvailHeight) {

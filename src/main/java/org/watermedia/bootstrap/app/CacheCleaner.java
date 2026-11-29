@@ -46,9 +46,7 @@ public final class CacheCleaner {
         return stats;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     // RUNS THE DIALOG'S NEXT ACTION ON A WORKER: OPEN AND SCAN, WIPE THE CACHE, OR CLOSE AND RECOUNT FOR THE NEXT OPEN;
     // A STAGE STILL WORKING JUST KEEPS THE DIALOG OPEN
     void step() {
@@ -82,9 +80,7 @@ public final class CacheCleaner {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
     private void count() {
         try {
             this.stage = 1;

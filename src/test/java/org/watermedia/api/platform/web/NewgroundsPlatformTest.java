@@ -77,9 +77,7 @@ public class NewgroundsPlatformTest {
 
     private boolean previousMature;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeEach
     void rememberConfig() {
@@ -92,9 +90,7 @@ public class NewgroundsPlatformTest {
         WaterMediaConfig.platforms.allowMatureContent = this.previousMature;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Claims")

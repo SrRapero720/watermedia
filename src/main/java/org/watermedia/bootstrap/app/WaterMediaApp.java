@@ -142,9 +142,7 @@ public class WaterMediaApp {
         ctx.requestRender();
     }
 
-    // ==========================================================================
     // INITIALIZATION
-    // ==========================================================================
     private static void runLoadingPhase() {
         // THE LOADER'S FAILURE; loader.join() PUBLISHES THE WRITE, SO IT NEEDS NO VOLATILE
         final Throwable[] failure = new Throwable[1];
@@ -300,9 +298,7 @@ public class WaterMediaApp {
         });
     }
 
-    // ==========================================================================
     // GLOBAL UI SCALE
-    // ==========================================================================
     // AUTO FACTOR: THE LARGER OF THE MONITOR CONTENT SCALE AND height/1080, SNAPPED LIKE A SAVED FACTOR; THE
     // RESOLUTION TERM CATCHES HIGH-RES PANELS THE OS REPORTS AT 100%
     private static float autoUiScale() {
@@ -318,9 +314,7 @@ public class WaterMediaApp {
         return AppConfig.scaleFactor(Math.max(contentScale, heuristic));
     }
 
-    // ==========================================================================
     // WINDOW SHELL
-    // ==========================================================================
     // ROOT TREE, GLOBAL DIALOGS AND THE NAVIGATION BINDINGS THE SHELL NEEDS
     private static void initShell() {
         root = new RootScreen(ctx, ctx.text, WaterMediaApp::footerKeybinds);
@@ -437,9 +431,7 @@ public class WaterMediaApp {
         }
     }
 
-    // ==========================================================================
     // MAIN LOOP
-    // ==========================================================================
     // THE LOADING PHASE ALREADY CONFIGURED THE FRAME STATE
     private static void mainLoop() {
         frameLimiter = FrameLimiter.forWindow(ctx.windowHandle);
@@ -595,9 +587,7 @@ public class WaterMediaApp {
         frameLimiter = FrameLimiter.forWindow(ctx.windowHandle);
     }
 
-    // ==========================================================================
     // INPUT HANDLING
-    // ==========================================================================
     private static void handleFrameInput() {
         if (ctx.mousePressed) {
             ctx.mousePressed = false;
@@ -645,9 +635,7 @@ public class WaterMediaApp {
         root.character(codepoint);
     }
 
-    // ==========================================================================
     // CLEANUP
-    // ==========================================================================
     private static void cleanup() {
         ctx.download.shutdown();
         // FINISH ANY BACKGROUND PLAYER RELEASE BEFORE TEARING DOWN THE RENDER DEVICE, OR A VULKAN
@@ -661,9 +649,7 @@ public class WaterMediaApp {
         System.exit(0);
     }
 
-    // ==========================================================================
     // LOGGING
-    // ==========================================================================
     private static void initLogging() {
         final String filename = "logs/watermedia-app.log";
         final File logfile = new File(filename);
@@ -695,9 +681,7 @@ public class WaterMediaApp {
         if (rotationFailed) WaterMedia.LOGGER.warn(IT, "Could not rotate {}; continuing in append mode", filename);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // HOW ONE MAIN-LOOP ITERATION PAINTS THE WINDOW
     enum FramePlan {
         IDLE, // NOTHING CHANGED AND NOTHING MOVES: NO FRAME

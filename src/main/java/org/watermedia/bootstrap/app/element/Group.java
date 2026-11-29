@@ -132,9 +132,7 @@ public abstract class Group<T extends Group<T>> extends Element<T> {
         return false;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onDraw(final Canvas canvas) {

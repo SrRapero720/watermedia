@@ -157,9 +157,7 @@ public final class MRLSelectorScreen extends BaseScreen {
         return true;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected Element<?> build() {
@@ -253,9 +251,7 @@ public final class MRLSelectorScreen extends BaseScreen {
         this.headerFailed.label(failed + " FAILED").color(failed > 0 ? AppTheme.RED : AppTheme.TEXT_FAINT);
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     // KEEPS THE SAME ITEM SELECTED WHEN IT SURVIVES THE FILTER
     private void applyFilter() {
@@ -594,9 +590,7 @@ public final class MRLSelectorScreen extends BaseScreen {
         canvas.text(label, x + (w - canvas.textWidth(label, scale, false)) / 2, textY, color, scale, false);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // TV FRAME: OUTER PLATE, FOCUS BORDER AND GLOW, INNER SCREEN WELL AND AMBER FOOT CUBES
     private static void tvFrame(final Canvas canvas, final int x, final int y, final int w, final int h, final boolean focused) {
@@ -654,9 +648,7 @@ public final class MRLSelectorScreen extends BaseScreen {
         return best.name();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // SPLITS THE CONTENT BAND INTO THE FILTER AND LIST COLUMN AND THE PREVIEW STACK, WITH 10 PX GAPS ABOVE
     // AND BELOW AND A LEFT COLUMN A THIRD OF THE WIDTH, CLAMPED TO 320-380 PX

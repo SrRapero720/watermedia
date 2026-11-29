@@ -55,9 +55,7 @@ public class WebpTest {
     private static final double LOSSY_MAX_MEAN_DIFF = 3.5;
     private static final double LOSSY_MAX_PERCENT = 10.0;
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // DECODES A STILL WITH THE NO-ARG OVERLOAD, CHECKS IT IS NATIVE TIGHTLY PACKED BGRA AND DIFFS IT AGAINST raw/<name>.pam
     private static PixelDiff diff(final Path imageFile, final Path dir, final int smallDiff) throws IOException {
         final ImageData decoded = CodecsAPI.decode(Fixtures.readAll(imageFile));
@@ -108,9 +106,7 @@ public class WebpTest {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Fixture files")
     class Corpus {

@@ -111,9 +111,7 @@ public record SPLT(String paletteName, int sampleDepth, SPLTEntry[] entries) imp
         return PngChunk.create(SIGNATURE, this.toBytes());
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     /** A single entry in the suggested palette. */
     public record SPLTEntry(int red, int green, int blue, int alpha, int frequency) {
         /** Returns the entry as packed ARGB, scaled to 8 bits when the samples are 16-bit. */

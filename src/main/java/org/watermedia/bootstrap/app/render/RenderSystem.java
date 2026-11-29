@@ -194,9 +194,7 @@ public final class RenderSystem {
     public static void glowRect(final float x, final float y, final float w, final float h, final float radius, final Color glow, final float alpha) { engine.glowRect(x, y, w, h, radius, glow, alpha); }
     public static void shadowRect(final float x, final float y, final float w, final float h, final float radius, final float alpha) { engine.shadowRect(x, y, w, h, radius, alpha); }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     /** The render backends the app can run on. */
     public enum Engine { OPENGL, VULKAN }
 }

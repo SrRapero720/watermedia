@@ -25,9 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DisplayName("JSONTool")
 public class JSONToolTest {
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // ONE KEY PER SHAPE THE ACCESSORS MEET; l NEEDS 54 BITS, SO A DOUBLE ROUND TRIP WOULD LOSE ITS LAST DIGIT
     private static JsonObject sample() {
@@ -35,9 +33,7 @@ public class JSONToolTest {
                 + "\"obj\":{\"k\":1},\"arr\":[1,2],\"word\":\"seven\",\"numText\":\"42\",\"boolText\":\"TRUE\"}", JsonObject.class);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Binding")

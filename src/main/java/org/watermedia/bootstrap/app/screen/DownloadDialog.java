@@ -166,9 +166,7 @@ public final class DownloadDialog extends Group<DownloadDialog> {
         this.add(this.dialog);
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onUpdate() {
@@ -292,9 +290,7 @@ public final class DownloadDialog extends Group<DownloadDialog> {
         this.dialog.layout(this.left, this.top);
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     // ESC AND THE CLOSE BUTTON: STOP A RUNNING DOWNLOAD, GO BACK FROM A FAILED ONE TO THE OPTIONS, ELSE HIDE THE DIALOG
     private void dismiss() {
@@ -333,9 +329,7 @@ public final class DownloadDialog extends Group<DownloadDialog> {
         };
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     /** Returns the footer shortcuts of the stage the dialog is in. */
     public static List<Keybind> keybinds(final MediaDownloader download) {

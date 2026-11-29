@@ -53,18 +53,14 @@ public class SpatialAudioTest {
         public void reset(final int source) { throw new IllegalStateException("reset failed"); }
     };
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void boot() {
         MediaBootstrap.client();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("SpatialAudio validation (no device)")

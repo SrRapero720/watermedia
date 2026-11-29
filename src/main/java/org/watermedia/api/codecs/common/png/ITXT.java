@@ -98,9 +98,7 @@ public record ITXT(String keyword, boolean compressed, int compressionMethod,
         return PngChunk.create(SIGNATURE, this.toBytes());
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // INDEX OF THE FIRST NUL IN [start, limit), OR data.length WHEN THERE IS NONE
     private static int findNull(final byte[] data, final int start, final int limit) {
         for (int i = start; i < Math.min(data.length, limit); i++)

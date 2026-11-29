@@ -75,9 +75,7 @@ public class VulkanRenderBackendTest {
     private static final List<String> CODECS = List.of(VK_KHR_VIDEO_DECODE_H264_EXTENSION_NAME, VK_KHR_VIDEO_DECODE_H265_EXTENSION_NAME,
             VK_KHR_VIDEO_DECODE_AV1_EXTENSION_NAME); // THE DECODE EXTENSIONS THE BACKEND KNOWS
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     @Test
     @DisplayName("the lent device enables the video extensions the GPU offers, and a player decodes on it exactly then")
     void deviceInfoFeedsDecoding() {
@@ -175,9 +173,7 @@ public class VulkanRenderBackendTest {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // READS THE ENGINE'S PRIVATE COUNTER OF FRAMES SAMPLED IN PLACE; IT IS NOT PART OF THE API
     private static long decodedFrames(final VKEngine engine) {
         try {

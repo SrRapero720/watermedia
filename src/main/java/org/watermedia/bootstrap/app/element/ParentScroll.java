@@ -73,9 +73,7 @@ public final class ParentScroll extends Group<ParentScroll> {
         return super.dispatchHover(mx, my);
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onUpdate() {
@@ -123,9 +121,7 @@ public final class ParentScroll extends Group<ParentScroll> {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private Element<?> content() {
         for (final Element<?> child: this.children) if (child.visible) return child;

@@ -35,9 +35,7 @@ record SystemInfo(List<String> alerts, String environment, List<String> codecs, 
     // EXTENSION MODS THAT CHANGE HOW PLATFORMS RESOLVE, WORTH AN ALERT WHEN THEIR JAR SITS IN THE MODS FOLDER
     private static final List<String> EXTENSIONS = List.of("watermedia-youtube-extension", "watermedia-platform-extension");
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     // READS THIS MACHINE ON A WORKER (THE POWERSHELL QUERIES TAKE SECONDS): environment AND system ARE MARKDOWN LIST
     // LINES, codecs IS null WHILE FFMPEG IS NOT LOADED
     static SystemInfo read(final List<String> jars) {
@@ -76,9 +74,7 @@ record SystemInfo(List<String> alerts, String environment, List<String> codecs, 
         return alerts;
     }
 
-    // ==========================================================================
     // WATERMEDIA AND FFMPEG
-    // ==========================================================================
     // BINARIES ARE OPTIONAL FOR THE APP: WITHOUT THEM THE REPORT SAYS SO INSTEAD OF FAILING ON THE MISSING CLASS
     private static String binariesVersion() {
         try { return IOTool.jarVersion(WaterMediaBinaries.class); }
@@ -168,9 +164,7 @@ record SystemInfo(List<String> alerts, String environment, List<String> codecs, 
         }
     }
 
-    // ==========================================================================
     // MACHINE
-    // ==========================================================================
     private static String nvidiaThreadedOptimizationAlert() {
         // NVIDIA "Threaded Optimization" CRASHES OR STUTTERS LWJGL APPS AND HAS NO JAVA API; THE GL WORKER THREADS
         // IT SPAWNS INSIDE nvoglv64.dll GIVE IT AWAY. WINDOWS + OPENGL + NVIDIA ONLY
@@ -264,9 +258,7 @@ record SystemInfo(List<String> alerts, String environment, List<String> codecs, 
         return "unknown";
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static String runCommand(final long timeoutMs, final String... command) {
         Process p = null;
         try {

@@ -125,9 +125,7 @@ public final class GifEncoder extends AnimationEncoder {
         this.errors = new int[(video.width() + 2) * 6];
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     @Override
     void picture(final ByteBuffer frame, final long durationUs, final int index) throws IOException {
         final int width = this.video.width();
@@ -207,9 +205,7 @@ public final class GifEncoder extends AnimationEncoder {
         this.sink.flush();
     }
 
-    // ==========================================================================
     // FRAMES
-    // ==========================================================================
     // WRITES THE SIGNATURE AND THE LOGICAL SCREEN, PLUS THE NETSCAPE LOOP WHEN AN ANIMATION DOES NOT PLAY JUST ONCE
     private void header(final boolean animated) throws IOException {
         final OutputStream sink = this.sink;
@@ -340,9 +336,7 @@ public final class GifEncoder extends AnimationEncoder {
         this.lzw(w * h, Math.max(MIN_CODE_SIZE, bits));
     }
 
-    // ==========================================================================
     // PALETTE
-    // ==========================================================================
     // MEDIAN CUT ON A 5-BIT HISTOGRAM: SPLITS GO WHERE THE SQUARED ERROR PEAKS, SMOOTHER ON GRADIENTS THAN OCTREE MERGES,
     // AT A COST BOUND BY THE 32K BINS INSTEAD OF THE PIXELS. FILLS THE INDICES AND RETURNS THE PALETTE SIZE
     private int quantize(final int limit) {
@@ -527,9 +521,7 @@ public final class GifEncoder extends AnimationEncoder {
         return best;
     }
 
-    // ==========================================================================
     // LZW
-    // ==========================================================================
     // GIF LZW AS compress(1) DOES IT: A STRING IS ITS PREFIX CODE PLUS ONE INDEX IN A DOUBLE-HASHED TABLE, CODES WIDEN AS
     // THE TABLE PASSES EACH POWER OF TWO AND A FULL TABLE RESTARTS AFTER A CLEAR CODE
     private void lzw(final int length, final int minCodeSize) throws IOException {

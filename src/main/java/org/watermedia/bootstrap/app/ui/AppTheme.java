@@ -68,9 +68,7 @@ public final class AppTheme {
         return made;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static float textScale(final int px) {
         return px / FONT_BASE_PX;
     }

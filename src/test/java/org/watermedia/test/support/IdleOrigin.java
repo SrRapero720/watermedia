@@ -100,9 +100,7 @@ public final class IdleOrigin implements AutoCloseable {
         this.workers.shutdownNow();
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
     private static IdleOrigin start(final long idleMs, final boolean silent) {
         try {
             return new IdleOrigin(idleMs, silent);
@@ -283,9 +281,7 @@ public final class IdleOrigin implements AutoCloseable {
         return head.toString(StandardCharsets.US_ASCII);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // A STREAMED BODY GOES CHUNKED WITHOUT RANGES; bytesPerSec 0 SENDS AT FULL SPEED
     private record Body(String type, byte[] bytes, boolean streamed, long bytesPerSec) {}
 

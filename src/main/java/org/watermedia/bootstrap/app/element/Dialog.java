@@ -64,9 +64,7 @@ public final class Dialog extends Group<Dialog> {
         this.add(this.panel);
     }
 
-    // ==========================================================================
     // SETUP
-    // ==========================================================================
 
     public Dialog title(final String text) {
         if (this.titleBand == null) {
@@ -163,9 +161,7 @@ public final class Dialog extends Group<Dialog> {
         return this;
     }
 
-    // ==========================================================================
     // MODAL INPUT
-    // ==========================================================================
 
     // WHILE VISIBLE, EVERYTHING IS CONSUMED AFTER THE CONTENT HAD ITS CHANCE
     @Override
@@ -214,9 +210,7 @@ public final class Dialog extends Group<Dialog> {
         return this;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onUpdate() {
@@ -262,9 +256,7 @@ public final class Dialog extends Group<Dialog> {
         canvas.popAlpha();
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private void layoutSlots() {
         // THE PANEL CHILDREN FOLLOW THE BAND ORDER (SKIPPING ABSENT SLOTS), SO DRAW AND DISPATCH MATCH THE STACK
@@ -284,9 +276,7 @@ public final class Dialog extends Group<Dialog> {
         if (this.titleBand != null) this.titleBand.close.visible(this.closable && this.onDismiss != null);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // PANEL: A VERTICAL BAND STACK STRETCHED TO ONE WIDTH, WITH AMBER CORNER CUBES
     private final class Panel extends Group<Panel> {

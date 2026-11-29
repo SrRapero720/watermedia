@@ -72,9 +72,7 @@ public final class IconButton extends Element<IconButton> {
         }
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onMeasure(final int innerAvailWidth, final int innerAvailHeight) {

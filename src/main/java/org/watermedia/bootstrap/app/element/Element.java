@@ -59,9 +59,7 @@ public abstract class Element<T extends Element<T>> {
     protected Consumer<T> onClick;
     protected Consumer<T> onHover;
 
-    // ==========================================================================
     // MEASURE / LAYOUT / DRAW PIPELINE
-    // ==========================================================================
 
     /** Refreshes this view from live state before measure; containers forward it to every child, visible or not. */
     public void update() {
@@ -106,9 +104,7 @@ public abstract class Element<T extends Element<T>> {
             canvas.strokeRound(this.left, this.top, this.measuredWidth, this.measuredHeight, this.radius, this.borderColor, this.borderWidth);
     }
 
-    // ==========================================================================
     // EVENT DISPATCH
-    // ==========================================================================
 
     // EVERY DISPATCHER RETURNS true WHEN IT CONSUMED THE EVENT
     public boolean dispatchClick(final double mx, final double my) {
@@ -161,9 +157,7 @@ public abstract class Element<T extends Element<T>> {
                 && my >= this.top && my < this.top + this.measuredHeight;
     }
 
-    // ==========================================================================
     // WIRING
-    // ==========================================================================
 
     /** Requests a repaint of the window this view belongs to. */
     public T invalidate() {
@@ -176,9 +170,7 @@ public abstract class Element<T extends Element<T>> {
         this.ctx = context;
     }
 
-    // ==========================================================================
     // ACCESSORS
-    // ==========================================================================
 
     public int left() { return this.left; }
     public int top() { return this.top; }
@@ -200,9 +192,7 @@ public abstract class Element<T extends Element<T>> {
     public int innerWidth() { return Math.max(0, this.measuredWidth - this.padding.horizontal()); }
     public int innerHeight() { return Math.max(0, this.measuredHeight - this.padding.vertical()); }
 
-    // ==========================================================================
     // FLUENT SETTERS
-    // ==========================================================================
 
     public T size(final int w, final int h) {
         this.width = w;
@@ -317,9 +307,7 @@ public abstract class Element<T extends Element<T>> {
         return this.self();
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     /** Pulls live state such as labels, progress or visibility into this view before measure. */
     protected void onUpdate() {}

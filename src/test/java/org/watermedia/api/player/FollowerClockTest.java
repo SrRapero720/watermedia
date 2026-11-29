@@ -29,18 +29,14 @@ public class FollowerClockTest {
 
     private ServerMediaPlayer follower;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @AfterEach
     void releaseFollower() {
         if (this.follower != null) this.follower.release();
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     // A HEADLESS MIRROR THE TEST FEEDS SNAPSHOTS BY HAND
     private ServerMediaPlayer follower() {
@@ -48,9 +44,7 @@ public class FollowerClockTest {
         return this.follower;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Ageing")

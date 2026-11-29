@@ -53,9 +53,7 @@ import static org.watermedia.test.support.ImageBytes.pngChunk;
 @DisplayName("PNG decoder")
 public class PngTest {
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // fcTL FOR A 1x1 FRAME AT THE ORIGIN WITH A 1/10 S DELAY, DISPOSE NONE AND BLEND SOURCE
     private static byte[] fctl(final int sequence) {
         return new ImageBytes().be32(sequence).be32(1).be32(1).be32(0).be32(0).be16(1).be16(10).u8(0).u8(0).bytes();
@@ -75,9 +73,7 @@ public class PngTest {
         return text.getBytes(StandardCharsets.ISO_8859_1);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Fixture files")
     class Corpus {

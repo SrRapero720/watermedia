@@ -162,9 +162,7 @@ public final class SettingsScreen extends BaseScreen {
         return this.editField != null || this.textInputActive() ? KEYS_EDIT : KEYS_BROWSE;
     }
 
-    // ==========================================================================
     // INPUT
-    // ==========================================================================
 
     // TREE DISPATCH FIRST, THEN THE SCREEN SHORTCUTS ON GLFW_RELEASE
 
@@ -266,9 +264,7 @@ public final class SettingsScreen extends BaseScreen {
         return this.editField != null ? null : super.dispatchPress(mx, my);
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected Element<?> build() {
@@ -403,9 +399,7 @@ public final class SettingsScreen extends BaseScreen {
         }
     }
 
-    // ==========================================================================
     // SPEC AND SECTION NAVIGATION
-    // ==========================================================================
 
     private void rebuildSpecs() {
         this.specs.clear();
@@ -518,9 +512,7 @@ public final class SettingsScreen extends BaseScreen {
                 : spec.sections.get(MathUtil.clamp(this.activeSectionIndex, 0, spec.sections.size() - 1));
     }
 
-    // ==========================================================================
     // SETTING ACTIVATION
-    // ==========================================================================
 
     // MOUSE BODY CLICKS, KEYBOARD ADJUST/ACTIVATE, WIDGET CHANGES
 
@@ -597,9 +589,7 @@ public final class SettingsScreen extends BaseScreen {
         }
     }
 
-    // ==========================================================================
     // TEXT EDITING
-    // ==========================================================================
 
     // THE TextField WIDGET OWNS TYPING; THE SCREEN OWNS COMMIT/CANCEL
 
@@ -637,9 +627,7 @@ public final class SettingsScreen extends BaseScreen {
         this.invalidate();
     }
 
-    // ==========================================================================
     // ENUM CONTROL PICK
-    // ==========================================================================
 
     // SEGMENTED CONTROL FOR SMALL SETS, DROPDOWN (ATTACH MENU) FOR THE REST
 
@@ -656,9 +644,7 @@ public final class SettingsScreen extends BaseScreen {
         return segW > CONTROL_W;
     }
 
-    // ==========================================================================
     // SPEC TABS
-    // ==========================================================================
 
     // EVERY WATERCONFIG SPEC GOES THROUGH THE SAME REFLECTIVE TREE BUILDER (SettingsModel)
 
@@ -720,9 +706,7 @@ public final class SettingsScreen extends BaseScreen {
         return spec.sections.isEmpty() ? null : spec;
     }
 
-    // ==========================================================================
     // AUTOSAVE
-    // ==========================================================================
 
     // LIVE-APPLIES THE APP SPEC, PERSISTS OFF-THREAD AND SHOWS THE STATE IN THE TAB PIP
 
@@ -790,9 +774,7 @@ public final class SettingsScreen extends BaseScreen {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // CUSTOM ELEMENTS WITH CANVAS-ONLY DRAWING
 
@@ -1182,9 +1164,7 @@ public final class SettingsScreen extends BaseScreen {
             this.add(ctl);
         }
 
-        // ======================================================================
         // INTERNAL API
-        // ======================================================================
 
         @Override
         protected void onUpdate() {

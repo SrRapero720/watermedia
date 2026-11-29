@@ -28,9 +28,7 @@ public class DataToolTest {
     // A BACKTRACKING PATTERN WOULD HANG ON A HOSTILE RUN, SO EACH REDACTION OF ONE GETS THIS BUDGET
     private static final long REDACT_BUDGET_MS = 2_000L;
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Redaction")

@@ -36,9 +36,7 @@ public final class DataTool {
 
     private DataTool() {}
 
-    // ==========================================================================
     // BYTES, TEXT AND REDACTION
-    // ==========================================================================
     public static boolean startsWith(final ByteBuffer buffer, final int offset, final byte[] header) {
         if (buffer.limit() - offset < header.length) return false;
         for (int i = 0; i < header.length; i++) {
@@ -206,9 +204,7 @@ public final class DataTool {
         }
     }
 
-    // ==========================================================================
     // PIXELS
-    // ==========================================================================
     // CONVERTS BT.601 LIMITED-RANGE YUV 4:2:0 PLANES (VP8) TO PACKED OPAQUE ARGB INTS, WHICH LAND AS [B,G,R,A]
     // BYTES ONCE WRITTEN LITTLE-ENDIAN. STRIDES MAY EXCEED THE WIDTH (MACROBLOCK PADDING)
     public static int[] yuvToBgra(final byte[] yP, final byte[] uP, final byte[] vP, final int w, final int h, final int yS, final int uvS) {
@@ -304,9 +300,7 @@ public final class DataTool {
         dst.position(0).limit(ow * oh * bytesPerPixel);
     }
 
-    // ==========================================================================
     // PIXEL-PLANE AREA SCALING (TxMediaPlayer, DownscaleFilter)
-    // ==========================================================================
     // WHETHER THE AREA SCALER UNDERSTANDS format: PACKED YUYV/UYVY (PIXEL PAIRS SHARE CHROMA) AND
     // COMPRESSED BCn (GPU-SIDE BLOCKS) CANNOT BE AVERAGED BYTE-WISE.
     public static boolean scalable(final PixelFormat format) {
@@ -328,9 +322,7 @@ public final class DataTool {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // AREA-AVERAGE DOWNSCALE OF AN 8-BIT PLANE WITH ch INTERLEAVED COMPONENTS.
     // STRONG REDUCTIONS STAY ALIAS-FREE. READS src ABSOLUTE, WRITES dst RELATIVE.
     private static void scalePlane(final ByteBuffer src, final int srcOff, final int sw, final int sh,

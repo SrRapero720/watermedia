@@ -93,9 +93,7 @@ public final class TwitterPlatform implements Platform {
         return new Resolution(null, entries);
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     // ONE MEDIA ITEM OF THE TWEET AS A SOURCE, OR NULL WHEN IT HAS NOTHING PLAYABLE
     private Source entry(final MediaDetail media, final String title, final String description, final String author, final Instant postedAt, final HttpHeaders headers) {
@@ -144,9 +142,7 @@ public final class TwitterPlatform implements Platform {
         return null;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // THE TEXT X SHOWS: display_text_range (UTF-16 OFFSETS INTO THE ESCAPED TEXT) DROPS REPLY MENTIONS AND THE MEDIA'S OWN
     // t.co LINK, AND THE SYNDICATION ESCAPES ONLY &, < AND > (&amp; LAST, SO AN ESCAPED ENTITY STAYS LITERAL)
@@ -156,9 +152,7 @@ public final class TwitterPlatform implements Platform {
         return (visible ? text.substring(range[0], range[1]) : text).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").strip();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     private record Tweet(
             @SerializedName("__typename") String typename,

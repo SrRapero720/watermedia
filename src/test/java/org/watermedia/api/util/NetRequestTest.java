@@ -46,9 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @DisplayName("NetRequest")
 public class NetRequestTest {
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // SERVES /start AS A 302 REDIRECT TO location
     private static LocalHttp redirect(final String location) {
         return LocalHttp.start("/start", ex -> {
@@ -70,9 +68,7 @@ public class NetRequestTest {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Query")
     class Query {

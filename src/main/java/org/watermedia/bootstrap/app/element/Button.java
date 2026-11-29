@@ -129,9 +129,7 @@ public final class Button extends Element<Button> {
         }
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onMeasure(final int innerAvailWidth, final int innerAvailHeight) {
@@ -152,9 +150,7 @@ public final class Button extends Element<Button> {
                 this.accent, this.textColor, this.subTextColor, this.filled, this.hovered, this.enabled);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     static void box(final Canvas canvas, final int x, final int y, final int w, final int h,
                     final Color accent, final boolean filled, final boolean hover, final boolean enabled) {

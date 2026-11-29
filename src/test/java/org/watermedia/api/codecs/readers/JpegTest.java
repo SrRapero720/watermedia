@@ -60,9 +60,7 @@ public class JpegTest {
             new Fixture(6, "progressive 4:2:0, partial MCUs", PixelFormat.BGRA),
             BASELINE);
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // OFFSET OF THE FF BYTE OF THE FRAME HEADER, FOUND BY WALKING THE MARKER SEGMENTS THAT PRECEDE IT
     private static int sof(final byte[] jpeg) {
         int at = 2;
@@ -77,9 +75,7 @@ public class JpegTest {
         return out.array();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Fixture files")
     class Corpus {

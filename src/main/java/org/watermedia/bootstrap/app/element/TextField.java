@@ -233,9 +233,7 @@ public final class TextField extends Element<TextField> {
         return true;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onMeasure(final int innerAvailWidth, final int innerAvailHeight) {
@@ -271,18 +269,14 @@ public final class TextField extends Element<TextField> {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private void changed() {
         this.invalidate();
         if (this.onChange != null) this.onChange.accept(this.value);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static String withoutLastWord(final String value) {
         // DROPS TRAILING SPACES, THEN THE LAST WORD, THEN ONE BREAK CHARACTER BEFORE IT

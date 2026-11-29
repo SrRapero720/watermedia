@@ -33,9 +33,7 @@ public class MediaPlayerBaseTest {
     private static final long MRL_TIMEOUT_MS = 3_000L;
     private static final int RATE_HZ = 48_000;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void boot() {
@@ -43,9 +41,7 @@ public class MediaPlayerBaseTest {
         MediaBootstrap.client();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Volume")

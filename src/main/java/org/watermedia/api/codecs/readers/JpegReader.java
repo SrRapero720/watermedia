@@ -175,9 +175,7 @@ public final class JpegReader extends ImageReader {
     @Override public int height() { return this.height; }
     @Override public ImageData.Scan scan() { return ImageData.Scan.EMPTY; }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     @Override protected PixelFormat decodedFormat() { return this.outputFormat; }
 
     @Override
@@ -206,9 +204,7 @@ public final class JpegReader extends ImageReader {
         this.directOut = null;
     }
 
-    // ==========================================================================
     // MARKER PARSING
-    // ==========================================================================
     private void parse() throws IOException {
         int marker = -1;
         while (this.data.hasRemaining()) {
@@ -481,9 +477,7 @@ public final class JpegReader extends ImageReader {
         return segment;
     }
 
-    // ==========================================================================
     // SCAN DECODING
-    // ==========================================================================
     private void decodeScan(final Scan scan, final EntropyReader entropy) throws IOException {
         this.eobRun = 0;
         if (!this.progressive) {
@@ -745,9 +739,7 @@ public final class JpegReader extends ImageReader {
         }
     }
 
-    // ==========================================================================
     // FRAME OUTPUT
-    // ==========================================================================
     private void buildFrame() throws IOException {
         if (this.components == null) throw new CodecException(DataTool.errCode(WaterMedia.ERR_JPEG_FRAME_NOT_FOUND) + "Failed to build the JPEG frame due to frame header not found");
         for (final Component component: this.components) this.buildComponent(component);
@@ -882,9 +874,7 @@ public final class JpegReader extends ImageReader {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // INTEGER IDCT (libjpeg "islow"): ROW PASS THEN COLUMN PASS WITH INLINED DEQUANTIZATION.
     // ROW PASS WRITES TO 64-INT SCRATCH; COLUMN PASS LEVEL-SHIFTS BY 128, CLAMPS, AND WRITES BYTES DIRECTLY.
     private static void idct(final int[] coef, final int block, final int[] quant,
@@ -1081,9 +1071,7 @@ public final class JpegReader extends ImageReader {
         return bytes;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @FunctionalInterface
     private interface BlockConsumer {
         void accept(Component component, int block) throws IOException;

@@ -192,9 +192,7 @@ public final class CodecsAPI extends WaterMedia.Module {
         if (!LOADED.compareAndSet(false, true)) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_CODECS_LOADED) + "Failed to load CodecsAPI, it is already loaded");
     }
 
-    // ==========================================================================
     // PUBLIC API: READERS, ENCODERS AND SNIFFING
-    // ==========================================================================
     /**
      * Opens an {@link ImageReader} for the given source. The buffer is left positioned after the
      * consumed format header. The reader returns frames in its own {@link PixelFormat}: BGRA for
@@ -485,9 +483,7 @@ public final class CodecsAPI extends WaterMedia.Module {
         return MediaType.UNKNOWN;
     }
 
-    // ==========================================================================
     // PUBLIC API: FFMPEG
-    // ==========================================================================
     /** Returns whether the FFmpeg natives initialized successfully at boot. */
     public static boolean ffmpegLoaded() {
         return ffmpegLoaded;
@@ -509,9 +505,7 @@ public final class CodecsAPI extends WaterMedia.Module {
         return vulkanHwDecode;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     // BOOTS THE FFMPEG NATIVES THAT DECODE AND ENCODE AUDIO AND VIDEO; ONLY CLIENTS RUN IT
     @Override
     protected void start(final String name, final Path tmp, final Path cwd, final boolean clientSide) {
@@ -525,9 +519,7 @@ public final class CodecsAPI extends WaterMedia.Module {
         startFFmpeg(); // LOGS ITS OWN FAILURE AND LEAVES ffmpegError() SET
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // BOOTS THE BUNDLED FFMPEG NATIVES: POINTS JAVACPP AT THE EXTRACTED BINARIES, LOGS THE BUILD
     // BANNER AND PROBES HARDWARE ACCELERATION. DOES NOTHING WHEN DISABLED BY CONFIG
     private static void startFFmpeg() {
@@ -678,9 +670,7 @@ public final class CodecsAPI extends WaterMedia.Module {
         return false;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // OPENS THE FILE ON THE FIRST WRITE, SO AN ENCODER THAT REFUSES ITS TRACKS OR GETS NO FRAMES LEAVES IT UNTOUCHED
     private static final class LazyFile extends OutputStream {
         private final Path file;

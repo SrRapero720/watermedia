@@ -64,9 +64,7 @@ public final class NetpbmReader extends ImageReader {
     @Override public int height() { return this.header.height(); }
     @Override public ImageData.Scan scan() { return ImageData.Scan.EMPTY; }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     @Override protected PixelFormat decodedFormat() { return PixelFormat.BGRA; }
 
     @Override
@@ -146,9 +144,7 @@ public final class NetpbmReader extends ImageReader {
         return true;
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
     private void decodeGrayscale(final int depth, final int maxVal, final boolean hasAlpha) throws CodecException {
         final int bytes = maxVal < 256 ? 1 : 2;
         int offset = this.raster((long) this.header.width() * depth * bytes);
@@ -221,9 +217,7 @@ public final class NetpbmReader extends ImageReader {
         return value;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static int readUnsignedOrEnd(final ByteBuffer in) {
         return in.hasRemaining() ? in.get() & 0xFF : -1;
     }
@@ -300,9 +294,7 @@ public final class NetpbmReader extends ImageReader {
         return out.toByteArray();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // NETPBM VARIANTS IN MAGIC-NUMBER ORDER: PLAIN ASCII P1..P3, THEN BINARY P4..P7. THE ORDINAL IS THE MAGIC DIGIT
     // MINUS ONE, SO NEVER REORDER
     private enum Type {
@@ -322,9 +314,7 @@ public final class NetpbmReader extends ImageReader {
         // A REAL PAM HEADER IS UNDER 200 BYTES IN TOTAL, SO THIS IS ALREADY GENEROUS
         private static final int MAX_TUPLTYPE_CHARS = 256;
 
-        // ======================================================================
         // INTERNAL API
-        // ======================================================================
         // PARSES AND VALIDATES AN ASCII HEADER STARTING AT ITS "Pn" TOKEN: A PAM TUPLE TYPE OUTSIDE THE SIX THE READER
         // DECODES IS AN UnsupportedFormatException, A MALFORMED HEADER OR AN OUT-OF-RANGE VALUE A CodecException
         static Header read(final ByteBuffer data) throws CodecException {
@@ -423,9 +413,7 @@ public final class NetpbmReader extends ImageReader {
             return new Header(version, width, height, depth, maxVal, tuplType);
         }
 
-        // ======================================================================
         // UTILITY
-        // ======================================================================
         private static int nextTokenInt(final ByteBuffer buf) throws CodecException {
             final String valueToken = nextToken(buf);
             if (valueToken.isBlank()) throw new CodecException(DataTool.errCode(WaterMedia.ERR_NETPBM_TOKEN_BLANK) + "Failed to parse the integer token due to blank value");

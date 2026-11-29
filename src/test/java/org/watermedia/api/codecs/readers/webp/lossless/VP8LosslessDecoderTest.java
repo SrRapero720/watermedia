@@ -26,9 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 public class VP8LosslessDecoderTest {
     private static final int[] ZERO = { 0 };
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // ONE HUFFMAN GROUP OF SIMPLE PREFIX CODES (GREEN, RED, BLUE, ALPHA, THEN A ZERO-BIT DISTANCE CODE): ONE 8-BIT SYMBOL
     // COSTS ZERO BITS PER PIXEL, TWO COST ONE BIT AND A 0 PICKS THE FIRST
     private static void group(final Bits bits, final int[] green, final int[] red, final int[] blue, final int[] alpha) {
@@ -38,9 +36,7 @@ public class VP8LosslessDecoderTest {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Bundled palette")
     class BundledPalette {

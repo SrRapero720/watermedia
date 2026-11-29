@@ -7,9 +7,7 @@ import org.watermedia.api.util.PixelFormat;
 // COLUMNS/ROWS (MPEG-2, H.264) INSTEAD OF BETWEEN THEM (MPEG-1, JPEG), wide IS BT.2020 PRIMARIES MAPPED TO BT.709
 record Colorimetry(Matrix matrix, boolean full, boolean cositedX, boolean cositedY, Transfer transfer, boolean wide) {
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     // WHAT AN UNTAGGED FRAME MOST LIKELY IS, AS MPV GUESSES IT (SWSCALE ALONE ASSUMES BT.601 AT ANY SIZE): BT.601 UP TO 576
     // LINES AND BELOW 1280 COLUMNS, BT.709 ABOVE; LIMITED RANGE EXCEPT GRAY; MPEG-2 CHROMA SITING; SDR
@@ -44,9 +42,7 @@ record Colorimetry(Matrix matrix, boolean full, boolean cositedX, boolean cosite
         };
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // YCBCR MATRIX, NAMED BY ITS STANDARD AND DEFINED BY ITS RED AND BLUE LUMA WEIGHTS
     enum Matrix {

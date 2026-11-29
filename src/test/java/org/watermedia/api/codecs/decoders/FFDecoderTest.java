@@ -120,17 +120,13 @@ public class FFDecoderTest {
     private static final long BLOCKED_TARGET_MS = 2_500L;
     private static final long RUNWAY_MS = 2_500L;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     @BeforeEach
     void natives() {
         assumeTrue(MediaBootstrap.ffmpegAvailable(), "FFmpeg natives unavailable");
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static FFDecoder decoder(final URI uri, final Recorder host) {
         // HELD, SO ITS READERS PARK ONCE THE INPUT IS OPEN
         final FFDecoder decoder = new FFDecoder("FFThread-Test", uri, new HttpHeaders(), true, null, host);
@@ -285,9 +281,7 @@ public class FFDecoderTest {
         return List.of(new Track("Deutsch", "de", german.toUri()), new Track("Français", "fr-CA", french.toUri()));
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Input options")
     class InputOptions {

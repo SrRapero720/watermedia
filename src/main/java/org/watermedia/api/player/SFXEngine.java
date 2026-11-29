@@ -46,9 +46,7 @@ public abstract sealed class SFXEngine permits ALEngine, JSEngine {
         WaterMedia.checkIsClientSideOrThrow(this.getClass());
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
 
     /** Returns a copy of the channel-support table, one entry per supported channel count: the only combinations the engine plays. */
     public abstract ChannelSupport[] supportedChannels();
@@ -128,9 +126,7 @@ public abstract sealed class SFXEngine permits ALEngine, JSEngine {
         }
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     // THE OWNING PLAYER DRIVES EVERY MEMBER OF THIS SECTION FROM ONE PRODUCER THREAD
 
@@ -189,9 +185,7 @@ public abstract sealed class SFXEngine permits ALEngine, JSEngine {
     // BACKEND TEARDOWN; A THROW THAT KEEPS THE SOURCE LEAVES THE ENGINE LIVE SO THE CALLER CAN RETRY ON THE RIGHT THREAD
     abstract void destroy();
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     /**
      * One supported channel count and the sample types playable at it. Declared per channel

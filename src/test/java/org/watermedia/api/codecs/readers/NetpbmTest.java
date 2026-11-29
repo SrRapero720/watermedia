@@ -42,9 +42,7 @@ public class NetpbmTest {
     private static final int SIZE = 600; // EVERY FIXTURE IS 600x600
     private static final List<String> FIXTURES = List.of("test.ppm", "rgb.pam", "rgba.pam", "test.pgm", "grayscale.pam", "test.pbm", "bw.pam");
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // THE ARGB RASTER A FIXTURE MUST DECODE TO, READ FROM THE SAMPLES OF THE 8-BIT FILES BEHIND A FIXED HEADER; THE PAM
     // FILES HOLD THE SAME PICTURES IN OTHER ENCODINGS
     private static int[] expected(final String name) {
@@ -104,9 +102,7 @@ public class NetpbmTest {
         return ByteBuffer.allocate(head.length + raster.length).put(head).put(raster).array();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Fixture files")
     class Corpus {

@@ -28,17 +28,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DisplayName("Log uploader")
 public class LogUploaderTest {
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static void write(final Path file, final String content) throws IOException {
         Files.createDirectories(file.getParent());
         Files.writeString(file, content);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Stages")

@@ -21,18 +21,14 @@ public final class AWTEngine extends SWEngine {
         super(onFrame);
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
 
     /** The current frame image; changes on a resolution change, so re-read it after each frame. */
     public BufferedImage image() {
         return this.image;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     void allocSurface(final int width, final int height, final ByteBuffer bgra) {

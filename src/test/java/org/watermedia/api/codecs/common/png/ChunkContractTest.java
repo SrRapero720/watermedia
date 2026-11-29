@@ -28,9 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DisplayName("PNG chunk contract")
 public class ChunkContractTest {
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static PngChunk assertContract(final IChunk value, final int type) throws IOException {
         final byte[] data = value.toBytes();
         final PngChunk chunk = value.toChunk();
@@ -65,9 +63,7 @@ public class ChunkContractTest {
         return text.getBytes(StandardCharsets.ISO_8859_1);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Serialization")
     class Serialization {

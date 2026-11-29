@@ -53,9 +53,7 @@ public final class RootScreen {
         this.tree.attach(ctx);
     }
 
-    // ==========================================================================
     // RENDER AND MOUNT
-    // ==========================================================================
 
     /** Updates, measures, lays out and draws the tree in logical pixels; with {@code cache} it fills the engine's layers and composites them. */
     public void render(final int logicalW, final int logicalH, final boolean cache) {
@@ -140,9 +138,7 @@ public final class RootScreen {
         return this.captured != null;
     }
 
-    // ==========================================================================
     // INPUT ENTRY POINTS
-    // ==========================================================================
 
     // A PRESS CAPTURES THE POINTER AND A REAL DRAG SUPPRESSES THE NEXT CLICK
 
@@ -195,9 +191,7 @@ public final class RootScreen {
         return this.tree.dispatchChar(codepoint);
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private void releaseCapture() {
         // A SLOT SWAP MUST NOT LEAVE A DETACHED ELEMENT HOLDING THE POINTER

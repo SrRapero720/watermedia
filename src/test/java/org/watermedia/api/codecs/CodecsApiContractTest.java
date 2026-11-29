@@ -29,9 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DisplayName("CodecsAPI contract")
 public class CodecsApiContractTest {
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // HEAP COPY OF A FRAME, SO IT SURVIVES THE READER REUSING ITS BUFFER
     private static byte[] copy(final ByteBuffer frame) {
         final byte[] out = new byte[frame.remaining()];
@@ -39,9 +37,7 @@ public class CodecsApiContractTest {
         return out;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Format detection")
     class FormatDetection {

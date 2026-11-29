@@ -96,9 +96,7 @@ public final class SendvidPlatform implements Platform {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private void waitForReady(final String statusUrl, final String videoId) throws PlatformException {
         for (int i = 0; i < MAX_POLLS; i++) {
@@ -113,9 +111,7 @@ public final class SendvidPlatform implements Platform {
         throw new PlatformException(NAME, DataTool.errCode(WaterMedia.ERR_SENDVID_WAIT_TIMEOUT) + "Failed to wait for video '" + videoId + "', it did not become ready after " + MAX_POLLS * POLL_DELAY_MS / 1_000L + " seconds");
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     private record StatusResponse(int progress, @SerializedName("place_in_queue") int placeInQueue, String state, double duration) {}
 }

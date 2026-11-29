@@ -43,9 +43,7 @@ public class YouTubePlatformTest {
     private String previousYtDlp;
     private String previousBotGuard;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void bootstrap() { MediaBootstrap.client(); }
@@ -178,9 +176,7 @@ public class YouTubePlatformTest {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     // A STAND-IN EXECUTABLE FOR THIS OS; THE BINARY RESOLVER MARKS ITS OVERRIDE EXECUTABLE ITSELF ON POSIX
     private Path script(final String name, final String batch, final String shell) throws IOException {
@@ -208,9 +204,7 @@ public class YouTubePlatformTest {
         return Files.readAllLines(this.directory.resolve("calls.log"));
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static LocalHttp visitor() {
         final byte[] body = "{\"responseContext\":{\"visitorData\":\"VISITOR\"}}".getBytes(StandardCharsets.UTF_8);

@@ -54,9 +54,7 @@ final class SvgRasterizer {
         this.cov = new float[width];
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     int width() { return this.width; }
     int height() { return this.height; }
     int[] canvas() { return this.canvas; }
@@ -82,9 +80,7 @@ final class SvgRasterizer {
         this.stroke(geo.flatten(ctm, TOL), halfWidth, sampler, opacity);
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
     private void fill(final List<Path.Subpath> subpaths, final boolean evenOdd, final SvgPaint.Sampler sampler, final float opacity) throws CodecException {
         if (opacity <= 0 || subpaths.isEmpty()) return;
         this.buildEdges(subpaths);
@@ -312,9 +308,7 @@ final class SvgRasterizer {
         this.canvas[idx] = (MathUtil.clip255(Math.round(outA * 255f)) << 24) | (MathUtil.clip255(or) << 16) | (MathUtil.clip255(og) << 8) | MathUtil.clip255(ob);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // TRUE WHEN THE TURN AT VERTEX i BENDS ENOUGH THAT THE TWO SEGMENT QUADS LEAVE A GAP A ROUND JOIN
     // MUST FILL. THE GAP ≈ hw*(1 - cos(turn/2)); EMIT ONLY WHEN IT EXCEEDS ~1/4 px
     private static boolean sharpJoin(final double[] p, final int n, final int i, final boolean closed, final double hw) {

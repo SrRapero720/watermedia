@@ -25,16 +25,12 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 @DisplayName("HuffmanTable")
 public class HuffmanTableTest {
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static BitReader reader(final int... bytes) {
         return new BitReader(ByteBuffer.wrap(new ImageBytes().raw(bytes).bytes()).order(ByteOrder.LITTLE_ENDIAN));
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Simple tables")
     class Simple {

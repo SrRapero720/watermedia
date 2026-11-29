@@ -97,9 +97,7 @@ public final class ALEngine extends SFXEngine {
         this.sinks(List.of(this.primary));
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
 
     @Override
     public ChannelSupport[] supportedChannels() {
@@ -155,9 +153,7 @@ public final class ALEngine extends SFXEngine {
         return this.primary.buffers.clone();
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     synchronized boolean apply(final SampleType type, final int channels, final int sampleRate) {
@@ -349,9 +345,7 @@ public final class ALEngine extends SFXEngine {
         if (failure instanceof final Error e) throw e;
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private void requireContext() {
         final long localContext = this.threadContext ? EXTThreadLocalContext.alcGetThreadContext() : 0;
@@ -503,9 +497,7 @@ public final class ALEngine extends SFXEngine {
         return out;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static void checkError(final String operation) {
         final int error = AL10.alGetError();
@@ -571,9 +563,7 @@ public final class ALEngine extends SFXEngine {
         };
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     /** Channel mix a {@link Sink} plays; on a mono decode every mix plays the same samples. */
     public enum Mix {

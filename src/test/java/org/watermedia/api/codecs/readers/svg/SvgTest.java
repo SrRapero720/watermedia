@@ -53,9 +53,7 @@ public class SvgTest {
     private static final double REFERENCE_MAX_MEAN_DIFF = 4.0;
     private static final double REFERENCE_MAX_PERCENT = 6.0;
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static byte[] svg(final String viewBox, final String body) {
         return ("<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\""
                 + viewBox + "\">" + body + "</svg>").getBytes(StandardCharsets.UTF_8);
@@ -68,9 +66,7 @@ public class SvgTest {
         return new int[] { bgra.get(i + 2) & 0xFF, bgra.get(i + 1) & 0xFF, bgra.get(i) & 0xFF, bgra.get(i + 3) & 0xFF };
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Fixture files")
     class Corpus {

@@ -161,9 +161,7 @@ public final class Spinner extends Element<Spinner> {
         return true;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onMeasure(final int innerAvailWidth, final int innerAvailHeight) {
@@ -228,9 +226,7 @@ public final class Spinner extends Element<Spinner> {
         return false;
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private void stepZone(final Canvas canvas, final int x, final int y, final int h, final String glyph,
                           final boolean hover, final boolean press) {

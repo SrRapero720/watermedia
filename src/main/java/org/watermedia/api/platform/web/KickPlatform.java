@@ -154,9 +154,7 @@ public final class KickPlatform implements Platform {
         return this.hits(WebRequests.fetchJson(NAME, request, SearchResponse.class), limit);
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     // THE PLAYABLE CHANNELS OF A SEARCH: AN OFFLINE OR BANNED ONE FAILS THE MOMENT IT IS OPENED, SO ONLY LIVE ONES ARE HITS
     List<PlatformResult> hits(final SearchResponse res, final int limit) {
@@ -178,9 +176,7 @@ public final class KickPlatform implements Platform {
         return out;
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private Resolution resolveClip(final URI uri, final String clipId) throws PlatformException {
         final ClipResponse response = WebRequests.fetchJson(NAME, String.format(CLIPS_API, clipId), ClipResponse.class);
@@ -222,9 +218,7 @@ public final class KickPlatform implements Platform {
         return new Resolution(DataTool.expiry(clipUrl), entry);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // PATH SEGMENTS WITHOUT THE LEADING SLASH; A HOST-ONLY URL HAS NONE
     private static String[] segments(final URI uri) {
@@ -276,9 +270,7 @@ public final class KickPlatform implements Platform {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // URLS BIND AS TEXT: A MALFORMED OR NON-WEB ONE IS DROPPED BY DataTool.uri INSTEAD OF FAILING THE WHOLE BINDING
     private record Channel(int id, @SerializedName("is_banned") boolean banned, Livestream livestream, User user, @SerializedName("playback_url") String url) {}

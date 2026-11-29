@@ -46,9 +46,7 @@ public class MrlTest {
     // COPIED ONCE INTO build/ BECAUSE A PER-TEST @TempDir DELETE OF A JUST-WRITTEN FILE FLAKES AGAINST WINDOWS AV SCANS
     private static Path opaque;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void clientBootstrap() throws IOException {
@@ -58,9 +56,7 @@ public class MrlTest {
         Files.copy(Fixtures.PNG_BROKEN, opaque, StandardCopyOption.REPLACE_EXISTING);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static MRL settled(final MRL mrl) {
         assertTrue(mrl.await(TIMEOUT_MS), () -> mrl.uri() + " is still fetching");
@@ -95,9 +91,7 @@ public class MrlTest {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Readiness")

@@ -41,9 +41,7 @@ final class VP8BoolDecoder {
         LOGGER.trace(IT, "Init: val=0x{}, range={}", Integer.toHexString(this.val), this.range);
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     // RFC6386 SECTION 7.3, READ_BOOL: prob IS P(FALSE) * 256, AND THE BIT IS VALUE >= SPLIT << 8
     // WITH SPLIT = 1 + (((RANGE - 1) * PROB) >> 8) (EQ 7.1)
     boolean readBool(final int prob) {

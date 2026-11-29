@@ -83,9 +83,7 @@ public final class BiliBiliPlatform implements Platform {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private Resolution resolveVideo(final URI uri) throws IOException {
         final String url = uri.toString();
@@ -271,9 +269,7 @@ public final class BiliBiliPlatform implements Platform {
         throw new PlatformException(NAME, DataTool.errCode(WaterMedia.ERR_BILIBILI_NO_STREAMS) + "Failed to resolve the streams due to no playable streams (neither DASH nor DURL) for '" + metadata.title() + "'");
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // WITH support_formats (THE BUCKET INDEX) ONE STREAM PER BUCKET IS PICKED BY CODEC, SO NO DUPLICATES; WITHOUT IT EVERY
     // STREAM IS EMITTED AND MRL COLLAPSES OVERLAPS. STREAM WIDTH/HEIGHT WIN, ELSE THE biliHeight FALLBACK

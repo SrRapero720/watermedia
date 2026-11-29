@@ -92,9 +92,7 @@ public final class YuvFrames {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static int byteOf(final double value) {
         return (int) Math.round(Math.max(0.0, Math.min(1.0, value)) * 255.0);

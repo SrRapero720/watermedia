@@ -149,9 +149,7 @@ public final class WebPReader extends ImageReader {
     @Override public int height() { return this.orientation >= 5 ? this.canvasWidth : this.canvasHeight; }
     @Override public ImageData.Scan scan() { return this.scan; }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     @Override protected PixelFormat decodedFormat() { return PixelFormat.BGRA; }
 
     @Override
@@ -204,9 +202,7 @@ public final class WebPReader extends ImageReader {
         return true;
     }
 
-    // ==========================================================================
     // DECODE
-    // ==========================================================================
     private void decodeAnimFrame(final ByteBuffer anmf) throws IOException {
         final int length = anmf.limit();
         if (length < ANMF_HEADER_BYTES) throw new CodecException(DataTool.errCode(WaterMedia.ERR_WEBPREADER_ANMF_TRUNCATED) + "Failed to read ANMF due to truncated data");
@@ -287,9 +283,7 @@ public final class WebPReader extends ImageReader {
         return this.oriented;
     }
 
-    // ==========================================================================
     // CHUNK SCAN
-    // ==========================================================================
     // WALKS THE CHUNKS AFTER VP8X ONCE: ANMF DURATIONS, THE ANIM LOOP COUNT AND THE ICCP, EXIF AND XMP METADATA, EACH
     // KEPT ONCE (THE FIRST CHUNK WINS). A MALFORMED CHUNK ENDS THE WALK AND IS LEFT FOR THE STRICT WALKS TO REPORT
     private ImageData.Scan scan(final ByteBuffer buffer) {
@@ -340,9 +334,7 @@ public final class WebPReader extends ImageReader {
         return ImageData.Scan.of(delayArray, loops < 0 ? 1 : loops);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // READS THE CHUNK HEADER AT THE POSITION AND MOVES PAST THE BODY AND ITS PAD BYTE, WHICH THE LAST CHUNK MAY
     // OMIT; A BODY RUNNING PAST THE BUFFER (THE RIFF SIZE BOUNDS IT) IS TRUNCATION
     private static Chunk chunk(final ByteBuffer in) throws CodecException {
@@ -377,9 +369,7 @@ public final class WebPReader extends ImageReader {
         return bitstream.slice(VP8L_HEADER_BYTES, bitstream.limit() - VP8L_HEADER_BYTES);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // A RIFF CHUNK: ITS IDENTIFIER AND WHERE ITS BODY LIES IN THE SOURCE
     private record Chunk(int fourCC, int at, int size) {}
 

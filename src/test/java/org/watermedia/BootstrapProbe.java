@@ -23,9 +23,7 @@ import java.util.function.Supplier;
 public final class BootstrapProbe {
     private BootstrapProbe() {}
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     public static void main(final String[] arguments) throws Exception {
         final String scenario = arguments[0];
         final Path root = Path.of("").toAbsolutePath();
@@ -47,9 +45,7 @@ public final class BootstrapProbe {
         System.out.println("PROBE_OK " + scenario);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // AN INSTALLED BINARIES MODULE THAT CANNOT PROVISION ITS NATIVES ENDS THE LOAD BEFORE THE MODULES BEHIND IT
     private static void nativeFailure(final Path root) throws Exception {
         // A FILE WHERE THE INSTALL DIRECTORY MUST GO MAKES THE FFMPEG INSTALL FAIL

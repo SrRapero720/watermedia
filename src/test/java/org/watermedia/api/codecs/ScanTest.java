@@ -21,9 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DisplayName("ImageReader.scan()")
 public class ScanTest {
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // ONE READER: ITS PRE-GENERATED SCAN MUST DESCRIBE A REAL ANIMATION, THEN READING THE SAME READER TO THE END MUST
     // YIELD EXACTLY THE SCANNED FRAME COUNT AND THE SCANNED DELAY FOR EVERY FRAME
     private static void assertScanMatchesStreaming(final Path resource) throws IOException {
@@ -41,9 +39,7 @@ public class ScanTest {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Static")
     class Static {

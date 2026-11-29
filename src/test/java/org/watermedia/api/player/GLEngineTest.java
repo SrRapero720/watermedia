@@ -50,9 +50,7 @@ public class GLEngineTest {
     private static boolean initialized;
     private static long window = NULL;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void context() {
@@ -83,9 +81,7 @@ public class GLEngineTest {
         if (initialized) glfwTerminate();
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // READS A PRIVATE FIELD OF AN ENGINE OR ITS KIT: THE RING AND THE SHARED PROGRAMS ARE NOT PART OF THE API
     private static Object field(final Object owner, final String member) {
@@ -171,9 +167,7 @@ public class GLEngineTest {
         return out;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Plane layouts")

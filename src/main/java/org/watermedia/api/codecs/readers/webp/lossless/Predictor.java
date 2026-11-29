@@ -42,9 +42,7 @@ final class Predictor {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static void applyTileRow(final int[] pixels, final int mode,
                                      final int yOff, final int prevRow, final int width,
                                      final int xStart, final int xEnd) {

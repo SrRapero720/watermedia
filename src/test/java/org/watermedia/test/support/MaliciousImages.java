@@ -38,9 +38,7 @@ public final class MaliciousImages {
         System.out.println("Corpus written to " + root.toAbsolutePath());
     }
 
-    // ==========================================================================
     // NETPBM
-    // ==========================================================================
     // THE PLAIN VARIANTS P1..P3 SHARE THE HEADER PARSER AND THE PIXEL CAP WITH P4..P7, SO THESE FIXTURES COVER THEM TOO
     private static void netpbm(final Path dir) throws IOException {
         Files.createDirectories(dir);
@@ -82,9 +80,7 @@ public final class MaliciousImages {
                 .bytes());
     }
 
-    // ==========================================================================
     // DDS / BC
-    // ==========================================================================
     // THESE FIXTURES EXERCISE DDS STRUCTURE AND BLOCK-SIZE BOUNDS WITHOUT A GPU
     private static void dds(final Path dir) throws IOException {
         Files.createDirectories(dir);
@@ -114,9 +110,7 @@ public final class MaliciousImages {
         return new ImageBytes().raw(DdsFixture.write(width, height, format, arraySize)).raw(DdsFixture.writeFooter(new long[frameCount])).bytes();
     }
 
-    // ==========================================================================
     // WEBP
-    // ==========================================================================
     private static void webp(final Path dir) throws IOException {
         Files.createDirectories(dir);
 
@@ -215,9 +209,7 @@ public final class MaliciousImages {
         return bits.fill(0x00, 64).bytes(); // SLACK SO THE FEASIBILITY GATE SEES ENOUGH BITS
     }
 
-    // ==========================================================================
     // SVG
-    // ==========================================================================
     // SVG PAYLOADS ARE TEXT: THEIR COST COMES FROM XML ENTITY EXPANSION AND DEGENERATE FLOATING-POINT GEOMETRY, NOT FROM
     // DECLARED SIZES. EACH COUNT SITS FAR ABOVE ANY SANE LIMIT BUT WELL UNDER THE MEASURED WORST CASE, SPARING CI A GIGABYTE
     private static void svg(final Path dir) throws IOException {
@@ -311,9 +303,7 @@ public final class MaliciousImages {
         return "<!ENTITY " + name + " \"" + body + "\">\n";
     }
 
-    // ==========================================================================
     // PNG / APNG
-    // ==========================================================================
     private static void png(final Path dir) throws IOException {
         Files.createDirectories(dir);
 
@@ -432,9 +422,7 @@ public final class MaliciousImages {
         return pngChunk("IDAT", deflate(new byte[] { 0, 0 }, 9));
     }
 
-    // ==========================================================================
     // JPEG
-    // ==========================================================================
     private static void jpeg(final Path dir) throws IOException {
         Files.createDirectories(dir);
 
@@ -530,9 +518,7 @@ public final class MaliciousImages {
         return new ImageBytes().raw(0xFF, marker).be16(payload.length + 2).raw(payload).bytes();
     }
 
-    // ==========================================================================
     // GIF
-    // ==========================================================================
     private static void gif(final Path dir) throws IOException {
         Files.createDirectories(dir);
 
@@ -630,9 +616,7 @@ public final class MaliciousImages {
                 .bytes();
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static void write(final Path dir, final String name, final byte[] data) throws IOException {
         Files.write(dir.resolve(name), data);
         System.out.printf("  %-40s %,10d bytes%n", dir.getFileName() + "/" + name, data.length);

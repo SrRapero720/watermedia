@@ -48,9 +48,7 @@ public final class ClickSound {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
     private void load() {
         try (final InputStream in = IOTool.jarOpenFile("assets/watermedia/sounds/duck.ogg")) {
             final byte[] soundBytes = in.readAllBytes();

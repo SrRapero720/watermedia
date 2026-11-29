@@ -88,9 +88,7 @@ public final class JSONTool {
         catch (final NumberFormatException e) { return def; }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // THE ONLY SHAPE THE ACCESSORS READ; A NULL OBJECT, A MISSING KEY, JSON NULL, OBJECTS AND ARRAYS ALL YIELD NULL
     private static JsonPrimitive primitive(final JsonObject o, final String key) {
         final JsonElement e = o == null ? null : o.get(key);

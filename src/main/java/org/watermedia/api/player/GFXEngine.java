@@ -43,9 +43,7 @@ public abstract sealed class GFXEngine permits VKEngine, GLEngine, HeadlessGFXEn
         WaterMedia.checkIsClientSideOrThrow(this.getClass());
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
 
     /** Frame width in pixels, or 0 if no format has been set. */
     public int width() { return this.width; }
@@ -87,9 +85,7 @@ public abstract sealed class GFXEngine permits VKEngine, GLEngine, HeadlessGFXEn
         this.destroy();
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     // THE OWNING PLAYER DRIVES EVERY MEMBER OF THIS SECTION FROM ONE PRODUCER THREAD
 
@@ -158,9 +154,7 @@ public abstract sealed class GFXEngine permits VKEngine, GLEngine, HeadlessGFXEn
     // BACKEND TEARDOWN, RUN EXACTLY ONCE AFTER released IS SET; GL DEFERS ITS GPU WORK TO THE RENDER THREAD
     abstract void destroy();
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // BYTES A PLANE OF rows ROWS OF rowBytes EACH NEEDS WHEN ITS ROWS START stride APART (0 = TIGHT): THE LAST ROW
     // CARRIES NO PADDING. -1 WHEN THE STRIDE CANNOT HOLD ONE ROW

@@ -23,17 +23,13 @@ import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 @DisplayName("DDS container")
 public class DdsHeaderTest {
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // A VALID 4x4 BC1 HEADER WITH ONE LITTLE-ENDIAN FIELD OVERWRITTEN
     private static ByteBuffer patched(final int offset, final int value) {
         return ByteBuffer.wrap(DdsFixture.write(4, 4, PixelFormat.BC1, 1)).order(ByteOrder.LITTLE_ENDIAN).putInt(offset, value);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Parsing")
     class Parsing {

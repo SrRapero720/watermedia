@@ -57,9 +57,7 @@ public final class ImageMetadata {
         for (final Map.Entry<String, Object> entry: source.values.entrySet()) this.values.put(entry.getKey(), freeze(entry.getValue()));
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
     /** Returns a read-only snapshot of this metadata; later changes to this instance never reach it. */
     public ImageMetadata frozen() {
         return new ImageMetadata(this);
@@ -201,16 +199,12 @@ public final class ImageMetadata {
         return this;
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
     private void checkMutable() {
         if (this.readOnly) throw new UnsupportedOperationException(DataTool.errCode(WaterMedia.ERR_IMAGEMETADATA_READ_ONLY) + "Failed to modify the ImageMetadata, it is read-only");
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // READERS PUBLISH LIVE VIEWS OVER THEIR OWN MAPS AND LISTS; A SNAPSHOT COPIES THEM SO NEITHER SIDE CAN CHANGE THE OTHER
     private static Object freeze(final Object value) {
         if (value instanceof final Map<?, ?> map) {

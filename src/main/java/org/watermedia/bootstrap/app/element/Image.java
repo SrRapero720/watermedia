@@ -31,9 +31,7 @@ public final class Image extends Element<Image> {
         return this;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onMeasure(final int innerAvailWidth, final int innerAvailHeight) {
@@ -87,9 +85,7 @@ public final class Image extends Element<Image> {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     public enum Fit {
         CONTAIN,

@@ -31,9 +31,7 @@ public class PlayerStateTest {
 
     private static final MediaPlayer.PlayerState SAMPLE = new MediaPlayer.PlayerState(1, Status.PLAYING, 0L, 1_000L, 1f, false, false); // VALID, CORRUPTED FIELD BY FIELD
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // THE ENCODED SNAPSHOT AS A PLAIN ARRAY, FREE TO CORRUPT
     private static byte[] bytes(final MediaPlayer.PlayerState playerState) {
@@ -55,9 +53,7 @@ public class PlayerStateTest {
         assertEquals(position, payload.position(), label + ": a rejected payload must not consume bytes");
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Round trips")

@@ -99,9 +99,7 @@ public final class PornHubPlatform implements Platform {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     private record FlashVars(
             @SerializedName("video_title") String title,

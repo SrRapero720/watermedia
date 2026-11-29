@@ -302,9 +302,7 @@ public final class Canvas {
                 this.clipStack[at + 3] - this.clipStack[at + 1], this.windowHeight);
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private Color mul(final Color c) {
         // THE GLOBAL ALPHA MULTIPLIER; IDENTITY (NO ALLOCATION) WHEN NO FADE IS ACTIVE
@@ -312,9 +310,7 @@ public final class Canvas {
         return new Color(c.getRed(), c.getGreen(), c.getBlue(), Math.round(c.getAlpha() * this.alpha));
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // A PAINTER WITH THE CLIP AND FADE ACTIVE WHERE THE TREE REACHED IT
     private record Live(Consumer<Canvas> painter, boolean clipped, int left, int top, int right, int bottom, float alpha) {}

@@ -27,9 +27,7 @@ import java.util.List;
  */
 public interface VKContext {
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
 
     /** The Vulkan instance {@link #vkDevice()} was created from. */
     VkInstance vkInstance();
@@ -123,9 +121,7 @@ public interface VKContext {
      */
     default DeviceInfo deviceInfo() { return null; }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     /**
      * What a device was created with: the feature chain given to {@code vkCreateDevice} (kept allocated and

@@ -48,9 +48,7 @@ public final class ServerMediaPlayer extends MediaPlayer {
         this.arm();
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
 
     /**
      * Synchronizes the total media duration a client reported.
@@ -268,9 +266,7 @@ public final class ServerMediaPlayer extends MediaPlayer {
         super.release();
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     void tick() {
@@ -302,9 +298,7 @@ public final class ServerMediaPlayer extends MediaPlayer {
         return true;
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     // POSITION OF THE RUNNING SEGMENT AT THE GIVEN RATE. THE RATE IS EXPLICIT BECAUSE A SPEED CHANGE
     // MUST CLOSE THE SEGMENT AT THE OUTGOING VALUE BEFORE THE NEW ONE APPLIES

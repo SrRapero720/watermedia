@@ -58,9 +58,7 @@ final class SvgParser {
 
     private SvgParser() {}
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     static SvgNode parse(final InputStream in) throws CodecException {
         XMLStreamReader r = null;
         try {
@@ -263,9 +261,7 @@ final class SvgParser {
         return k == out.length ? out : Arrays.copyOf(out, k);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static void setProperty(final XMLInputFactory factory, final String name, final Object value) {
         try { factory.setProperty(name, value); }
         catch (final IllegalArgumentException ignored) {} // SOME IMPLEMENTATIONS REJECT UNKNOWN PROPERTIES: BEST EFFORT

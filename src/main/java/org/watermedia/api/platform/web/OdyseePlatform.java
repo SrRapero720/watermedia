@@ -144,9 +144,7 @@ public final class OdyseePlatform implements Platform {
         return new Resolution(null, new Source(type, thumbnail, metadata, headers, List.of(quality), null, null));
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     // ONE JSON-RPC CALL TO THE ODYSEE PROXY; AN error ENVELOPE OR A MISSING result FAILS THE RESOLUTION
     private JsonObject rpc(final String method, final Map<String, ?> params) throws PlatformException {
@@ -160,9 +158,7 @@ public final class OdyseePlatform implements Platform {
         return result;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // lbry://[@channel#id/]name#id FROM AN odysee.com PATH, EMBED AND DOWNLOAD ROUTES INCLUDED; NULL FOR A CHANNEL,
     // A PLAYLIST OR ANY OTHER PAGE, WHICH NAME NO STREAM

@@ -78,9 +78,7 @@ public abstract class BaseScreen extends Group<BaseScreen> {
     /** Releases any media resources this screen holds (hot-swap hook). Default: no-op. */
     public void releaseMedia() {}
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     /** Builds this screen's content tree. Called once, lazily, before the first measure. */
     protected abstract Element<?> build();
@@ -102,9 +100,7 @@ public abstract class BaseScreen extends Group<BaseScreen> {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private void ensureBuilt() {
         if (this.built) return;
@@ -119,9 +115,7 @@ public abstract class BaseScreen extends Group<BaseScreen> {
         this.add(this.overlay);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     /** A footer shortcut: the key cap text such as {@code "ESC"}, empty for a plain hint, and its action label. */
     public record Keybind(String key, String label) {}

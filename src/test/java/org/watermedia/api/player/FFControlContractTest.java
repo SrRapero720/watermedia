@@ -65,9 +65,7 @@ public class FFControlContractTest {
 
     private boolean cache; // THE PROCESS-WIDE CACHE SWITCH AS THE CASE FOUND IT
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void boot() {
@@ -80,9 +78,7 @@ public class FFControlContractTest {
     @AfterEach
     void restoreCache() { WaterMediaConfig.codecs.ffmpeg.cache = this.cache; }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // HOLDS THE ORIGIN UNTIL A NEW PIPELINE THREAD BLOCKS WHERE blocked SAYS, THEN STOPS THE LOADING PLAYER THERE. ONLY A
     // STOP INSIDE FFMPEG'S OPEN CUTS THAT OPEN SHORT ("Open aborted"); A STOP INSIDE THE CACHE WAIT NEVER REACHES THE OPEN
@@ -138,9 +134,7 @@ public class FFControlContractTest {
         return alive;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Controls before the source opens")

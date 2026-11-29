@@ -34,9 +34,7 @@ public final class HttpHeaders implements Iterable<HttpHeaders.Entry> {
         if (other != null) this.entries.addAll(other.entries);
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
     /** Creates the default bag platforms stamp on each {@link Platform.Source}: WaterMedia User-Agent, {@link NetRequest#ACCEPT_MEDIA} and a Referer from {@code uri}'s origin. */
     public static HttpHeaders defaults(final URI uri) {
         final HttpHeaders h = new HttpHeaders().set("User-Agent", WaterMedia.USER_AGENT).set("Accept", NetRequest.ACCEPT_MEDIA);
@@ -130,9 +128,7 @@ public final class HttpHeaders implements Iterable<HttpHeaders.Entry> {
     @Override
     public String toString() { return "HttpHeaders" + this.entries; }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     // REPEATED HEADER NAMES USE ADD AFTER THE FIRST VALUE SO NONE ARE LOST.
     void writeTo(final URLConnection conn) {
         final Set<String> seen = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
@@ -142,9 +138,7 @@ public final class HttpHeaders implements Iterable<HttpHeaders.Entry> {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // ORIGIN-SHAPED REFERER scheme://host[:port]/ KEEPING AN EXPLICIT PORT, OR NULL WITHOUT A HOST
     static String referer(final URI uri) {
         if (uri == null || uri.getHost() == null) return null;
@@ -164,9 +158,7 @@ public final class HttpHeaders implements Iterable<HttpHeaders.Entry> {
         return out;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     /** One header field: an HTTP token name and a value free of control characters. */
     public record Entry(String name, String value) {
         public Entry {

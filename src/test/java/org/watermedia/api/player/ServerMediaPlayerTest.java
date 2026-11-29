@@ -30,9 +30,7 @@ public class ServerMediaPlayerTest {
 
     private final List<ServerMediaPlayer> clocks = new ArrayList<>();
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @AfterEach
     void releaseClocks() {
@@ -40,9 +38,7 @@ public class ServerMediaPlayerTest {
         for (final ServerMediaPlayer clock: this.clocks) clock.release();
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private ServerMediaPlayer clock() {
         final ServerMediaPlayer clock = new ServerMediaPlayer();
@@ -50,9 +46,7 @@ public class ServerMediaPlayerTest {
         return clock;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Controls")

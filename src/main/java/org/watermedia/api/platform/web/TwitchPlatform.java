@@ -160,9 +160,7 @@ public final class TwitchPlatform implements Platform {
         return this.hits(data, limit);
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     // THE PLAYABLE CHANNELS OF A SEARCH: AN OFFLINE ONE (NO stream) FAILS THE MOMENT IT IS OPENED, SO ONLY LIVE ONES ARE HITS
     List<PlatformResult> hits(final JsonObject data, final int limit) {
@@ -195,9 +193,7 @@ public final class TwitchPlatform implements Platform {
         return out;
     }
 
-    // ==========================================================================
     // CONTENT-TYPE HANDLERS
-    // ==========================================================================
 
     private Resolution resolveStream(final String channel) throws IOException {
         ensureNotMature(ContentKind.STREAM, channel);
@@ -297,9 +293,7 @@ public final class TwitchPlatform implements Platform {
                         clipVariants, null, null));
     }
 
-    // ==========================================================================
     // HLS PLAYLIST
-    // ==========================================================================
 
     // USHER MASTER PLAYLIST URL SIGNED WITH A FRESH PLAYBACK ACCESS TOKEN
     private static URI playlist(final String id, final boolean isVod) throws IOException {
@@ -334,9 +328,7 @@ public final class TwitchPlatform implements Platform {
                 "&token=" + URLEncoder.encode(value, StandardCharsets.UTF_8));
     }
 
-    // ==========================================================================
     // METADATA
-    // ==========================================================================
 
     // null MEANS THE CHANNEL DOES NOT EXIST; TRANSPORT AND SHAPE FAILURES PROPAGATE TO THE CALLER
     private static MetadataWithThumbnail fetchStreamMetadata(final String channel) throws IOException {
@@ -416,9 +408,7 @@ public final class TwitchPlatform implements Platform {
         return new MetadataWithThumbnail(metadata, thumbnailUri, true);
     }
 
-    // ==========================================================================
     // MATURE CONTENT
-    // ==========================================================================
 
     // QUERIES TWITCH'S CONTENT CLASSIFICATION SIGN POST AND ABORTS WHEN THE CONTENT IS MATURE
     // AND THE HOST DISABLED MATURE CONTENT. RUNS BEFORE ANY PLAYLIST/CLIP FETCH SO NO DATA IS RETRIEVED.
@@ -448,9 +438,7 @@ public final class TwitchPlatform implements Platform {
             throw new MatureContentException(NAME, DataTool.errCode(WaterMedia.ERR_TWITCH_MATURE) + "Failed to resolve " + kind.name().toLowerCase(Locale.ROOT) + " '" + id + "' due to mature content mark");
     }
 
-    // ==========================================================================
     // GQL HELPERS
-    // ==========================================================================
 
     // POSTS ONE GQL OPERATION (AN OBJECT ANSWER) OR A BATCH (AN ARRAY ANSWER)
     private static <T> T gql(final Object body, final Class<T> type) throws PlatformException {
@@ -476,9 +464,7 @@ public final class TwitchPlatform implements Platform {
         return op;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // online IS STREAM-ONLY (user.stream != null); IT IS ALWAYS true FOR A RESOLVED VOD
     private record MetadataWithThumbnail(Metadata metadata, URI thumbnail, boolean online) {}

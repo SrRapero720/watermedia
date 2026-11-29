@@ -12,9 +12,7 @@ sealed interface SvgPaint permits SvgPaint.Solid, SvgPaint.Linear {
         return new Solid(argb);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     record Solid(int argb) implements SvgPaint {
         @Override
         public Sampler sampler(final Affine ctm, final double minX, final double minY, final double maxX, final double maxY) {

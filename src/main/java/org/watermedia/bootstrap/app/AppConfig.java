@@ -146,9 +146,7 @@ public class AppConfig {
         return factor == 0f ? "Auto" : "x" + factor;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static boolean settled(final ConfigSpec s) {
         return s == null || s.isLoaded() || s.status() == ConfigSpec.Status.FAILED;
     }

@@ -320,9 +320,7 @@ public final class VKEngine extends GFXEngine {
         LOGGER.debug(IT, "VKEngine initialized (hostImport={}, minAlign={})", ctx.hostImportSupported(), this.minAlign);
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
     /** Returns the RGBA {@code VkImageView} of the newest frame whose fence signaled, or 0 before the first one; read it fresh on every draw. */
     @Override
     public long texture() {
@@ -371,9 +369,7 @@ public final class VKEngine extends GFXEngine {
         };
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     @Override
     int alignment() {
         return this.minAlign;
@@ -854,9 +850,7 @@ public final class VKEngine extends GFXEngine {
         }
     }
 
-    // ==========================================================================
     // CONVERSION PASS AND DECODED FRAMES (PRODUCER THREAD)
-    // ==========================================================================
     // RECORDS THE CONVERSION INTO THE SLOT'S MANAGED IMAGE FROM THE PLANES BOUND TO ITS SET: THE STORAGE BARRIER, THE YCBCR OR COMPUTE
     // PASS OVER THE SOURCE FROM origin ACROSS crop (FRACTIONS) AND THE HAND-OVER TO THE CONSUMER'S FRAGMENT SAMPLING (SAME-QUEUE BARRIER)
     private void dispatch(final MemoryStack stack, final Slot slot, final float originX, final float originY, final float cropX, final float cropY,
@@ -1142,9 +1136,7 @@ public final class VKEngine extends GFXEngine {
         this.refusedPool = 0L;
     }
 
-    // ==========================================================================
     // HOST-POINTER IMPORT (ZERO-COPY), CACHED BY HOST POINTER
-    // ==========================================================================
     // IMPORTS THE DECODER'S HOST MEMORY AS A TRANSFER-SOURCE VkBuffer SO THE GPU READS IT IN PLACE.
     // RETURNS THE VkBuffer, OR 0 IF THE IMPORT IS REJECTED (CALLER FALLS BACK TO STAGING).
     private long importBuffer(final long ptr, final long size) {
@@ -1202,9 +1194,7 @@ public final class VKEngine extends GFXEngine {
         }
     }
 
-    // ==========================================================================
     // HOST-VISIBLE STAGING FALLBACK, PERSISTENT PER PLANE PER SLOT
-    // ==========================================================================
     // COPIES THE PLANE BYTES INTO THIS SLOT'S MAPPED STAGING BUFFER AND RETURNS IT AS THE COPY
     // SOURCE. THE BUFFER GROWS ON DEMAND AND IS MAPPED ONCE (HOST_COHERENT, NO EXPLICIT FLUSH).
     private long stageInto(final Slot slot, final int i, final ByteBuffer src, final long needed) {
@@ -1253,9 +1243,7 @@ public final class VKEngine extends GFXEngine {
         return st.buffer();
     }
 
-    // ==========================================================================
     // PER-SLOT FORMAT RESOURCES
-    // ==========================================================================
     // HANDS A SLOT'S MANAGED IMAGE TO THE CONSUMER'S RETIREMENT: IT MAY STILL SAMPLE THE VIEW texture() RETURNED (THE ENGINE'S
     // FENCES COVER ONLY ITS OWN WORK), SO THE EXPOSED VIEW DIES AFTER THE NEXT PUBLISHED FRAME AND THE OTHERS WITH THE
     // IN-FLIGHT FRAMES; PLANE AND STAGING RESOURCES ARE PRIVATE AND STAY FOR destroySlotFormatRes. CALLERS DRAINED THE SLOT
@@ -1404,9 +1392,7 @@ public final class VKEngine extends GFXEngine {
         this.failWarned = true;
     }
 
-    // ==========================================================================
     // RECORDING HELPERS
-    // ==========================================================================
     // aspect IS COLOR FOR SINGLE-PLANE IMAGES AND PLANE_0/1/2 WHEN COPYING INTO A MULTIPLANAR IMAGE.
     private void copyToImage(final MemoryStack stack, final VkCommandBuffer cmd, final long srcBuffer,
                              final long image, final int w, final int h, final int rowLenTexels, final int aspect) {
@@ -1494,9 +1480,7 @@ public final class VKEngine extends GFXEngine {
         return -1;
     }
 
-    // ==========================================================================
     // FORMAT TABLE HELPERS
-    // ==========================================================================
     // SIZES PLANE i OF THE PUBLISHED LAYOUT. SUBSAMPLED PLANES ROUND UP LIKE THE PRODUCER'S, SO ON ODD SIZES THE
     // LAST CHROMA COLUMN/ROW (AND THE PACKED gid.x >> 1 FETCH) STAYS INSIDE THE IMAGE
     private void plane(final int i, final int vkFormat) {
@@ -1560,9 +1544,7 @@ public final class VKEngine extends GFXEngine {
         this.ycbcrFilter = (feats & linNeed) == linNeed ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
     }
 
-    // ==========================================================================
     // SAMPLER-YCBCR OBJECTS (FORMAT-SPECIFIC, LAZY)
-    // ==========================================================================
     // TAKES THE KIT'S CONVERSION FOR THE CURRENT LAYOUT ON FIRST USE AND ALLOCATES THIS ENGINE'S POOL + ONE SET PER SLOT ON
     // ITS LAYOUT. ONLY THE PRODUCER THREAD CALLS THIS, AND A FORMAT CHANGE DRAINED EVERYTHING FIRST
     private void ensureYcbcr() {
@@ -1604,9 +1586,7 @@ public final class VKEngine extends GFXEngine {
         if (this.ycbcr != null) { this.kit.release(this.ycbcr); this.ycbcr = null; }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // THE PLANES SHARE ONE MULTIPLANAR IMAGE OR EACH HAS ITS OWN (ff_vk_count_images)
     private static int images(final AVVkFrame f) {
         int images = 0;
@@ -1667,9 +1647,7 @@ public final class VKEngine extends GFXEngine {
         if (result != VK_SUCCESS) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_VK_CALL_RESULT) + "Failed to run " + op + " due to VkResult " + result);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // WHAT EVERY ENGINE ON ONE DEVICE SHARES: THE PLANE SAMPLER, THE COMPUTE SET AND PIPELINE LAYOUTS AND PIPELINE, ONE
     // YCBCR CONVERSION + PIPELINE PER KEY AND THE FORMAT-FEATURE QUERIES. ENGINES LEAVE IT ONLY AFTER THEIR WORK DRAINED
     private static final class Kit {
@@ -1734,9 +1712,7 @@ public final class VKEngine extends GFXEngine {
             }
         }
 
-        // ======================================================================
         // INTERNAL API
-        // ======================================================================
         static Kit acquire(final VKContext ctx) {
             synchronized (KITS) {
                 final Kit kit = KITS.computeIfAbsent(ctx.vkDevice(), device -> new Kit(device, ctx.physicalDevice()));
@@ -1836,9 +1812,7 @@ public final class VKEngine extends GFXEngine {
             });
         }
 
-        // ======================================================================
         // HELPERS
-        // ======================================================================
         private void destroy() {
             if (this.pipeline != 0L) vkDestroyPipeline(this.device, this.pipeline, null);
             if (this.pipeLayout != 0L) vkDestroyPipelineLayout(this.device, this.pipeLayout, null);
@@ -2131,9 +2105,7 @@ public final class VKEngine extends GFXEngine {
             }
         }
 
-        // ======================================================================
         // UTILITY
-        // ======================================================================
         // THE FAMILIES FFMPEG MAY USE ON A DEVICE WITH counts QUEUES PER FAMILY. IT TAKES THE FIRST ENTRY FITTING EACH ROLE, SO DEDICATED
         // TRANSFER AND COMPUTE FAMILIES GO FIRST AND THE CONSUMER'S FAMILY LAST, SHORT OF THE LAST QUEUE OF own (-1 KEEPS NONE BACK)
         private static Queues queues(final int[] counts, final int own, final VkQueueFamilyProperties2.Buffer properties,

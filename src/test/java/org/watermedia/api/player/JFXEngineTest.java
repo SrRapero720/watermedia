@@ -30,9 +30,7 @@ public class JFXEngineTest {
 
     private static final long FX_TIMEOUT_MS = 5_000L;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void boot() throws InterruptedException {
@@ -80,9 +78,7 @@ public class JFXEngineTest {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // READS THE IMAGE AS PREMULTIPLIED BGRA ON THE FX THREAD; runLater IS FIFO, SO EVERY updateBuffer POSTED BY present() RAN FIRST
     private static byte[] pixels(final Image image) throws Exception {

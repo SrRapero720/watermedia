@@ -20,9 +20,7 @@ import java.util.List;
  */
 public interface Platform {
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
 
     /** Provides the human-readable platform name (e.g. "Kick", "BiliBili"). */
     String name();
@@ -68,9 +66,7 @@ public interface Platform {
         return List.of();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     /**
      * Result of {@link #resolve(URI)}. May carry several {@link Source sources} when the URI is a

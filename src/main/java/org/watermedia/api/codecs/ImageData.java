@@ -38,9 +38,7 @@ public record ImageData(ByteBuffer[] frames, PixelFormat format, int width, int 
         this(frames, format, width, height, delays, sum(delays), repeat);
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
     /** Per-frame delays in milliseconds, as a copy the caller owns. */
     @Override
     public long[] delays() {
@@ -70,9 +68,7 @@ public record ImageData(ByteBuffer[] frames, PixelFormat format, int width, int 
                 '}';
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // SUM OF THE DELAYS; A NULL ARRAY IS REJECTED BY THE CONSTRUCTOR CHECK THAT FOLLOWS
     private static long sum(final long[] delays) {
         if (delays == null) return 0L;
@@ -81,9 +77,7 @@ public record ImageData(ByteBuffer[] frames, PixelFormat format, int width, int 
         return total;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     /**
      * Lightweight scan result produced by an {@link ImageReader} at construction time.
      * Carries the animation shape (frame count, per-frame delays, total duration, repeat count)

@@ -54,9 +54,7 @@ public class ErrorCodeInventoryTest {
     private static final Map<String, Integer> CODES = new TreeMap<>();
     private static final List<Use> USES = new ArrayList<>();
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     @BeforeAll
     static void read() throws IOException {
         assumeTrue(Files.isDirectory(SOURCES), "The main sources are not under the working directory");
@@ -138,9 +136,7 @@ public class ErrorCodeInventoryTest {
         assertEquals(List.of(), wrong, "Broken constants");
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // THE SOURCE WITH ITS COMMENTS AND THE CONTENT OF ITS STRING AND CHAR LITERALS BLANKED: SAME LENGTH, SAME LINES, SO A
     // MATCH IN IT IS REAL CODE AND ITS OFFSET POINTS AT THE SAME PLACE OF THE SOURCE
     private static String code(final String source) {
@@ -182,9 +178,7 @@ public class ErrorCodeInventoryTest {
         return file + ":" + (text.substring(0, offset).split("\n", -1).length);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // A MAIN SOURCE: ITS TEXT AND THE SAME TEXT WITH COMMENTS AND LITERALS BLANKED
     private record Source(String text, String code) {}
 

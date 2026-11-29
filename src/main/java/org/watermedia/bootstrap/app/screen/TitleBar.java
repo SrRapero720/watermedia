@@ -143,9 +143,7 @@ public final class TitleBar extends Element<TitleBar> {
         }
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onDraw(final Canvas canvas) {
@@ -203,9 +201,7 @@ public final class TitleBar extends Element<TitleBar> {
         return true;
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     // DRAGGING A MAXIMIZED WINDOW FIRST RESTORES IT AND RE-ANCHORS THE GRAB POINT SO THE CURSOR KEEPS
     // ITS RELATIVE POSITION OVER THE SMALLER TITLEBAR

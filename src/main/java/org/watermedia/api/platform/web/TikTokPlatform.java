@@ -90,9 +90,7 @@ public final class TikTokPlatform implements Platform {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     // null MEANS THE PAGE CARRIED NO VIDEO DATA, WHICH IS NORMAL FOR THE FIRST FETCH OF A WAF-CHALLENGED REQUEST;
     // THE CALLER DECIDES WHETHER TO SOLVE THE CHALLENGE OR FAIL
@@ -191,9 +189,7 @@ public final class TikTokPlatform implements Platform {
         LOGGER.debug(IT, "TikTok parsed {} variant(s) from {} bitrateInfo entry(es)", out.size(), bitrateInfos.size());
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static Webpage fetchWebpage(final URI uri, final String cookies) throws IOException {
         final NetRequest req = new NetRequest(uri)
@@ -343,9 +339,7 @@ public final class TikTokPlatform implements Platform {
         return embed.find() ? embed.group(1) : null;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // FETCHED PAGE HTML PAIRED WITH THE WAF COOKIES CAPTURED FROM ITS Set-Cookie RESPONSE (null WHEN NONE)
     private record Webpage(String html, String cookies) {}

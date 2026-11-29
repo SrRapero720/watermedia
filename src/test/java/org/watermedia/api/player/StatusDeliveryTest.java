@@ -33,16 +33,12 @@ public class StatusDeliveryTest {
     private static final long MRL_TIMEOUT_MS = 3_000L;
     private static final long LOAD_TIMEOUT_MS = 15_000L;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void boot() { MediaBootstrap.client(); }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // A HOST THAT RELEASES PLAYERS FROM A BACKGROUND THREAD WHILE ITS STOPPED LISTENER WAITS FOR THAT THREAD DEADLOCKS WHEN
     // THE LISTENER RUNS UNDER THE PLAYER'S RELEASE LOCK; THE JOIN TIMES OUT INSTEAD OF HANGING THE TEST
@@ -79,9 +75,7 @@ public class StatusDeliveryTest {
         assertNull(failure.get(), "the second release returned without a failure");
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Ordering")

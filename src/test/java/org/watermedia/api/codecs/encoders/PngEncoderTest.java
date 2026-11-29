@@ -51,9 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class PngEncoderTest {
     private static final int FPS = 30;
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // ENCODES THE FRAMES AT THEIR TIMESTAMPS INTO MEMORY THROUGH CodecsAPI
     private static byte[] encode(final int width, final int height, final PixelFormat format, final int repeat, final long[] ptsUs, final byte[]... frames) throws IOException {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -150,9 +148,7 @@ public class PngEncoderTest {
         return out;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Still pictures")
     class Still {

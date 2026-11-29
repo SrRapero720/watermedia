@@ -29,9 +29,7 @@ public final class PlayerAPI extends WaterMedia.Module {
         if (!LOADED.compareAndSet(false, true)) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_PLAYERAPI_LOADED) + "Failed to load PlayerAPI, it is already loaded");
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
 
     /**
      * Gets or creates an MRL for the given URI string.
@@ -234,9 +232,7 @@ public final class PlayerAPI extends WaterMedia.Module {
         return new JSEngine(bufferMs);
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     // MEDIA RESOLUTION AND THE NETWORK CACHE; ONLY CLIENTS RUN IT
     @Override
     protected void start(final String name, final Path tmp, final Path cwd, final boolean clientSide) {

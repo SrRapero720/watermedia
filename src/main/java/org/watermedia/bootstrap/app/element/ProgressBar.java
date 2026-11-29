@@ -34,9 +34,7 @@ public final class ProgressBar extends Element<ProgressBar> {
         return this;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onMeasure(final int innerAvailWidth, final int innerAvailHeight) {

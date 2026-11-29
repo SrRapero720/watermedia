@@ -88,9 +88,7 @@ public final class RegionSelectorScreen extends BaseScreen {
         return true;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected Element<?> build() {
@@ -112,9 +110,7 @@ public final class RegionSelectorScreen extends BaseScreen {
                 .add(new PanelPane().width(Element.MAX_PARENT).weight(1f).add(this.list));
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private void rebuildRegions() {
         this.regions.clear();
@@ -239,9 +235,7 @@ public final class RegionSelectorScreen extends BaseScreen {
         return count + (count == 1 ? " CHANNEL" : " CHANNELS");
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static String cleanRegion(final String region) {
         return region == null ? "" : region.trim();
@@ -251,9 +245,7 @@ public final class RegionSelectorScreen extends BaseScreen {
         return value == null || value.isBlank();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     // CENTERED PANEL FRAMING THE REGION LIST UNDER ITS SECTION HEAD
     private final class PanelPane extends Group<PanelPane> {

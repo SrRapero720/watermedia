@@ -79,9 +79,7 @@ public final class DrivePlatform implements Platform {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private Resolution download(final String fileId, final URI original) throws IOException {
         String url = String.format(DOWNLOAD_URL, fileId);

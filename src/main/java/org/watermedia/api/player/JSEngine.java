@@ -67,9 +67,7 @@ public final class JSEngine extends SFXEngine {
         this.bufferMs = bufferMs;
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
 
     @Override
     public ChannelSupport[] supportedChannels() {
@@ -84,9 +82,7 @@ public final class JSEngine extends SFXEngine {
     @Override
     public boolean canSpeed() { return false; }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     synchronized boolean apply(final SampleType type, final int channels, final int sampleRate) {
@@ -198,9 +194,7 @@ public final class JSEngine extends SFXEngine {
         this.gainControl = null; // A LATE volume() CAN'T DRIVE A CLOSED LINE
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     // OPENS A LINE FOR fmt WITH AT LEAST bytes OF BUFFER (FRAME-ALIGNED) AND INSTALLS IT IN PLACE OF THE CURRENT ONE;
     // FALSE (CURRENT LINE UNTOUCHED, LOGGED AT DEBUG SINCE THE CALLER DECIDES THE SEVERITY) WHEN THE MIXER HAS NO SUCH LINE

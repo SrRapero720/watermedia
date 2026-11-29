@@ -39,16 +39,12 @@ public class TxControlContractTest {
     private static final long SEEK_WINDOW_MS = 100L; // ONE GIF FRAME: A SCRUB LANDS ON THE FRAME THAT COVERS ITS TARGET
     private static final int TEXTURE_CAP = 16;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void boot() { MediaBootstrap.client(); }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static TxMediaPlayer open(final Path fixture, final HeadlessGFXEngine gfx) {
         final MRL mrl = PlayerAPI.mrl(Fixtures.fileUri(fixture));
@@ -56,9 +52,7 @@ public class TxControlContractTest {
         return new TxMediaPlayer(mrl, 0, gfx);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Terminal states")

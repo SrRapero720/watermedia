@@ -181,9 +181,7 @@ public final class AppContext implements Executor {
         this.error.clear();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // STATE OF THE GLOBAL ERROR DIALOG
     static final class ErrorState {
         // show() MAY RUN ON A WORKER WHILE syncShell() POLLS has() EVERY FRAME ON THE RENDER THREAD

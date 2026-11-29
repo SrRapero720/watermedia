@@ -97,9 +97,7 @@ public class SpinnerTest {
         assertFalse(spinner.dispatchChar('1'), "no edit takes the digit");
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     private static void settle(final ListView<String> list) {
         list.update();

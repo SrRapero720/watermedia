@@ -28,9 +28,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 @DisplayName("ListView interaction")
 public class ListViewInteractionTest {
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // THREE 40 PX ROWS IN A 200 x 80 LIST AT (10, 10): THE THIRD ONE STARTS BELOW THE VIEWPORT
     private static ListView<String> list(final List<String> activations) {
@@ -44,9 +42,7 @@ public class ListViewInteractionTest {
         return list;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Hover and click")

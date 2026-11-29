@@ -1171,9 +1171,7 @@ public final class WaterMedia {
 
     private WaterMedia() {}
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
     /**
      * Loads every module, once for the life of the process; nothing is ever unloaded. Each module decides by
      * itself whether this side needs it and handles the parts it can live without (the file server, FFmpeg);
@@ -1292,17 +1290,13 @@ public final class WaterMedia {
         if (!clientSide()) throw new IllegalStateException(DataTool.errCode(ERR_CORE_CLIENT_ONLY) + "Failed to create " + type.getSimpleName() + ", it is client-only and this is a server environment");
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // THE ONE FAILURE EVERY ACCESSOR GIVES BEFORE start(); ITS VOLATILE READ MUST COME BEFORE THE ENVIRONMENT READ
     private static void requireStarted() {
         if (!started) throw new IllegalStateException(DataTool.errCode(ERR_CORE_NOT_STARTED) + "Failed to read the environment, " + NAME + " has not started");
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     /**
      * One unit of WaterMedia's load: an API or a companion module that {@link WaterMedia#start} creates and starts once
      * per process. Each subclass knows by itself whether it is loaded: its constructor flips its own flag on the first

@@ -52,9 +52,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 public class AppBootstrapDependenciesTest {
     private static final String PIN = "[0-9a-f]{64}";
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static Properties catalog() throws IOException {
         final Properties catalog = new Properties();
         try (final InputStream source = AppBootstrap.class.getResourceAsStream("/bootstrap.properties")) {
@@ -94,9 +92,7 @@ public class AppBootstrapDependenciesTest {
         download.invoke(null, source, destination, sha256, null);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Catalog")
     class Catalog {

@@ -142,9 +142,7 @@ public final class FFEncoder extends Encoder {
         }
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     @Override
     protected void frame(final ByteBuffer frame, final long ptsUs) throws IOException {
         // BIND THE CALLER'S PIXELS: ZERO-COPY WHEN DIRECT, ELSE A REUSED DIRECT MIRROR
@@ -227,9 +225,7 @@ public final class FFEncoder extends Encoder {
         }
     }
 
-    // ==========================================================================
     // SETUP
-    // ==========================================================================
     private void openVideo(final Video video, final boolean globalHeader) throws IOException {
         final AVCodec codec = encoder(video.codec().name(), software(video.codec()));
         this.picture = avcodec.avcodec_alloc_context3(codec);
@@ -396,9 +392,7 @@ public final class FFEncoder extends Encoder {
         return frame;
     }
 
-    // ==========================================================================
     // ENCODING
-    // ==========================================================================
     // RESAMPLES count INPUT SAMPLES INTO THE FIFO; A NULL INPUT FLUSHES THE RESAMPLER'S DELAYED TAIL
     private void resample(final PointerPointer<BytePointer> input, final int count) throws IOException {
         final int capacity = swresample.swr_get_out_samples(this.resampler, count);
@@ -478,9 +472,7 @@ public final class FFEncoder extends Encoder {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // THE FFMPEG MUXER OF A CONTAINER, OR NULL FOR THE HOUSE-MADE AND DECODE-ONLY ONES
     static String muxer(final Container container) {
         return switch (container) {

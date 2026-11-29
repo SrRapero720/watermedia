@@ -60,9 +60,7 @@ public final class MRL {
         this.owner = owner;
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
 
     /** Restarts the async lookup (deferred while a load runs) and returns the active handle: a fresh one when forgotten, itself when born unparseable. */
     public MRL reload() {
@@ -184,9 +182,7 @@ public final class MRL {
         return "MRL{uri=" + this.uri + ", status=" + this.status + ", error=" + this.exception + ", sources=" + this.sourceCount() + "}";
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     static synchronized void start() {
         if (session != null) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_MRL_ALREADY_STARTED) + "Failed to start the player module, it has already started");
@@ -263,9 +259,7 @@ public final class MRL {
         }
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private void load() {
         // CLAIM THE SINGLE IN-FLIGHT SLOT; LOSERS (STALE OR DUPLICATE QUEUED LOADS) BAIL OUT
@@ -459,9 +453,7 @@ public final class MRL {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // RESOLVES THE MEDIA TYPE OF AN OPEN REQUEST: CONTENT-TYPE FIRST, THEN LEADING-BYTE SNIFF
     // (AUTHORITATIVE FOR AMBIGUOUS MIMES LIKE application/octet-stream), THEN THE URL EXTENSION.
@@ -476,9 +468,7 @@ public final class MRL {
         return type != MediaType.UNKNOWN ? type : MediaType.ofExtension(uri.getPath());
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     /**
      * A URI Source container with multiple quality support and optional secondary tracks. Each

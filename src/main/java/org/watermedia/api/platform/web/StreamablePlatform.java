@@ -71,9 +71,7 @@ public final class StreamablePlatform implements Platform {
         return new Resolution(null, entry);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     private record VideoData(String title, int status, int percent, String message, @SerializedName("thumbnail_url") String thumbnail, VideoFiles files) {}
     private record VideoFiles(VideoFile original, VideoFile mp4, @SerializedName("mp4-mobile") VideoFile mp4Small) {}

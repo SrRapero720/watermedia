@@ -157,9 +157,7 @@ final class PacketQueue {
         this.flush();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // THE PACKET IS OWNED: MOVED IN BY put() AND FREED BY WHOEVER TAKES THE ENTRY OUT. NULL MARKS THE END OF THE INPUT
     record Entry(AVPacket packet, int generation, long tsMs, long durationUs) {}
 }

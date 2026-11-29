@@ -31,9 +31,7 @@ public class CanvasLiveTest {
     private Canvas canvas;
     private List<String> calls;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeEach
     void setup() {
@@ -48,17 +46,13 @@ public class CanvasLiveTest {
         RecordingBackend.uninstall();
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private Consumer<Canvas> painter(final String name) {
         return c -> this.calls.add(name);
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Passes")

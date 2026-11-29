@@ -35,9 +35,7 @@ public abstract class Encoder implements Closeable {
         this.audio = audio;
     }
 
-    // ==========================================================================
     // PUBLIC API
-    // ==========================================================================
     /** Returns the container this encoder writes. */
     public final Container container() { return this.container; }
     /** Returns the video track, or null when the encode has none. */
@@ -98,9 +96,7 @@ public abstract class Encoder implements Closeable {
         this.finish();
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     /** Encodes a validated frame; the buffer is only valid during the call. */
     protected abstract void frame(ByteBuffer frame, long ptsUs) throws IOException;
 
@@ -112,9 +108,7 @@ public abstract class Encoder implements Closeable {
     /** Flushes the codecs, writes the trailer and closes the target, releasing everything even when it throws. */
     protected abstract void finish() throws IOException;
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // CHECKS THE TRACKS AGAINST THE CONTAINER, SO CodecsAPI REFUSES A MISMATCH BEFORE IT TOUCHES THE TARGET
     static void check(final Container container, final Video video, final Audio audio) {
         if (container == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_ENCODER_CHECK_NULL_CONTAINER) + "Failed to check the encode due to null container");
@@ -126,9 +120,7 @@ public abstract class Encoder implements Closeable {
             throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_ENCODER_CHECK_AUDIO_CODEC) + "Failed to check the encode, " + container + " cannot carry " + audio.codec() + " audio, only " + container.audio());
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     /**
      * Video track of an encode.
      *

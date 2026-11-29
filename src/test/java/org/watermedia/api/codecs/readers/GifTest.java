@@ -37,9 +37,7 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 @DisplayName("GIF decoder")
 public class GifTest {
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     @Nested
     @DisplayName("Fixture files")
     class Corpus {

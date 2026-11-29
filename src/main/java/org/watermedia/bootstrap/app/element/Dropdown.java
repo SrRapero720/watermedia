@@ -109,9 +109,7 @@ public final class Dropdown extends Element<Dropdown> {
         return true;
     }
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @Override
     protected void onMeasure(final int innerAvailWidth, final int innerAvailHeight) {
@@ -151,9 +149,7 @@ public final class Dropdown extends Element<Dropdown> {
                 open ? Theme.BORDER_ACTIVE : Theme.BORDER_HAIRLINE);
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
 
     private boolean isOpen() {
         return this.popup != null || this.pickerDialog != null;
@@ -237,9 +233,7 @@ public final class Dropdown extends Element<Dropdown> {
         return max;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     /** How the option list is presented when the control is clicked. */
     public enum Mode {

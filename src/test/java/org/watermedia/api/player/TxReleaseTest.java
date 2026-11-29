@@ -32,9 +32,7 @@ public class TxReleaseTest {
     private static final long WAIT_MS = 3_000L;
     private static final int HELD_TIMEOUT_MS = 20_000; // NO READ TIMEOUT ENDS THE HELD DOWNLOAD FIRST: ONLY THE RELEASE CAN
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void boot() { MediaBootstrap.client(); }

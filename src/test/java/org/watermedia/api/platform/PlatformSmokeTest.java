@@ -25,9 +25,7 @@ public final class PlatformSmokeTest {
     };
     private static final int URL_PRINT_LENGTH = 90;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     public static void main(final String[] args) {
         WaterMedia.start("TEST", null, null, true);
@@ -39,9 +37,7 @@ public final class PlatformSmokeTest {
         System.exit(0);
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // ONE LINK: ITS SOURCES WITH THEIR TYPE, METADATA, USER AGENT, QUALITIES AND TRACKS, OR WHY IT FAILED
     private static void resolve(final String url) {

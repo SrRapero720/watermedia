@@ -28,9 +28,7 @@ final class Path {
     private double[] coord = new double[64];
     private int cmdN, coordN;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
     void moveTo(final double x, final double y) throws CodecException { this.pushCmd(MOVE); this.pushCoord(x, y); }
     void lineTo(final double x, final double y) throws CodecException { this.pushCmd(LINE); this.pushCoord(x, y); }
 
@@ -122,9 +120,7 @@ final class Path {
         return out;
     }
 
-    // ==========================================================================
     // HELPERS
-    // ==========================================================================
     private void pushCmd(final byte c) throws CodecException {
         // ONE BUDGET COVERS BOTH ARRAYS: EVERY COORDINATE PAIR BELONGS TO A COMMAND, AND NO COMMAND
         // CARRIES MORE THAN THREE OF THEM, SO coordN CAN NEVER EXCEED 6 * MAX_SEGMENTS
@@ -150,9 +146,7 @@ final class Path {
         this.coord[this.coordN++] = y;
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     private static double distSqToLine(final double px, final double py,
                                        final double ax, final double ay, final double bx, final double by) {
         final double dx = bx - ax, dy = by - ay;
@@ -165,9 +159,7 @@ final class Path {
         return (cross * cross) / lenSq;
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     // ONE FLATTENED DEVICE-SPACE SUBPATH: THE [x0,y0,x1,y1,...] POINTS AND WHETHER IT WAS CLOSED
     record Subpath(double[] pts, boolean closed) {}
 

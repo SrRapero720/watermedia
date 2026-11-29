@@ -22,9 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DisplayName("HeadlessGFXEngine")
 public class HeadlessGFXEngineTest {
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void boot() {
@@ -32,9 +30,7 @@ public class HeadlessGFXEngineTest {
         MediaBootstrap.client();
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
 
     @Nested
     @DisplayName("Lifecycle")

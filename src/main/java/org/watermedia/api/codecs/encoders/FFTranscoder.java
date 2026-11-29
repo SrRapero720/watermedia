@@ -302,9 +302,7 @@ public final class FFTranscoder {
         }
     }
 
-    // ==========================================================================
     // SETUP
-    // ==========================================================================
     // OPENS THE INPUTS THE JOB READS AND PICKS ITS STREAMS, DISCARDING THE REST SO NOTHING FETCHES THEM
     private void openInputs() throws IOException {
         final boolean separate = this.job.audio() != null && this.job.track() != null;
@@ -620,9 +618,7 @@ public final class FFTranscoder {
         return created;
     }
 
-    // ==========================================================================
     // PUMP
-    // ==========================================================================
     // READS BOTH INPUTS TO THEIR END. THE ONE BEHIND IN TIME IS READ NEXT, SO THE MUXER INTERLEAVES A FEW PACKETS AND NEVER
     // HOLDS A WHOLE TRACK IN MEMORY
     private void pump() throws IOException {
@@ -838,9 +834,7 @@ public final class FFTranscoder {
         }
     }
 
-    // ==========================================================================
     // MUXING
-    // ==========================================================================
     // MUXES THE READ PACKET AS IT IS, UNDER A DECODE ORDER THAT ALWAYS GROWS. RETURNS THE LAST DECODE TIMESTAMP OF THE STREAM,
     // WHICH THE NEXT CALL GETS BACK AS last
     private long copy(final AVStream input, final AVStream output, final long last) throws IOException {
@@ -957,9 +951,7 @@ public final class FFTranscoder {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
     // OPENS AN INPUT WITH THE PLAYERS' TRANSPORT POLICY AND READS ITS STREAMS, WITH abort AS THE FLAG THE INTERRUPT CALLBACK POLLS
     private static AVFormatContext open(final URI uri, final HttpHeaders headers, final IntPointer abort) throws IOException {
         // FILE URIS GO THROUGH Path: THE RAW PATH OF ONE (/C:/x) IS NO WINDOWS PATH
@@ -1090,9 +1082,7 @@ public final class FFTranscoder {
         }
     }
 
-    // ==========================================================================
     // NESTED TYPES
-    // ==========================================================================
     /** How long an encoder may work on each frame: a slower one gives more quality at the same bitrate. */
     public enum Effort {
         FAST, BALANCED, BEST;

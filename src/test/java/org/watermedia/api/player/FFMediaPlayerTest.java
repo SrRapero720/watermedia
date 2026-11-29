@@ -29,9 +29,7 @@ public class FFMediaPlayerTest {
     private static final int CAP_WIDTH = 160;
     private static final int CAP_HEIGHT = 90;
 
-    // ==========================================================================
     // INTERNAL API
-    // ==========================================================================
 
     @BeforeAll
     static void boot() {
@@ -82,9 +80,7 @@ public class FFMediaPlayerTest {
         }
     }
 
-    // ==========================================================================
     // UTILITY
-    // ==========================================================================
 
     // A VIDEO-ONLY PLAYER ON THE MP4 FIXTURE WITH ITS SCALING CONFIG, WAITED UNTIL ITS FIRST FRAME REACHED THE ENGINE SO
     // width() AND height() ARE THE UPLOAD SIZE; A PLAYER THAT NEVER GETS THERE IS RELEASED BEFORE THE FAILURE LEAVES
