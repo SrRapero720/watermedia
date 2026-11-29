@@ -1162,6 +1162,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     /** Hears a real status transition of a player; see {@link #onStatus(StatusListener)} for the threading and lifetime rules. */
     @FunctionalInterface
     public interface StatusListener {
+        /** Handles the move of {@code player} from {@code previous} to {@code current}. */
         void onStatus(MediaPlayer player, Status previous, Status current);
     }
 

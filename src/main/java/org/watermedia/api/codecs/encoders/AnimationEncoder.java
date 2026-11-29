@@ -9,10 +9,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 
-/**
- * Base of the house-made animation encoders: it holds each frame until the next timestamp gives its duration, so
- * every picture is written knowing how long it shows. The last one lasts {@code 1 / fps}.
- */
+// BASE OF THE HOUSE-MADE ANIMATION ENCODERS: IT HOLDS EACH FRAME UNTIL THE NEXT TIMESTAMP GIVES ITS DURATION, SO EVERY
+// PICTURE IS WRITTEN KNOWING HOW LONG IT SHOWS. THE LAST ONE LASTS 1 / fps
 abstract class AnimationEncoder extends Encoder {
     final OutputStream out;
     private ByteBuffer held; // COPY OF THE LAST FRAME, WRITTEN ONCE THE NEXT TIMESTAMP OR close() GIVES ITS DURATION

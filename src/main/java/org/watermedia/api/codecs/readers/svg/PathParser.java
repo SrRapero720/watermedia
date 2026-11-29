@@ -4,10 +4,8 @@ import org.watermedia.WaterMedia;
 import org.watermedia.api.codecs.CodecException;
 import org.watermedia.tools.DataTool;
 
-/**
- * Parses the full SVG {@code d} grammar ({@code M L H V C S Q T A Z}, absolute and relative, implicit lineto,
- * smooth reflection, arcs as cubics) into a {@link Path}, tolerating compact numbers such as {@code "10-20"}.
- */
+// PARSES THE FULL SVG d GRAMMAR (M L H V C S Q T A Z, ABSOLUTE AND RELATIVE, IMPLICIT LINETO, SMOOTH REFLECTION, ARCS
+// AS CUBICS) INTO A Path, TOLERATING COMPACT NUMBERS SUCH AS "10-20"
 final class PathParser {
     private final String d;
     private final int len;

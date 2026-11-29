@@ -6,11 +6,9 @@ import org.watermedia.api.util.MathUtil;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * Immutable inherited render state: the device transform plus the cascaded presentation values (null paints draw
- * nothing, {@code color} is {@code currentColor} as ARGB). {@link #derive} applies an element over its parent's state.
- * Element {@code opacity} folds into the subtree opacity (parent × child), inexact only for overlapping group children.
- */
+// IMMUTABLE INHERITED RENDER STATE: THE DEVICE TRANSFORM PLUS THE CASCADED PRESENTATION VALUES (A NULL PAINT DRAWS
+// NOTHING, color IS currentColor AS ARGB). derive APPLIES AN ELEMENT OVER ITS PARENT'S STATE, AND ELEMENT opacity FOLDS
+// INTO THE SUBTREE OPACITY (PARENT × CHILD), INEXACT ONLY FOR OVERLAPPING GROUP CHILDREN
 record RenderState(Affine ctm, SvgPaint fill, float fillOpacity, boolean evenOdd, SvgPaint stroke,
                    double strokeWidth, float strokeOpacity, float opacity, int color, boolean visible) {
     // ==========================================================================

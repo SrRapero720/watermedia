@@ -1,9 +1,7 @@
 package org.watermedia.api.codecs.readers.svg;
 
-/**
- * Immutable 2x3 affine transform of the SVG rasterizer, independent of AWT: maps {@code (x, y)} to
- * {@code (a*x + c*y + e, b*x + d*y + f)}, the column-vector convention of SVG {@code matrix(a b c d e f)}.
- */
+// IMMUTABLE AWT-FREE 2x3 AFFINE TRANSFORM OF THE SVG RASTERIZER: MAPS (x, y) TO (a*x + c*y + e, b*x + d*y + f), THE
+// COLUMN-VECTOR CONVENTION OF SVG matrix(a b c d e f)
 record Affine(double a, double b, double c, double d, double e, double f) {
     static final Affine IDENTITY = new Affine(1, 0, 0, 1, 0, 0);
 

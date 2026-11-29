@@ -14,11 +14,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * A parsed SVG document ready to rasterize: resolves the intrinsic size and {@code viewBox}, builds every gradient
- * up front (so {@code url(#id)} resolves in any document order) and walks the element tree per render, deriving
- * {@link RenderState} down the hierarchy into a {@link SvgRasterizer}; non-rendered containers are skipped.
- */
+// A PARSED SVG DOCUMENT READY TO RASTERIZE: RESOLVES THE INTRINSIC SIZE AND viewBox, BUILDS EVERY GRADIENT UP FRONT (SO
+// url(#id) RESOLVES IN ANY DOCUMENT ORDER) AND WALKS THE ELEMENT TREE PER RENDER, DERIVING RenderState DOWN THE
+// HIERARCHY INTO A SvgRasterizer, SKIPPING NON-RENDERED CONTAINERS
 final class SvgDocument {
     // SVG FALLBACK INTRINSIC SIZE WHEN NEITHER width/height NOR viewBox GIVE ONE
     private static final double DEFAULT_W = 300, DEFAULT_H = 150;

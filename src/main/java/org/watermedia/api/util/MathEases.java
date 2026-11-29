@@ -138,6 +138,7 @@ public enum MathEases {
     /** A single easing curve mapping {@code (start, end, t)} to an interpolated value. */
     @FunctionalInterface
     public interface Easing {
+        /** Returns the value between {@code start} and {@code end} at the progress {@code t}. */
         double apply(double start, double end, double t);
     }
 }

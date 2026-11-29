@@ -8,12 +8,9 @@ import org.watermedia.tools.DataTool;
 import java.util.Arrays;
 import java.util.List;
 
-/**
- * AWT-free anti-aliased scanline rasterizer that paints user-space {@link Path} geometry, under the device transform each
- * call brings, into a straight {@code 0xAARRGGBB} {@code int[]} canvas: 4x vertical supersampling, analytic horizontal
- * coverage, non-zero or even-odd winding. A stroke is filled as one non-zero union of a quad per segment plus round discs
- * at caps and sharp joins; cost is budgeted per shape (edges) and per document.
- */
+// AWT-FREE ANTI-ALIASED SCANLINE RASTERIZER OF Path GEOMETRY INTO A STRAIGHT 0xAARRGGBB int[] CANVAS: 4x VERTICAL
+// SUPERSAMPLING, ANALYTIC HORIZONTAL COVERAGE, NON-ZERO OR EVEN-ODD WINDING. A STROKE FILLS AS ONE NON-ZERO UNION OF A
+// QUAD PER SEGMENT PLUS ROUND DISCS AT CAPS AND SHARP JOINS. EDGES ARE BUDGETED PER SHAPE AND PER DOCUMENT
 final class SvgRasterizer {
     // VERTICAL SUPERSAMPLES PER PIXEL ROW
     private static final int SS = 4;

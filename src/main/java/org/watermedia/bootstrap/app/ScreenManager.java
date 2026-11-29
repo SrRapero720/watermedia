@@ -9,10 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
-/**
- * Navigates between the registered screens: runs their exit/enter hooks and mounts the target in the root's
- * center slot, over the underlay it declares through {@link BaseScreen#under()}.
- */
+// NAVIGATES BETWEEN THE REGISTERED SCREENS: RUNS THEIR EXIT/ENTER HOOKS AND MOUNTS THE TARGET IN THE ROOT'S CENTER
+// SLOT, OVER THE UNDERLAY IT DECLARES THROUGH BaseScreen.under()
 final class ScreenManager {
     private final Map<String, BaseScreen> screens = new HashMap<>();
     private RootScreen root;

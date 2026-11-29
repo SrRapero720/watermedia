@@ -2,11 +2,9 @@ package org.watermedia.api.codecs.readers.svg;
 
 import java.util.Arrays;
 
-/**
- * Resolved fill or stroke paint, a solid colour or a linear gradient; {@code fill="none"} is a {@code null} paint.
- * {@link #sampler} turns it into a per-pixel {@link Sampler} from the device transform and the shape's user-space
- * bounds (which {@code objectBoundingBox} gradients need).
- */
+// RESOLVED FILL OR STROKE PAINT, A SOLID COLOR OR A LINEAR GRADIENT (fill="none" IS A null PAINT). sampler TURNS IT
+// INTO A PER-PIXEL Sampler FROM THE DEVICE TRANSFORM AND THE SHAPE'S USER-SPACE BOUNDS, WHICH objectBoundingBox
+// GRADIENTS NEED
 sealed interface SvgPaint permits SvgPaint.Solid, SvgPaint.Linear {
     Sampler sampler(Affine ctm, double minX, double minY, double maxX, double maxY);
 

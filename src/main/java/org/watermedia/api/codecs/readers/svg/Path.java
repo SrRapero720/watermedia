@@ -7,11 +7,9 @@ import org.watermedia.tools.DataTool;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * User-space vector path of move/line/quad/cubic/close segments (arcs and basic shapes arrive as cubics), flattened
- * on demand into device-space polylines so the flatness tolerance holds in output pixels at any scale. Segments and
- * flattened points are hard-budgeted and no non-finite coordinate is accepted: hostile {@code d=""} data is bounded.
- */
+// USER-SPACE VECTOR PATH OF MOVE/LINE/QUAD/CUBIC/CLOSE SEGMENTS (ARCS AND BASIC SHAPES ARRIVE AS CUBICS), FLATTENED ON
+// DEMAND INTO DEVICE-SPACE POLYLINES SO THE FLATNESS TOLERANCE HOLDS IN OUTPUT PIXELS AT ANY SCALE. SEGMENTS AND POINTS
+// ARE HARD-BUDGETED AND NON-FINITE COORDINATES ARE REFUSED, SO HOSTILE d="" DATA STAYS BOUNDED
 final class Path {
     // SEGMENT OPCODES
     private static final byte MOVE = 0, LINE = 1, QUAD = 2, CUBIC = 3, CLOSE = 4;

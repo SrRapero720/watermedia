@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Host, request and playlist helpers shared by the web platform handlers. */
+// HOST, REQUEST AND PLAYLIST HELPERS SHARED BY THE WEB PLATFORM HANDLERS
 final class WebRequests {
     private WebRequests() {}
 

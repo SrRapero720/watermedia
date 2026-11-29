@@ -30,7 +30,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** WaterMedia, FFmpeg, OS, CPU, GPU and JVM facts for the issue report; a fact that cannot be read reads "unknown". */
+// WATERMEDIA, FFMPEG, OS, CPU, GPU AND JVM FACTS FOR THE ISSUE REPORT. A FACT THAT CANNOT BE READ READS "unknown"
 record SystemInfo(List<String> alerts, String environment, List<String> codecs, String system) {
     // EXTENSION MODS THAT CHANGE HOW PLATFORMS RESOLVE, WORTH AN ALERT WHEN THEIR JAR SITS IN THE MODS FOLDER
     private static final List<String> EXTENSIONS = List.of("watermedia-youtube-extension", "watermedia-platform-extension");

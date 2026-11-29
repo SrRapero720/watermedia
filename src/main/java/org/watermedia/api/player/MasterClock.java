@@ -8,19 +8,9 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
 
-/**
- * Single source of truth for time, status, seek requests, and inter-thread coordination.
- * Uses a reentrant lock plus condition for thread synchronization.
- * <p>
- * The clock is PTS-drift based (like ffplay):
- * <ul>
- *   <li>{@code time = ptsDrift + now - elapsed * (1 - speed)} when playing (speed-corrected)</li>
- *   <li>{@code time = pts} when not playing (frozen)</li>
- * </ul>
- * Status is volatile for lock-free reads; all mutations happen under the lock. The clock never starts on its own: a
- * start, a seek or a rebuffer leaves it buffering, frozen where it will resume, until the player lands it on the
- * frames every stream has ({@link #land(double, int)}).
- */
+// SINGLE SOURCE OF TIME, STATUS AND SEEK REQUESTS. MUTATIONS RUN UNDER THE LOCK AND STATUS IS VOLATILE FOR READS
+// PTS-DRIFT BASED LIKE FFPLAY: time = ptsDrift + now - elapsed * (1 - speed) WHILE PLAYING, time = pts WHEN FROZEN
+// A START, SEEK OR REBUFFER LEAVES IT BUFFERING UNTIL THE PLAYER LANDS IT ON THE FRAMES EVERY STREAM HAS (land)
 final class MasterClock {
     // AUDIO PTS DRIFT FROM THE CLOCK, IN SECONDS, PAST WHICH update() RECALIBRATES ptsDrift
     private static final double DRIFT_RECALIBRATION_SEC = 0.050;

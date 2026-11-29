@@ -18,10 +18,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
-/**
- * The footer bar: the active screen's keybind chips on the left and the FFMPEG / OPENGL / VULKAN status strip
- * on the right. It pulls the keybinds from its supplier every update and appends the global CRT chip itself.
- */
+// THE FOOTER BAR: THE ACTIVE SCREEN'S KEYBIND CHIPS ON THE LEFT AND THE FFMPEG / OPENGL / VULKAN STATUS STRIP ON THE
+// RIGHT. IT PULLS THE KEYBINDS FROM ITS SUPPLIER EVERY UPDATE AND APPENDS THE GLOBAL CRT CHIP ITSELF
 final class KeybindsBar extends Group<KeybindsBar> {
     /** Fixed footer height in pixels. */
     public static final int H = 44;

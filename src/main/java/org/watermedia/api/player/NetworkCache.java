@@ -40,7 +40,7 @@ import java.util.concurrent.Executors;
 
 import static org.watermedia.WaterMedia.LOGGER;
 
-/** Shared HTTP body cache with bounded disk storage, opened once when the player module loads. */
+// SHARED HTTP BODY CACHE WITH BOUNDED DISK STORAGE, OPENED ONCE WHEN THE PLAYER MODULE LOADS
 final class NetworkCache {
     private static final Marker IT = MarkerManager.getMarker(NetworkCache.class.getSimpleName());
     private static final int MAGIC = 0x574D4943;

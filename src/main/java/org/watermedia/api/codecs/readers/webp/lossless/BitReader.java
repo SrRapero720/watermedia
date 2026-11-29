@@ -7,7 +7,7 @@ import org.watermedia.tools.DataTool;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
-/** LSB-first bit reader over a VP8L bitstream: {@code read(2)} over the bits {@code [b0, b1]} returns {@code b0 | (b1 << 1)}. */
+// LSB-FIRST BIT READER OVER A VP8L BITSTREAM: read(2) OVER THE BITS [b0, b1] RETURNS b0 | (b1 << 1)
 final class BitReader {
     private static final int MAX_BURST_BITS = 24;
 

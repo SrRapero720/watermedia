@@ -21,7 +21,7 @@ import java.util.Map;
 import java.util.function.DoubleFunction;
 import java.util.function.Supplier;
 
-/** Tree the settings screen edits: each WaterConfig spec as sections of settings, with the spec's autosave state. */
+// TREE THE SETTINGS SCREEN EDITS: EACH WaterConfig SPEC AS SECTIONS OF SETTINGS, WITH THE SPEC'S AUTOSAVE STATE
 final class SettingsModel {
     private SettingsModel() {}
 

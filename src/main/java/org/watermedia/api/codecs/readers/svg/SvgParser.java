@@ -18,11 +18,9 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * Builds the {@link SvgNode} tree from SVG bytes with the JDK StAX reader and hosts the value parsers the renderer
- * shares (transform lists, lengths, point lists). Hardened against XXE, SSRF and entity bombs: external entities are
- * off, every external DTD resolves through an {@link XMLResolver} to an empty stream, and expansion is capped twice.
- */
+// BUILDS THE SvgNode TREE FROM SVG BYTES WITH THE JDK StAX READER AND HOSTS THE VALUE PARSERS THE RENDERER SHARES
+// (TRANSFORM LISTS, LENGTHS, POINT LISTS). HARDENED AGAINST XXE, SSRF AND ENTITY BOMBS: EXTERNAL ENTITIES ARE OFF,
+// EVERY EXTERNAL DTD RESOLVES THROUGH AN XMLResolver TO AN EMPTY STREAM AND EXPANSION IS CAPPED TWICE
 final class SvgParser {
     // DECODER-OWN PARSE BUDGETS. EVERY EXPANDED START_ELEMENT RETAINS A NODE (RECORD + MAP + LIST + TAG)
     // AND EVERY ATTRIBUTE RETAINS ITS EXPANDED TEXT, SO AN ENTITY BOMB IS FIRST OF ALL A HEAP BOMB.

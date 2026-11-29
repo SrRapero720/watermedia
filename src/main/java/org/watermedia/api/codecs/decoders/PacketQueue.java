@@ -5,15 +5,9 @@ import org.bytedeco.ffmpeg.global.avcodec;
 
 import java.util.ArrayDeque;
 
-/**
- * Thread-safe queue of AVPackets between the reader of an input and the decode thread of one of its streams.
- *
- * <p>Unlike {@link FrameQueue} (a fixed ring buffer), packets go in an {@link ArrayDeque}: they are small, their
- * count varies widely and taking a packet's reference is cheap, so no slot is pre-allocated. Every packet carries the
- * generation of the seek it was read after, and the decode thread drops the ones a newer seek left behind. The queue
- * always takes a packet: its reader asks {@link #holds(long, int, long)} before it reads more, so a full queue never
- * blocks whoever feeds it. The end of the input travels in line, as an entry without a packet.
- */
+// THREAD-SAFE AVPacket QUEUE FROM THE READER OF AN INPUT TO THE DECODE THREAD OF ONE OF ITS STREAMS. EACH PACKET
+// CARRIES ITS SEEK GENERATION SO THE DECODER DROPS STALE ONES, THE QUEUE NEVER BLOCKS (THE READER ASKS holds BEFORE
+// READING MORE) AND THE END OF THE INPUT TRAVELS IN LINE AS AN ENTRY WITHOUT A PACKET
 final class PacketQueue {
     // EVERY ENTRY WEIGHS ITS PAYLOAD PLUS THE NATIVE AND JAVA OBJECTS AROUND IT, SO A FLOOD OF EMPTY PACKETS STILL REACHES THE BYTE CAP
     // OF ITS READER. NO PACKET COUNTS FOR MORE THAN 10 s, SO A BOGUS DURATION NEVER PASSES FOR A FULL QUEUE

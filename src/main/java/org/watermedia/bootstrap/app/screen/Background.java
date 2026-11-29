@@ -3,7 +3,7 @@ package org.watermedia.bootstrap.app.screen;
 import org.watermedia.bootstrap.app.element.Canvas;
 import org.watermedia.bootstrap.app.element.Element;
 
-/** Paints the app backdrop: a deep vertical gradient, a glow band across the top and 1px scanlines every 3px. */
+// PAINTS THE APP BACKDROP: A DEEP VERTICAL GRADIENT, A GLOW BAND ACROSS THE TOP AND 1px SCANLINES EVERY 3px
 final class Background extends Element<Background> {
     public Background() {
         this.width = MAX_PARENT;

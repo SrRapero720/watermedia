@@ -2,18 +2,9 @@ package org.watermedia.api.player;
 
 import org.watermedia.api.util.PixelFormat;
 
-/**
- * Color description of YUV and gray frames: the YCbCr matrix, the sample range, where the subsampled chroma sits,
- * the transfer curve and whether the primaries are BT.2020. GPU engines turn it into the {@link #constants} read by
- * {@code assets/watermedia/shaders/colorimetry.glsl}, the color math every conversion shader includes.
- *
- * @param matrix   YCbCr to RGB matrix
- * @param full     full range samples (0..255 at 8 bits) instead of limited range (16..235 luma, 16..240 chroma)
- * @param cositedX chroma sits on the even luma columns (MPEG-2, H.264 default) instead of between them (MPEG-1, JPEG)
- * @param cositedY chroma sits on the even luma rows instead of between them
- * @param transfer transfer curve of the samples
- * @param wide     BT.2020 primaries, mapped to BT.709 on display
- */
+// COLOR DESCRIPTION OF YUV AND GRAY FRAMES THAT GPU ENGINES TURN INTO THE constants OF shaders/colorimetry.glsl
+// (full IS 0..255 AT 8 BITS INSTEAD OF 16..235 LUMA AND 16..240 CHROMA). cositedX/Y PUT THE CHROMA ON THE EVEN LUMA
+// COLUMNS/ROWS (MPEG-2, H.264) INSTEAD OF BETWEEN THEM (MPEG-1, JPEG), wide IS BT.2020 PRIMARIES MAPPED TO BT.709
 record Colorimetry(Matrix matrix, boolean full, boolean cositedX, boolean cositedY, Transfer transfer, boolean wide) {
 
     // ==========================================================================
