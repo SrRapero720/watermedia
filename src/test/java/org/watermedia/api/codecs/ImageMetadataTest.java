@@ -57,4 +57,18 @@ public class ImageMetadataTest {
         assertEquals("v", md.value("k"));
         assertFalse(md.empty(), "real values make the metadata non-empty");
     }
+
+    @Test
+    @DisplayName("Normalized fields drop control characters and bidi overrides but keep tabs and line feeds")
+    void controlCharactersAreDropped() {
+        // AN ANSI ESCAPE, A CARRIAGE RETURN, A C1 CONTROL AND A RIGHT-TO-LEFT OVERRIDE AROUND REAL TEXT
+        final ImageMetadata md = new ImageMetadata()
+                .title("\u001B[31mRed\u001B[0m title\r")
+                .author("‮evil‬ name")
+                .comment("line one\nline\ttwo\u0085");
+        assertEquals("[31mRed[0m title", md.title(), "the escape and carriage return are gone");
+        assertEquals(List.of("evil name"), md.authors(), "the bidi override and its pop are gone");
+        assertEquals(List.of("line one\nline\ttwo"), md.comments(), "line feeds and tabs stay, the C1 control goes");
+        assertNull(new ImageMetadata().title("\u0000\u001B‮").title(), "a value made only of controls is dropped");
+    }
 }
