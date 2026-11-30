@@ -36,6 +36,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -57,7 +59,8 @@ import static org.watermedia.test.support.ImageBytes.pngChunk;
  * {@link ImageReader#reset()}; synthetic streams cover the APNG default image and still animations, the per-pass frame
  * cap, the delay floor and the row-range hand-off, text metadata and every metadata budget, the ancillary chunk policy,
  * bKGD presentation, transparency keys, all filters with Adam7, 16-bit samples, the streaming inflate and its refusals,
- * the buffers a closed reader releases and the requested layouts.
+ * frame data too short to inflate to its rows, the frame lookahead (order, failures ahead, close() while decoding
+ * ahead), the buffers a closed reader releases and the requested layouts.
  */
 @DisplayName("PNG decoder")
 public class PngTest {
@@ -694,6 +697,152 @@ public class PngTest {
             final byte[] shortRows = png(ihdr(1, 2, 8, 6), pngChunk("IDAT", deflate(new byte[] { 0, 1, 2, 3, 4, 0, 1 }, 9)));
             assertEquals("(wm_err:4953) Failed to unfilter the PNG image due to unexpected end of image data",
                     assertThrows(CodecException.class, () -> CodecsAPI.decode(shortRows)).getMessage());
+        }
+    }
+
+    @Nested
+    @DisplayName("Data feasibility")
+    class Feasibility {
+
+        @Test
+        @DisplayName("A still image whose data cannot inflate to its rows is refused as corrupted before its canvas exists")
+        void stillRefusedBeforeCanvas() throws IOException {
+            // 8193x4097 GREY-ALPHA TAKES 67 137 539 FILTERED BYTES, WHILE A DEFLATE BYTE INFLATES TO 1032 AT MOST: THE 128 MiB
+            // CANVAS AND ITS 128 MiB DIRECT BUFFER MUST NEVER BE PAID FOR A FEW BYTES OF DATA
+            final byte[] stream = deflate(new byte[] { 0, 0, 0 }, 9);
+            final byte[] bytes = png(ihdr(8_193, 4_097, 8, 4), pngChunk("tEXt", latin1("Comment\0x")), pngChunk("IDAT", stream));
+            final long allocated = allocated(() -> {
+                try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(bytes))) {
+                    assertEquals("(wm_err:4960) Failed to decode the PNG frame due to corrupted data: " + stream.length + " compressed bytes cannot inflate to 67137539 bytes",
+                            assertThrows(CodecException.class, reader::next).getMessage());
+                    assertFalse(reader.hasNext(), "the refused frame ends the stream");
+                }
+            });
+            assertTrue(allocated < 16L << 20, () -> "the refusal allocated " + allocated + " bytes");
+        }
+
+        @Test
+        @DisplayName("An APNG frame whose data cannot inflate to its rows is refused at its own call, after the frames before it")
+        void animationFrameRefusedInPlace() throws IOException {
+            // A 1x1 FRAME, THEN A 512x512 ONE WHOSE FEW DEFLATE BYTES CANNOT COVER ITS 1 049 088 FILTERED BYTES
+            final byte[] stream = deflate(new byte[] { 0, 0, 0, 0, 0 }, 9);
+            final byte[] bytes = png(ihdr(512, 512, 8, 6), actl(3),
+                    pngChunk("fcTL", fctl(0)), idat(0, 255, 0, 0, 255),
+                    pngChunk("fcTL", fctl(1, 512, 512, 0, 0, 1, 10, 0, 0)), pngChunk("fdAT", new ImageBytes().be32(2).raw(stream).bytes()),
+                    pngChunk("fcTL", fctl(3)), fdat(4, 0, 0, 255, 0, 255));
+            try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(bytes))) {
+                for (int pass = 0; pass < 2; pass++) {
+                    assertEquals(RED, argb(reader.next())[0], "pass " + pass + " delivers the first frame");
+                    assertTrue(reader.hasNext(), "the refused frame is still due");
+                    assertEquals("(wm_err:4960) Failed to decode the PNG frame due to corrupted data: " + stream.length + " compressed bytes cannot inflate to 1049088 bytes",
+                            assertThrows(CodecException.class, reader::next).getMessage());
+                    assertFalse(reader.hasNext(), "the refused frame ends the pass");
+                    assertTrue(reader.reset(), "pass " + pass + " rewinds");
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("The densest stream zlib writes still decodes: 2048x2048 transparent pixels at level 9")
+        void densestStreamDecodes() throws IOException {
+            // ZERO ROWS COMPRESS CLOSE TO DEFLATE'S 1032:1 CEILING, SO A BOUND LOOSER THAN THE FORMAT ALLOWS WOULD REFUSE THEM
+            final byte[] rows = new byte[2_048 * (1 + 2_048 * 4)];
+            final byte[] stream = deflate(rows, 9);
+            assertTrue(rows.length > 1_000L * stream.length, () -> "zlib compressed the zero rows only " + rows.length / stream.length + ":1");
+            final int[] pixels = PamImage.argb(CodecsAPI.decode(png(ihdr(2_048, 2_048, 8, 6), pngChunk("IDAT", stream))), 0);
+            assertEquals(0L, Arrays.stream(pixels).filter(pixel -> pixel != 0).count(), "every pixel is transparent black");
+        }
+    }
+
+    @Nested
+    @DisplayName("Frame lookahead")
+    class FrameLookahead {
+
+        // FIVE 64x64 FRAMES (RED, GREEN, THE GIVEN THIRD ONE, BLUE, WHITE): LARGE ENOUGH FOR THE SHARED THREADS TO PICK UP THE
+        // FRAMES BEHIND THE ONE DUE NOW
+        private static byte[] fiveFrames(final byte[] thirdControl, final byte[] thirdData) {
+            return png(ihdr(64, 64, 8, 6), actl(5),
+                    pngChunk("fcTL", fctl(0, 64, 64, 0, 0, 1, 10, 0, 0)), pngChunk("IDAT", deflate(solidRows(64, 64, RED), 9)),
+                    pngChunk("fcTL", fctl(1, 64, 64, 0, 0, 1, 10, 0, 0)), fdat(2, solidRows(64, 64, GREEN)),
+                    pngChunk("fcTL", thirdControl), thirdData,
+                    pngChunk("fcTL", fctl(5, 64, 64, 0, 0, 1, 10, 0, 0)), fdat(6, solidRows(64, 64, BLUE)),
+                    pngChunk("fcTL", fctl(7, 64, 64, 0, 0, 1, 10, 0, 0)), fdat(8, solidRows(64, 64, WHITE)));
+        }
+
+        @Test
+        @DisplayName("Frames read through next() and through readAll() after a reset() in the middle of a pass are identical")
+        void nextAndReadAllAgree() throws IOException {
+            try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(Fixtures.readAll(Fixtures.PNG_ANIMATED)))) {
+                final List<int[]> streamed = new ArrayList<>();
+                while (reader.hasNext()) streamed.add(argb(reader.next()));
+                assertTrue(reader.reset(), "the first rewind");
+                // THE FRAMES BEHIND THE SEVENTH ARE STILL DECODING AHEAD WHEN THE READER REWINDS AGAIN
+                for (int i = 0; i < 7; i++) assertArrayEquals(streamed.get(i), argb(reader.next()), "frame " + i + " of the cut pass");
+                assertTrue(reader.reset(), "the rewind in the middle of a pass");
+                final ImageData all = reader.readAll();
+                assertEquals(streamed.size(), all.frames().length, "frames read by readAll()");
+                for (int i = 0; i < streamed.size(); i++) assertArrayEquals(streamed.get(i), argb(all.frames()[i]), "frame " + i + " of readAll()");
+            }
+        }
+
+        @Test
+        @DisplayName("Malformed data in frame 3 of 5 delivers frames 1 and 2, then throws the serial error at frame 3")
+        void failureAheadInPlace() throws IOException {
+            // A DECODE ERROR: A ZLIB STREAM OPENING WITH THE RESERVED BLOCK TYPE 3, PADDED SO THE FRAME PASSES THE FEASIBILITY BOUND
+            final byte[] invalidBlock = pngChunk("fdAT", new ImageBytes().be32(4).raw(0x78, 0x9C, 0x07).fill(0, 29).bytes());
+            // A LOCATE ERROR: AN fcTL ONE PIXEL PAST THE RIGHT EDGE OF THE CANVAS
+            final byte[] outOfBounds = fctl(3, 64, 64, 1, 0, 1, 10, 0, 0);
+            final byte[][] streams = {
+                    fiveFrames(fctl(3, 64, 64, 0, 0, 1, 10, 0, 0), invalidBlock),
+                    fiveFrames(outOfBounds, fdat(4, solidRows(64, 64, BLUE))) };
+            final String[] errors = {
+                    "(wm_err:4951) Failed to inflate the PNG image data due to invalid compressed data: invalid block type",
+                    "(wm_err:4325) Failed to read fcTL, the frame extends beyond canvas bounds" };
+            for (int s = 0; s < streams.length; s++) {
+                try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(streams[s]))) {
+                    for (int pass = 0; pass < 2; pass++) {
+                        assertEquals(RED, argb(reader.next())[0], "stream " + s + " pass " + pass + " frame 1");
+                        assertEquals(GREEN, argb(reader.next())[0], "stream " + s + " pass " + pass + " frame 2");
+                        assertTrue(reader.hasNext(), "stream " + s + ": frame 3 is still due");
+                        assertEquals(errors[s], assertThrows(CodecException.class, reader::next).getMessage(), "stream " + s + " pass " + pass);
+                        assertFalse(reader.hasNext(), "stream " + s + ": the failure ends the pass as a serial decode does");
+                        assertTrue(reader.reset(), "stream " + s + " rewinds");
+                    }
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("close() while frames decode ahead, on the reading thread or on another one, fails with IllegalStateException only")
+        void closeWhileAhead() throws IOException, InterruptedException {
+            final byte[] bytes = Fixtures.readAll(Fixtures.PNG_DIR.resolve("2.png"));
+            final List<Throwable> unexpected = new CopyOnWriteArrayList<>();
+            final Random random = new Random(300);
+            for (int i = 0; i < 300; i++) {
+                final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(bytes));
+                if (i % 2 == 0) {
+                    // TWO FRAMES OUT, WHILE THE ONES BEHIND THEM DECODE ON THE SHARED THREADS
+                    reader.next();
+                    reader.next();
+                    reader.close();
+                    assertThrows(IllegalStateException.class, reader::next, "round " + i + ": the closed reader stays closed");
+                    continue;
+                }
+                final Thread decoder = new Thread(() -> {
+                    try {
+                        while (reader.hasNext()) reader.next();
+                    } catch (final IllegalStateException expected) {
+                        // A close() RACING next() ENDS THE PASS THIS WAY
+                    } catch (final Throwable failure) {
+                        unexpected.add(failure);
+                    }
+                }, "PngTest-decoder");
+                decoder.start();
+                LockSupport.parkNanos(random.nextInt(1_200_000));
+                try { reader.close(); } catch (final Throwable failure) { unexpected.add(failure); }
+                decoder.join();
+            }
+            assertEquals(List.of(), unexpected, "failures other than IllegalStateException");
         }
     }
 

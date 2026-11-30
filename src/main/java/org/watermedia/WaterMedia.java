@@ -955,6 +955,7 @@ public final class WaterMedia {
     public static final int ERR_PNGREADER_FILTER_UNKNOWN = 4957;
     public static final int ERR_PNGREADER_LUT_NO_PLTE = 4958;
     public static final int ERR_PNGREADER_FRAME_LIMIT = 4959;
+    public static final int ERR_PNGREADER_FRAME_CORRUPTED = 4960;
     // WebPReader 5000-5039
     public static final int ERR_WEBPREADER_VP8_SMALL = 5000;
     public static final int ERR_WEBPREADER_VP8_INTERFRAME = 5001;

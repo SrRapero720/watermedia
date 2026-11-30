@@ -11,6 +11,7 @@ import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.UnsupportedFormatException;
 import org.watermedia.api.codecs.common.Canvas;
 import org.watermedia.api.codecs.common.Limits;
+import org.watermedia.api.codecs.common.Lookahead;
 import org.watermedia.api.codecs.common.Xmp;
 import org.watermedia.api.codecs.common.png.ACTL;
 import org.watermedia.api.codecs.common.png.BKGD;
@@ -49,6 +50,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -70,8 +72,9 @@ import static org.watermedia.api.codecs.common.png.BKGD.scaleTo8Bit;
  * <p>Receives a {@link ByteBuffer} positioned immediately after the 8-byte PNG signature
  * (the signature is consumed by {@code CodecsAPI} before construction). The constructor reads
  * chunks until the first {@code IDAT} or {@code fcTL}, decoding header / palette / animation
- * control / metadata. Each {@link #next()} pulls exactly the chunks for the next frame and inflates
- * their data straight from the source buffer, one scanline at a time.
+ * control / metadata. Frames are located in stream order and their data inflates straight from
+ * the source buffer, while a still image decodes on the calling thread and upcoming APNG frames
+ * may decode ahead on the shared codec threads of {@link Lookahead}.
  *
  * @see <a href="https://www.w3.org/TR/png-3/">PNG Specification Third Edition</a>
  */
@@ -85,6 +88,9 @@ public final class PngReader extends ImageReader {
     private static final long MAX_TEXT_BYTES = 4L << 20;
     // INFLATE BATCH: ROW-SIZED CALLS KEEP ZLIB OFF ITS FAST PATH, AND EVERY CALL COPIES UP TO 32 KiB INTO ITS WINDOW
     private static final int STAGE_BYTES = 256 * 1_024;
+    // DEFLATE'S BEST RATIO: A 258-BYTE MATCH COSTS 2 BITS AT LEAST (1-BIT LENGTH AND DISTANCE CODES), SO A BYTE INFLATES TO
+    // 1032 AT MOST, AND BLOCK HEADERS, THE FIRST LITERAL AND THE CHECKSUM ONLY SPEND BITS: THE BOUND NEEDS NO SLACK
+    private static final long MAX_INFLATE_RATIO = 1_032L;
 
     // THE iTXt KEYWORD THAT CARRIES AN XMP PACKET
     private static final String XMP_KEYWORD = "XML:com.adobe.xmp";
@@ -133,12 +139,21 @@ public final class PngReader extends ImageReader {
     private final boolean started; // SET ONCE THE CONSTRUCTOR BUILT THE CANVAS: A LATER tRNS OR bKGD IS MISPLACED
 
     // STREAMING STATE
-    private PngChunk pendingChunk; // THE fcTL THAT OPENS THE NEXT FRAME
+    private PngChunk pendingChunk; // THE fcTL THAT OPENS THE NEXT FRAME TO LOCATE
     private boolean atData; // THE NEXT FRAME OPENS WITH THE IDAT AT THE CURSOR (A STILL IMAGE)
-    private boolean frameOpen; // THE DECODING FRAME HAS CHUNKS LEFT BEFORE ITS BOUNDARY
     private boolean done; // TRUE ONCE IEND SEEN OR EOF REACHED
-    private int animFrames; // fcTL-DRIVEN FRAMES EMITTED IN THIS PASS
+    private int animFrames; // fcTL-DRIVEN FRAMES LOCATED IN THIS PASS
+    private int batch; // INFLATE BATCH OF THE LARGEST FRAME LOCATED SO FAR, AT MOST STAGE_BYTES
     private final ImageData.Scan scan;
+
+    // APNG LOOKAHEAD: THE FRAMES LOCATED AND OFFERED BUT NOT TAKEN YET (IN STREAM ORDER), THE SCRATCH NO FRAME HOLDS AND THE
+    // LOCATE ERROR WAITING FOR THE CALL THAT REACHES ITS FRAME. close() MAY DISPOSE ON ANOTHER THREAD, SO THEY CHANGE ONLY
+    // UNDER THE MONITOR OF located
+    private final Lookahead<Frame, Frame> lookahead;
+    private final ArrayDeque<Frame> located = new ArrayDeque<>();
+    private final ArrayDeque<Scratch> free = new ArrayDeque<>();
+    private IOException failure;
+    private Scratch still; // CREATED AT THE FIRST STILL DECODE, SO A REJECTED STREAM NEVER ALLOCATES NATIVE STATE
 
     // RESET SNAPSHOT: STREAM STATE RIGHT AFTER CONSTRUCTION (FRAME 0 BOUNDARY)
     private final int resetPos;
@@ -150,7 +165,6 @@ public final class PngReader extends ImageReader {
     private final int canvasHeight;
     private int[] outputBuffer; // COMPOSITED CANVAS (ARGB), STRIDE = canvasWidth
     private int[] previousBuffer; // PACKED SNAPSHOT OF THE FRAME RECTANGLE FOR DISPOSE_OP_PREVIOUS
-    private int[] frameBuffer; // APNG FRAME DECODE TARGET, PACKED AT THE FRAME WIDTH, GROWN TO THE LARGEST FRAME
     private ByteBuffer directOut; // BGRA RESULT, REUSED
     private IntBuffer directOutInts;
     // WHAT THE NEXT HAND-OFF REFRESHES BESIDE ITS FRAME: THE WHOLE CANVAS AFTER CONSTRUCTION AND rewind(), ELSE THE
@@ -161,18 +175,8 @@ public final class PngReader extends ImageReader {
     private int disposedW;
     private int disposedH;
 
-    // ROW SCRATCH: BYTE 0 HOLDS THE FILTER TYPE, THE SCANLINE FOLLOWS
-    private byte[] row = new byte[0];
-    private byte[] prior = new byte[0];
-
-    // INFLATE: input IS THE VIEW OF THE SOURCE THAT FEEDS ONE IDAT OR fdAT PAYLOAD, NEVER COPIED, AND THE ROWS
-    // TAKE THEIR BYTES FROM THE stage BATCH [stagePos, stageEnd)
-    private Inflater inflater; // CREATED AT THE FIRST DECODE, SO A REJECTED STREAM NEVER ALLOCATES NATIVE STATE
-    private ByteBuffer input;
-    private byte[] stage;
-    private int stagePos;
-    private int stageEnd;
-    private final ByteBuffer crcView; // VIEW OF THE SOURCE THE CRC READS
+    // CRC OF THE CHUNKS THE LOCATOR READS, OVER ITS OWN VIEW OF THE SOURCE
+    private final ByteBuffer crcView;
     private final CRC32 crc = new CRC32();
 
     // PRECOMPUTED HOT-PATH INVARIANTS (COMPUTED IN THE CONSTRUCTOR)
@@ -235,6 +239,11 @@ public final class PngReader extends ImageReader {
                 this.indexedARGB[i] = (alpha << 24) | (rgb & 0x00FFFFFF);
             }
         }
+        // THE JOB DECODES ITS FRAME INTO ITS SCRATCH ON ANY THREAD, TOUCHING NOTHING ELSE OF THE READER THAT CAN CHANGE
+        this.lookahead = new Lookahead<>(Lookahead.depth(4L * this.canvasWidth * this.canvasHeight), frame -> {
+            this.inflateFrame(frame, frame.scratch().pixels);
+            return frame;
+        });
         this.started = true;
     }
 
@@ -247,12 +256,152 @@ public final class PngReader extends ImageReader {
 
     @Override
     protected boolean hasMore() {
-        return !this.done && (this.pendingChunk != null || this.atData);
+        return !this.located.isEmpty() || this.failure != null || (!this.done && (this.pendingChunk != null || this.atData));
     }
 
     @Override
     protected ByteBuffer decode() throws IOException {
-        // THE FRAME OPENS WITH THE PENDING fcTL, OR WITH THE IDAT AT THE CURSOR OF A STILL IMAGE
+        final FCTL fctl;
+        if (this.atData) {
+            // A STILL IMAGE DECODES STRAIGHT INTO THE CANVAS ITS LOCATE ALLOCATED, ON THIS THREAD
+            final Frame frame = this.locate();
+            this.inflateFrame(frame, this.outputBuffer);
+            fctl = null;
+        } else {
+            // close() MAY DISPOSE ON ANOTHER THREAD: THE LOOKAHEAD, ITS FRAMES AND THE FREE SCRATCH CHANGE ONLY UNDER THIS MONITOR
+            synchronized (this.located) {
+                // LOCATE THE FRAME DUE NOW AND THE ONES AHEAD IN STREAM ORDER: A LOCATE ERROR WAITS FOR THE CALL THAT REACHES ITS FRAME
+                while (this.failure == null && this.pendingChunk != null && this.lookahead.wants()) {
+                    try {
+                        final Frame frame = this.locate();
+                        this.located.addLast(frame);
+                        this.lookahead.offer(frame);
+                    } catch (final IOException e) {
+                        this.failure = e;
+                    }
+                }
+                if (this.located.isEmpty() && this.failure != null) {
+                    final IOException refusal = this.failure;
+                    this.failure = null;
+                    throw refusal;
+                }
+
+                // THE LOOKAHEAD HANDS BACK ITS OLDEST FRAME, THE HEAD OF located. AFTER A close() FROM ANOTHER THREAD BOTH ARE EMPTY
+                // AND take() FAILS AS A STATE ERROR
+                final Frame frame = this.located.pollFirst();
+                try {
+                    this.lookahead.take();
+                } catch (final CodecException e) {
+                    // A FRAME THAT FAILS ENDS THE PASS AS A SERIAL DECODE DOES: THE FRAMES LOCATED BEHIND IT ARE DROPPED
+                    this.free.addFirst(frame.scratch());
+                    this.drop();
+                    this.pendingChunk = null;
+                    this.failure = null;
+                    throw e;
+                }
+
+                // SNAPSHOT FOR DISPOSE_OP_PREVIOUS AND BLEND ONTO THE CANVAS, WHICH LEAVES THE FRAME'S SCRATCH FREE AGAIN
+                fctl = frame.fctl();
+                if ((fctl.dispose() & 0xFF) == FCTL.DISPOSE_OP_PREVIOUS)
+                    this.previousBuffer = Canvas.save(this.outputBuffer, this.previousBuffer, this.canvasWidth, this.canvasHeight,
+                            fctl.xOffset(), fctl.yOffset(), fctl.width(), fctl.height());
+                this.applyBlendOp(this.outputBuffer, frame.scratch().pixels, fctl);
+                this.free.addFirst(frame.scratch());
+            }
+        }
+
+        // AN ANIMATION OF ONE FRAME IS A STILL IMAGE: ITS fcTL DELAY TIMES NOTHING
+        this.delayMs = fctl != null && this.scan.frameCount() > 1 ? Limits.delay(fctl.delayMs()) : 0L;
+        // THE HAND-OFF REFRESHES ONLY THE RECTANGLES THE PREVIOUS DISPOSAL AND THIS FRAME CHANGED, EACH ON ITS OWN, SO TWO
+        // DISTANT RECTANGLES NEVER COST THE CANVAS BETWEEN THEM
+        if (fctl == null || this.fullWrite) {
+            Canvas.write(this.outputBuffer, this.canvasWidth, this.canvasHeight, 0, 0, this.canvasWidth, this.canvasHeight, this.directOutInts, this.directOut);
+            this.changed(0, 0, this.canvasWidth, this.canvasHeight);
+        } else {
+            Canvas.write(this.outputBuffer, this.canvasWidth, this.canvasHeight, this.disposedX, this.disposedY, this.disposedW, this.disposedH,
+                    this.directOutInts, this.directOut);
+            Canvas.write(this.outputBuffer, this.canvasWidth, this.canvasHeight, fctl.xOffset(), fctl.yOffset(), fctl.width(), fctl.height(),
+                    this.directOutInts, this.directOut);
+            this.changed(this.disposedX, this.disposedY, this.disposedW, this.disposedH);
+            this.changed(fctl.xOffset(), fctl.yOffset(), fctl.width(), fctl.height());
+        }
+        this.fullWrite = false;
+        if (fctl != null) this.applyDispose(fctl);
+        return this.directOut;
+    }
+
+    @Override
+    protected boolean rewind() {
+        synchronized (this.located) {
+            this.drop();
+            this.failure = null;
+        }
+        this.data.position(this.resetPos);
+        this.pendingChunk = this.resetChunk;
+        this.atData = this.resetAtData;
+        this.done = false;
+        this.animFrames = 0;
+        // RE-INIT THE CANVAS EXACTLY AS ITS ALLOCATION LEAVES IT (BKGD COLOR OR TRANSPARENT) AND HAND OFF ALL OF IT. THE
+        // FRAME PIXELS AND previousBuffer NEED NO CLEARING BECAUSE EACH FRAME FULLY WRITES THE REGIONS IT LATER READS. ONE
+        // READ OF THE CANVAS, WHICH A RACING close() MAY DROP
+        this.fullWrite = true;
+        final int[] canvas = this.outputBuffer;
+        if (canvas != null) Arrays.fill(canvas, this.bkgd != null ? this.background() : 0);
+        return true;
+    }
+
+    @Override
+    protected void dispose() {
+        // ONCE THE LOOKAHEAD IS CLOSED NO JOB RUNS ANY MORE, SO EVERY INFLATER ENDS HERE
+        synchronized (this.located) {
+            this.lookahead.close();
+            this.drop();
+            for (final Scratch scratch: this.free) scratch.inflater.end();
+            this.free.clear();
+            if (this.still != null) this.still.inflater.end();
+            this.still = null;
+        }
+        // A CALLER STILL HOLDING THE CLOSED READER KEEPS NO CANVAS, SNAPSHOT OR SCRATCH ALIVE
+        this.outputBuffer = null;
+        this.previousBuffer = null;
+        this.directOut = null;
+        this.directOutInts = null;
+    }
+
+    // LOOKAHEAD
+    // FORGETS THE FRAMES LOCATED AHEAD, UNDER THE MONITOR OF located. CLEARING THE LOOKAHEAD WAITS FOR THE JOBS STILL RUNNING
+    // (ONE BOUNDED FRAME DECODE AT MOST), SO NO JOB READS THE SOURCE AFTERWARDS AND EVERY SCRATCH IS FREE AGAIN
+    private void drop() {
+        this.lookahead.clear();
+        for (final Frame frame: this.located) this.free.addFirst(frame.scratch());
+        this.located.clear();
+    }
+
+    // CHUNKS
+    // NEXT CHUNK, OR NULL AT EOF. A CRC MISMATCH FAILS THE DECODE WHEN codecs.png.failOnCorruptedData IS SET
+    private PngChunk nextChunk() throws IOException {
+        final int start = this.data.position();
+        final PngChunk c;
+        try { c = PngChunk.read(this.data); }
+        catch (final EOFException eof) { return null; }
+        if (WaterMediaConfig.codecs.png.failOnCorruptedData) checkCrc(this.crc, this.crcView, start, c.length(), c.type());
+        return c;
+    }
+
+    // TYPE OF THE WHOLE IDAT OR fdAT AT THE CURSOR, ELSE 0: ANY OTHER CHUNK, OR A BROKEN ENVELOPE THAT PngChunk.read REPORTS
+    private int dataAhead() {
+        final int at = this.data.position();
+        if (this.data.limit() - at < 12) return 0;
+        final int length = this.data.getInt(at);
+        final int type = this.data.getInt(at + 4);
+        if ((type != IDAT.SIGNATURE && type != FDAT.SIGNATURE) || length < 0 || this.data.limit() - at - 12 < length) return 0;
+        return type;
+    }
+
+    // THE LOCATOR, ON THE READER THREAD IN STREAM ORDER: OPENS THE NEXT FRAME WITH THE PENDING fcTL OR THE IDAT OF A STILL IMAGE,
+    // CHECKS ITS fcTL, WALKS ITS CHUNKS UP TO THE NEXT fcTL, IEND OR EOF HANDLING THE METADATA ON THE WAY, AND REFUSES IT WHEN ITS
+    // DATA IS MISSING OR TOO SHORT FOR ITS ROWS. ITS JOB CHECKS AND INFLATES THE DATA LATER
+    private Frame locate() throws IOException {
         final PngChunk opening = this.pendingChunk;
         this.pendingChunk = null;
         this.atData = false;
@@ -282,26 +431,67 @@ public final class PngReader extends ImageReader {
             }
         }
 
-        // THE IDAT/fdAT PAYLOADS FEED THE INFLATER STRAIGHT FROM THE SOURCE AS THE ROWS NEED THEM, THROUGH A STAGE
-        // NO LARGER THAN THE FRAME'S FILTERED BYTES (A SMALL ICON NEVER PAYS FOR THE WHOLE BATCH)
-        final int width = fctl != null ? fctl.width() : this.canvasWidth;
-        final int height = fctl != null ? fctl.height() : this.canvasHeight;
-        final int stageBytes = (int) Math.min(STAGE_BYTES, (long) (this.scanlineBytes(width) + 1) * height + 1);
-        if (this.inflater == null) {
-            this.inflater = new Inflater();
-            this.input = this.data.duplicate();
+        // WALK THE FRAME'S CHUNKS, SUMMING ITS IDAT/fdAT PAYLOADS. THE FRAME ENDS WHERE ITS BOUNDARY CHUNK STARTS
+        final int start = this.data.position();
+        int end;
+        long compressed = 0L;
+        while (true) {
+            end = this.data.position();
+            final int type = this.dataAhead();
+            if (type != 0) {
+                final int length = this.data.getInt(end);
+                // AN fdAT CARRIES ITS SEQUENCE NUMBER AHEAD OF THE DEFLATE DATA
+                final int skip = type == FDAT.SIGNATURE ? 4 : 0;
+                if (length < skip) throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNGREADER_FDAT_TRUNCATED) + "Failed to read fdAT due to truncated data");
+                compressed += length - skip;
+                this.data.position(end + 12 + length);
+                continue;
+            }
+            final PngChunk c = this.nextChunk();
+            if (c == null || c.type() == IEND.SIGNATURE) {
+                this.done = true;
+                break;
+            }
+            if (c.type() == FCTL.SIGNATURE) {
+                this.pendingChunk = c;
+                break;
+            }
+            // MID-STREAM METADATA OR UNKNOWN ANCILLARY, WHILE A REPLAY AFTER rewind() ALREADY HANDLED EVERYTHING BEHIND THE MARK
+            if (this.data.position() > this.metaMark) {
+                this.metaMark = this.data.position();
+                this.handleAncillary(c);
+            }
         }
-        if (this.stage == null || this.stage.length < stageBytes) this.stage = new byte[stageBytes];
-        this.inflater.reset();
-        this.stagePos = 0;
-        this.stageEnd = 0;
-        this.frameOpen = true;
-        if (!this.nextData()) {
-            // A FRAME WITHOUT IDAT/fdAT DATA IS MALFORMED: TERMINATE AND FAIL FAST INSTEAD OF SKIPPING IT
+        // A FRAME WITHOUT IDAT/fdAT DATA IS MALFORMED: TERMINATE AND FAIL FAST INSTEAD OF SKIPPING IT
+        if (compressed == 0L) {
             this.done = true;
             throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNGREADER_FRAME_NO_DATA) + "Failed to decode the PNG frame due to missing compressed data");
         }
-        // THE CANVAS WAITS FOR THE FIRST FRAME THAT CARRIES DATA, SO A READER OPENED FOR ITS HEADER OR METADATA COSTS
+
+        // THE FILTERED ROWS OF EVERY PASS MUST FIT WHAT THE DATA CAN INFLATE TO: A FEW BYTES DECLARING A HUGE FRAME ARE REFUSED
+        // BEFORE THE CANVAS OR ANY SCRATCH EXISTS
+        final int width = fctl != null ? fctl.width() : this.canvasWidth;
+        final int height = fctl != null ? fctl.height() : this.canvasHeight;
+        long filtered = 0L;
+        if (this.ihdr.interlace() == 0) {
+            filtered = (long) (this.scanlineBytes(width) + 1) * height;
+        } else {
+            for (int pass = 0; pass < 7; pass++) {
+                final int pw = passDimension(width, ADAM7_X_START[pass], ADAM7_X_STEP[pass]);
+                final int ph = passDimension(height, ADAM7_Y_START[pass], ADAM7_Y_STEP[pass]);
+                if (pw > 0 && ph > 0) filtered += (long) (this.scanlineBytes(pw) + 1) * ph;
+            }
+        }
+        if (filtered > MAX_INFLATE_RATIO * compressed) {
+            this.done = true;
+            throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNGREADER_FRAME_CORRUPTED) + "Failed to decode the PNG frame due to corrupted data: " + compressed
+                    + " compressed bytes cannot inflate to " + filtered + " bytes");
+        }
+
+        // THE INFLATE BATCH GROWS WITH THE LARGEST FRAME SO FAR AS ONE SHARED STAGE DID, SO A BROKEN STREAM FAILS ON THE SAME
+        // BYTE, WHILE A SMALL ICON NEVER PAYS FOR THE WHOLE BATCH
+        this.batch = (int) Math.max(this.batch, Math.min(STAGE_BYTES, (long) (this.scanlineBytes(width) + 1) * height + 1));
+        // THE CANVAS WAITS FOR THE FIRST FRAME THAT PASSED THESE CHECKS, SO A READER OPENED FOR ITS HEADER OR METADATA COSTS
         // NOTHING. IT STARTS AS THE bKGD COLOUR, OR TRANSPARENT FROM ITS ZERO INIT
         if (this.outputBuffer == null) {
             this.outputBuffer = new int[this.canvasWidth * this.canvasHeight];
@@ -310,156 +500,17 @@ public final class PngReader extends ImageReader {
             if (this.bkgd != null) Arrays.fill(this.outputBuffer, this.background());
         }
 
-        // A STILL IMAGE DECODES INTO THE CANVAS, AN APNG FRAME INTO ITS OWN BUFFER, BOTH PACKED AT THE FRAME WIDTH
-        if (fctl != null && (this.frameBuffer == null || this.frameBuffer.length < width * height)) this.frameBuffer = new int[width * height];
-        final int[] pixels = fctl != null ? this.frameBuffer : this.outputBuffer;
-        long inflated = 0L;
-        if (this.ihdr.interlace() == 0) {
-            inflated = this.decodePass(pixels, width, 0, 0, 1, 1, width, height);
+        // A STILL IMAGE KEEPS ITS OWN SCRATCH AND DECODES INTO THE CANVAS, AN APNG FRAME TAKES ONE FROM THE FREE LIST AND
+        // DECODES INTO ITS PIXELS
+        final Scratch scratch;
+        if (fctl == null) {
+            if (this.still == null) this.still = new Scratch(this.data);
+            scratch = this.still;
         } else {
-            // THE ADAM7 PASSES FOLLOW EACH OTHER IN THE STREAM AND AN EMPTY PASS CARRIES NO ROWS
-            for (int pass = 0; pass < 7; pass++) {
-                final int pw = passDimension(width, ADAM7_X_START[pass], ADAM7_X_STEP[pass]);
-                final int ph = passDimension(height, ADAM7_Y_START[pass], ADAM7_Y_STEP[pass]);
-                if (pw > 0 && ph > 0)
-                    inflated += this.decodePass(pixels, width, ADAM7_X_START[pass], ADAM7_Y_START[pass], ADAM7_X_STEP[pass], ADAM7_Y_STEP[pass], pw, ph);
-            }
+            scratch = this.free.isEmpty() ? new Scratch(this.data) : this.free.removeFirst();
+            if (scratch.pixels.length < width * height) scratch.pixels = new int[width * height];
         }
-        // THE STREAM ENDS WITH THE LAST ROW: ONE BYTE MORE IS A DECOMPRESSION BOMB OR A BROKEN FILE
-        if (this.inflate(this.row, 1) > 0)
-            throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNGREADER_INFLATE_OVERSIZE) + "Failed to inflate the PNG image data due to size over the expected (" + inflated + " bytes)");
-        // DATA PAST THE END OF THE STREAM IS IGNORED, WHILE THE METADATA UP TO THE NEXT FRAME IS STILL HANDLED
-        while (this.frameOpen) this.nextData();
-
-        if (this.gammaLUT != null) {
-            final int[] lut = this.gammaLUT;
-            for (int i = 0, count = width * height; i < count; i++) {
-                final int argb = pixels[i];
-                pixels[i] = (argb & 0xFF000000) | (lut[(argb >>> 16) & 0xFF] << 16) | (lut[(argb >>> 8) & 0xFF] << 8) | lut[argb & 0xFF];
-            }
-        }
-        // PRESENTING AGAINST bKGD: A FRAME BLENDED OVER THE ALREADY OPAQUE CANVAS NEEDS NO FLATTENING, WHILE A
-        // STATIC PICTURE OR A SOURCE-BLENDED FRAME REPLACES THE CANVAS AND IS FLATTENED ONTO THE BACKGROUND FIRST
-        if (this.bkgd != null && (fctl == null || (fctl.blend() & 0xFF) != FCTL.BLEND_OP_OVER)) this.flattenAlpha(pixels, width * height);
-
-        // APNG: SNAPSHOT FOR DISPOSE_OP_PREVIOUS, BLEND ONTO THE CANVAS, PRESENT IT, THEN DISPOSE THE FRAME RECTANGLE
-        if (fctl != null) {
-            if ((fctl.dispose() & 0xFF) == FCTL.DISPOSE_OP_PREVIOUS)
-                this.previousBuffer = Canvas.save(this.outputBuffer, this.previousBuffer, this.canvasWidth, this.canvasHeight,
-                        fctl.xOffset(), fctl.yOffset(), fctl.width(), fctl.height());
-            this.applyBlendOp(this.outputBuffer, pixels, fctl);
-        }
-        // AN ANIMATION OF ONE FRAME IS A STILL IMAGE: ITS fcTL DELAY TIMES NOTHING
-        this.delayMs = fctl != null && this.scan.frameCount() > 1 ? Limits.delay(fctl.delayMs()) : 0L;
-        // THE HAND-OFF REFRESHES ONLY THE RECTANGLES THE PREVIOUS DISPOSAL AND THIS FRAME CHANGED, EACH ON ITS OWN, SO TWO
-        // DISTANT RECTANGLES NEVER COST THE CANVAS BETWEEN THEM
-        if (fctl == null || this.fullWrite) {
-            Canvas.write(this.outputBuffer, this.canvasWidth, this.canvasHeight, 0, 0, this.canvasWidth, this.canvasHeight, this.directOutInts, this.directOut);
-            this.changed(0, 0, this.canvasWidth, this.canvasHeight);
-        } else {
-            Canvas.write(this.outputBuffer, this.canvasWidth, this.canvasHeight, this.disposedX, this.disposedY, this.disposedW, this.disposedH,
-                    this.directOutInts, this.directOut);
-            Canvas.write(this.outputBuffer, this.canvasWidth, this.canvasHeight, fctl.xOffset(), fctl.yOffset(), fctl.width(), fctl.height(),
-                    this.directOutInts, this.directOut);
-            this.changed(this.disposedX, this.disposedY, this.disposedW, this.disposedH);
-            this.changed(fctl.xOffset(), fctl.yOffset(), fctl.width(), fctl.height());
-        }
-        this.fullWrite = false;
-        if (fctl != null) this.applyDispose(fctl);
-        return this.directOut;
-    }
-
-    @Override
-    protected boolean rewind() {
-        this.data.position(this.resetPos);
-        this.pendingChunk = this.resetChunk;
-        this.atData = this.resetAtData;
-        this.done = false;
-        this.animFrames = 0;
-        // RE-INIT THE CANVAS EXACTLY AS ITS ALLOCATION LEAVES IT (BKGD COLOR OR TRANSPARENT) AND HAND OFF ALL OF IT.
-        // frameBuffer AND previousBuffer NEED NO CLEARING BECAUSE EACH next() FULLY WRITES THE REGIONS IT LATER READS
-        this.fullWrite = true;
-        if (this.outputBuffer != null) Arrays.fill(this.outputBuffer, this.bkgd != null ? this.background() : 0);
-        return true;
-    }
-
-    @Override
-    protected void dispose() {
-        if (this.inflater != null) this.inflater.end();
-        // A CALLER STILL HOLDING THE CLOSED READER KEEPS NO CANVAS, FRAME, SNAPSHOT OR SCRATCH ALIVE
-        this.outputBuffer = null;
-        this.previousBuffer = null;
-        this.frameBuffer = null;
-        this.directOut = null;
-        this.directOutInts = null;
-        this.row = null;
-        this.prior = null;
-        this.input = null;
-        this.stage = null;
-    }
-
-    // CHUNKS
-    // NEXT CHUNK, OR NULL AT EOF. A CRC MISMATCH FAILS THE DECODE WHEN codecs.png.failOnCorruptedData IS SET
-    private PngChunk nextChunk() throws IOException {
-        final int start = this.data.position();
-        final PngChunk c;
-        try { c = PngChunk.read(this.data); }
-        catch (final EOFException eof) { return null; }
-        this.checkCrc(start, c.length(), c.type());
-        return c;
-    }
-
-    // TYPE OF THE WHOLE IDAT OR fdAT AT THE CURSOR, ELSE 0: ANY OTHER CHUNK, OR A BROKEN ENVELOPE THAT PngChunk.read REPORTS
-    private int dataAhead() {
-        final int at = this.data.position();
-        if (this.data.limit() - at < 12) return 0;
-        final int length = this.data.getInt(at);
-        final int type = this.data.getInt(at + 4);
-        if ((type != IDAT.SIGNATURE && type != FDAT.SIGNATURE) || length < 0 || this.data.limit() - at - 12 < length) return 0;
-        return type;
-    }
-
-    // THE CRC COVERS THE TYPE AND THE DATA, WHICH SIT TOGETHER IN THE SOURCE RIGHT AHEAD OF THE STORED VALUE
-    private void checkCrc(final int start, final int length, final int type) throws CodecException {
-        if (!WaterMediaConfig.codecs.png.failOnCorruptedData) return;
-        final int end = start + 8 + length;
-        this.crc.reset();
-        this.crc.update(this.crcView.limit(end).position(start + 4));
-        if ((int) this.crc.getValue() != this.data.getInt(end))
-            throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNGREADER_CHUNK_CRC) + "Failed to read the chunk due to CRC mismatch, data corrupted: " + PngChunk.typeName(type));
-    }
-
-    // STEPS TO THE FRAME'S NEXT NON-EMPTY IDAT OR fdAT AND HANDS ITS PAYLOAD TO THE INFLATER, HANDLING THE METADATA ON THE
-    // WAY. FALSE ONCE THE FRAME ENDS: THE NEXT fcTL STAYS PENDING, IEND OR EOF END THE STREAM
-    private boolean nextData() throws IOException {
-        while (this.frameOpen) {
-            final int type = this.dataAhead();
-            if (type != 0) {
-                final int start = this.data.position();
-                final int length = this.data.getInt(start);
-                this.checkCrc(start, length, type);
-                this.data.position(start + 12 + length);
-                // AN fdAT CARRIES ITS SEQUENCE NUMBER AHEAD OF THE DEFLATE DATA
-                final int skip = type == FDAT.SIGNATURE ? 4 : 0;
-                if (length < skip) throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNGREADER_FDAT_TRUNCATED) + "Failed to read fdAT due to truncated data");
-                if (length == skip) continue;
-                this.inflater.setInput(this.input.limit(start + 8 + length).position(start + 8 + skip));
-                return true;
-            }
-            final PngChunk c = this.nextChunk();
-            if (c == null || c.type() == IEND.SIGNATURE) {
-                this.done = true;
-                this.frameOpen = false;
-            } else if (c.type() == FCTL.SIGNATURE) {
-                this.pendingChunk = c;
-                this.frameOpen = false;
-            } else if (this.data.position() > this.metaMark) {
-                // MID-STREAM METADATA OR UNKNOWN ANCILLARY, WHILE A REPLAY AFTER rewind() ALREADY HANDLED EVERYTHING BEHIND THE MARK
-                this.metaMark = this.data.position();
-                this.handleAncillary(c);
-            }
-        }
-        return false;
+        return new Frame(fctl, width, height, start, end, filtered, this.batch, WaterMediaConfig.codecs.png.failOnCorruptedData, scratch);
     }
 
     // STEPS OVER THE DEFAULT IMAGE'S IDAT CHUNKS (CRC ONLY, NEVER COPIED OR INFLATED) UP TO THE FIRST fcTL, HANDLING THE METADATA IN BETWEEN
@@ -469,7 +520,7 @@ public final class PngReader extends ImageReader {
             if (this.dataAhead() == IDAT.SIGNATURE) {
                 final int start = this.data.position();
                 final int length = this.data.getInt(start);
-                this.checkCrc(start, length, IDAT.SIGNATURE);
+                if (WaterMediaConfig.codecs.png.failOnCorruptedData) checkCrc(this.crc, this.crcView, start, length, IDAT.SIGNATURE);
                 this.data.position(start + 12 + length);
                 continue;
             }
@@ -750,21 +801,65 @@ public final class PngReader extends ImageReader {
     }
 
     // PIXELS
-    // INFLATES AND UNFILTERS THE ROWS OF ONE PASS INTO pixels (PACKED AT stride) AND RETURNS THE BYTES TAKEN FROM THE STREAM
-    private long decodePass(final int[] pixels, final int stride, final int xStart, final int yStart, final int xStep, final int yStep,
-                            final int passWidth, final int passHeight) throws IOException {
-        final int rowBytes = this.scanlineBytes(passWidth) + 1;
-        if (this.row.length < rowBytes) {
-            this.row = new byte[rowBytes];
-            this.prior = new byte[rowBytes];
+    // INFLATES, UNFILTERS AND CONVERTS A LOCATED FRAME INTO pixels (PACKED AT THE FRAME WIDTH), THEN APPLIES GAMMA AND THE bKGD
+    // FLATTEN. IT TOUCHES ONLY THE FRAME, ITS SCRATCH AND TABLES FIXED BY THE CONSTRUCTOR, SO ANY THREAD MAY RUN IT
+    private void inflateFrame(final Frame frame, final int[] pixels) throws CodecException {
+        // THE IDAT/fdAT PAYLOADS FEED THE INFLATER STRAIGHT FROM THE SOURCE AS THE ROWS NEED THEM, THROUGH THE STAGE
+        final Scratch scratch = frame.scratch();
+        if (scratch.stage.length < frame.batch()) scratch.stage = new byte[frame.batch()];
+        scratch.inflater.reset();
+        scratch.stagePos = 0;
+        scratch.stageEnd = 0;
+        scratch.cursor = frame.start();
+
+        final int width = frame.width();
+        final int height = frame.height();
+        if (this.ihdr.interlace() == 0) {
+            this.decodePass(frame, pixels, 0, 0, 1, 1, width, height);
+        } else {
+            // THE ADAM7 PASSES FOLLOW EACH OTHER IN THE STREAM AND AN EMPTY PASS CARRIES NO ROWS
+            for (int pass = 0; pass < 7; pass++) {
+                final int pw = passDimension(width, ADAM7_X_START[pass], ADAM7_X_STEP[pass]);
+                final int ph = passDimension(height, ADAM7_Y_START[pass], ADAM7_Y_STEP[pass]);
+                if (pw > 0 && ph > 0)
+                    this.decodePass(frame, pixels, ADAM7_X_START[pass], ADAM7_Y_START[pass], ADAM7_X_STEP[pass], ADAM7_Y_STEP[pass], pw, ph);
+            }
         }
-        byte[] current = this.row;
-        byte[] previous = this.prior;
+        // THE STREAM ENDS WITH THE LAST ROW: ONE BYTE MORE IS A DECOMPRESSION BOMB OR A BROKEN FILE
+        if (inflate(frame, scratch.row, 1) > 0)
+            throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNGREADER_INFLATE_OVERSIZE) + "Failed to inflate the PNG image data due to size over the expected (" + frame.filtered() + " bytes)");
+        // DATA PAST THE END OF THE STREAM IS IGNORED, WHILE ITS CHUNKS ARE STILL CHECKED
+        while (scratch.cursor < frame.end()) feed(frame);
+
+        if (this.gammaLUT != null) {
+            final int[] lut = this.gammaLUT;
+            for (int i = 0, count = width * height; i < count; i++) {
+                final int argb = pixels[i];
+                pixels[i] = (argb & 0xFF000000) | (lut[(argb >>> 16) & 0xFF] << 16) | (lut[(argb >>> 8) & 0xFF] << 8) | lut[argb & 0xFF];
+            }
+        }
+        // PRESENTING AGAINST bKGD: A FRAME BLENDED OVER THE ALREADY OPAQUE CANVAS NEEDS NO FLATTENING, WHILE A
+        // STATIC PICTURE OR A SOURCE-BLENDED FRAME REPLACES THE CANVAS AND IS FLATTENED ONTO THE BACKGROUND FIRST
+        if (this.bkgd != null && (frame.fctl() == null || (frame.fctl().blend() & 0xFF) != FCTL.BLEND_OP_OVER)) this.flattenAlpha(pixels, width * height);
+    }
+
+    // INFLATES AND UNFILTERS THE ROWS OF ONE PASS INTO pixels, PACKED AT THE FRAME WIDTH
+    private void decodePass(final Frame frame, final int[] pixels, final int xStart, final int yStart, final int xStep, final int yStep,
+                            final int passWidth, final int passHeight) throws CodecException {
+        final Scratch scratch = frame.scratch();
+        final int stride = frame.width();
+        final int rowBytes = this.scanlineBytes(passWidth) + 1;
+        if (scratch.row.length < rowBytes) {
+            scratch.row = new byte[rowBytes];
+            scratch.prior = new byte[rowBytes];
+        }
+        byte[] current = scratch.row;
+        byte[] previous = scratch.prior;
         // THE ROW ABOVE THE FIRST ONE OF A PASS READS AS ZEROS
         Arrays.fill(previous, 0, rowBytes, (byte) 0);
 
         for (int passY = 0; passY < passHeight; passY++) {
-            final int got = this.inflate(current, rowBytes);
+            final int got = inflate(frame, current, rowBytes);
             if (got == 0) throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNGREADER_UNFILTER_EOF_FILTER) + "Failed to unfilter the PNG image due to unexpected end of image data");
             if (got < rowBytes) throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNGREADER_UNFILTER_EOF_ROW) + "Failed to unfilter the PNG image due to unexpected end of image data");
             unfilterRow(current, previous, rowBytes, this.bytesPerPixel);
@@ -774,18 +869,18 @@ public final class PngReader extends ImageReader {
             previous = current;
             current = tmp;
         }
-        this.row = current;
-        this.prior = previous;
-        return (long) rowBytes * passHeight;
+        scratch.row = current;
+        scratch.prior = previous;
     }
 
     // COPIES THE NEXT n INFLATED BYTES INTO out FROM THE STAGE, AND FEWER COME BACK ONLY WHEN THE DEFLATE STREAM ENDED
-    private int inflate(final byte[] out, final int n) throws IOException {
+    private static int inflate(final Frame frame, final byte[] out, final int n) throws CodecException {
+        final Scratch scratch = frame.scratch();
         int got = 0;
-        while (got < n && (this.stagePos < this.stageEnd || this.refill())) {
-            final int take = Math.min(n - got, this.stageEnd - this.stagePos);
-            System.arraycopy(this.stage, this.stagePos, out, got, take);
-            this.stagePos += take;
+        while (got < n && (scratch.stagePos < scratch.stageEnd || refill(frame))) {
+            final int take = Math.min(n - got, scratch.stageEnd - scratch.stagePos);
+            System.arraycopy(scratch.stage, scratch.stagePos, out, got, take);
+            scratch.stagePos += take;
             got += take;
         }
         return got;
@@ -793,21 +888,22 @@ public final class PngReader extends ImageReader {
 
     // INFLATES THE NEXT BATCH INTO THE STAGE, FEEDING THE FRAME'S NEXT IDAT OR fdAT WHENEVER THE INFLATER RUNS DRY,
     // OR RETURNS FALSE ONCE THE DEFLATE STREAM ENDED
-    private boolean refill() throws IOException {
+    private static boolean refill(final Frame frame) throws CodecException {
+        final Scratch scratch = frame.scratch();
         try {
             // EVERY ITERATION PRODUCES BYTES, PULLS INPUT OR LEAVES: A ZLIB HEADER WITH FDICT SET RETURNS Z_NEED_DICT
             // (0 IN, 0 OUT, needsInput() FALSE) AND WOULD OTHERWISE SPIN FOREVER
             while (true) {
-                final int len = this.inflater.inflate(this.stage);
+                final int len = scratch.inflater.inflate(scratch.stage);
                 if (len > 0) {
-                    this.stagePos = 0;
-                    this.stageEnd = len;
+                    scratch.stagePos = 0;
+                    scratch.stageEnd = len;
                     return true;
                 }
-                if (this.inflater.finished()) return false;
-                if (this.inflater.needsDictionary()) throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNGREADER_INFLATE_DICT) + "Failed to inflate the PNG image data due to unsupported compression dictionary");
-                if (this.inflater.needsInput()) {
-                    if (this.nextData()) continue;
+                if (scratch.inflater.finished()) return false;
+                if (scratch.inflater.needsDictionary()) throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNGREADER_INFLATE_DICT) + "Failed to inflate the PNG image data due to unsupported compression dictionary");
+                if (scratch.inflater.needsInput()) {
+                    if (feed(frame)) continue;
                     throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNGREADER_INFLATE_INCOMPLETE) + "Failed to inflate the PNG image data due to incomplete compressed data");
                 }
                 throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNGREADER_INFLATE_STREAM) + "Failed to inflate the PNG image data due to invalid compressed data stream");
@@ -815,6 +911,26 @@ public final class PngReader extends ImageReader {
         } catch (final DataFormatException e) {
             throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNGREADER_INFLATE_FORMAT) + "Failed to inflate the PNG image data due to invalid compressed data: " + e.getMessage(), e);
         }
+    }
+
+    // HANDS THE FRAME'S NEXT NON-EMPTY IDAT OR fdAT TO THE INFLATER AFTER ITS CRC CHECK, OR RETURNS FALSE AT THE FRAME'S END.
+    // THE LOCATOR ALREADY CHECKED EVERY ENVELOPE AND HANDLED THE OTHER CHUNKS, WHICH ARE STEPPED OVER
+    private static boolean feed(final Frame frame) throws CodecException {
+        final Scratch scratch = frame.scratch();
+        while (scratch.cursor < frame.end()) {
+            final int at = scratch.cursor;
+            final int length = scratch.chunks.getInt(at);
+            final int type = scratch.chunks.getInt(at + 4);
+            scratch.cursor = at + 12 + length;
+            if (type != IDAT.SIGNATURE && type != FDAT.SIGNATURE) continue;
+            if (frame.crc()) checkCrc(scratch.crc, scratch.input, at, length, type);
+            // AN fdAT CARRIES ITS SEQUENCE NUMBER AHEAD OF THE DEFLATE DATA
+            final int skip = type == FDAT.SIGNATURE ? 4 : 0;
+            if (length == skip) continue;
+            scratch.inflater.setInput(scratch.input.limit(at + 8 + length).position(at + 8 + skip));
+            return true;
+        }
+        return false;
     }
 
     private void flattenAlpha(final int[] pixels, final int count) {
@@ -859,7 +975,7 @@ public final class PngReader extends ImageReader {
 
     // DISPATCHES TO A SPECIALISED ROW WRITER BASED ON THE PRECOMPUTED COLOUR TYPE AND DEPTH
     private void writeRowPixels(final byte[] row, final int[] pixels, final int rowBase,
-                                final int xStart, final int xStep, final int passWidth, final int imageWidth) throws IOException {
+                                final int xStart, final int xStep, final int passWidth, final int imageWidth) throws CodecException {
         if (this.depth == 8) {
             switch (this.colorType) {
                 case TRUECOLOR_ALPHA -> writeRow8TruecolorAlpha(row, pixels, rowBase, xStart, xStep, passWidth, imageWidth);
@@ -921,7 +1037,7 @@ public final class PngReader extends ImageReader {
 
     // DEPTHS 1, 2 AND 4, WHICH ONLY GREYSCALE AND INDEXED IMAGES USE (validateIHDR), WITH THE SAMPLES PAST THE FILTER BYTE
     private void writeRowPacked(final byte[] row, final int[] pixels, final int rowBase,
-                                final int xStart, final int xStep, final int passWidth, final int imageWidth) throws IOException {
+                                final int xStart, final int xStep, final int passWidth, final int imageWidth) throws CodecException {
         final int d = this.depth;
         final int mask = (1 << d) - 1;
         int bitOffset = 8;
@@ -1074,8 +1190,18 @@ public final class PngReader extends ImageReader {
         return (dim - start + step - 1) / step;
     }
 
+    // THE CRC COVERS THE TYPE AND THE DATA, WHICH SIT TOGETHER IN THE SOURCE RIGHT AHEAD OF THE STORED VALUE. view IS THE
+    // CALLER'S OWN VIEW OF THE SOURCE, LEFT LIMITED PAST THE STORED VALUE
+    private static void checkCrc(final CRC32 crc, final ByteBuffer view, final int start, final int length, final int type) throws CodecException {
+        final int end = start + 8 + length;
+        crc.reset();
+        crc.update(view.limit(end).position(start + 4));
+        if ((int) crc.getValue() != view.limit(end + 4).getInt(end))
+            throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNGREADER_CHUNK_CRC) + "Failed to read the chunk due to CRC mismatch, data corrupted: " + PngChunk.typeName(type));
+    }
+
     // UNFILTERS row[1, length) AGAINST THE ROW ABOVE, row[0] BEING THE FILTER TYPE, AND A MISSING LEFT NEIGHBOUR READS AS 0
-    private static void unfilterRow(final byte[] row, final byte[] prior, final int length, final int bpp) throws IOException {
+    private static void unfilterRow(final byte[] row, final byte[] prior, final int length, final int bpp) throws CodecException {
         final int filterType = row[0] & 0xFF;
         switch (filterType) {
             case FILTER_NONE -> { }
@@ -1186,7 +1312,7 @@ public final class PngReader extends ImageReader {
 
     private static void writeRow8Indexed(final byte[] row, final int[] pixels, final int rowBase,
                                          final int xStart, final int xStep, final int passWidth, final int imageWidth,
-                                         final int[] lut) throws IOException {
+                                         final int[] lut) throws CodecException {
         if (lut == null) throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNGREADER_LUT_NO_PLTE) + "Failed to write the PNG row due to indexed color without PLTE");
         if (xStep == 1) {
             final int dstStart = rowBase + xStart;
@@ -1250,6 +1376,33 @@ public final class PngReader extends ImageReader {
                 pixels[rowBase + x] = (alpha << 24) | (gray << 16) | (gray << 8) | gray;
                 x += xStep;
             }
+        }
+    }
+
+    // NESTED TYPES
+    // ONE LOCATED FRAME, THE LOOKAHEAD'S JOB: ITS fcTL (NULL FOR A STILL IMAGE) AND SIZE, THE SOURCE SPAN OF ITS CHUNKS, THE
+    // BYTES ITS ROWS TAKE, ITS INFLATE BATCH AND CRC POLICY, AND THE SCRATCH IT DECODES WITH
+    private record Frame(FCTL fctl, int width, int height, int start, int end, long filtered, int batch, boolean crc, Scratch scratch) {}
+
+    // THE MUTABLE STATE OF ONE FRAME DECODE, HELD BY ONE JOB AT A TIME: OWN VIEWS OF THE SOURCE (chunks WALKS THE HEADERS, input
+    // FEEDS THE CRC AND THE INFLATER ONE PAYLOAD AT A TIME, NEVER COPIED), THE INFLATER, THE STAGE, THE ROWS AND THE APNG PIXELS
+    private static final class Scratch {
+        private final ByteBuffer chunks;
+        private final ByteBuffer input;
+        private final Inflater inflater = new Inflater();
+        private final CRC32 crc = new CRC32();
+        private byte[] stage = new byte[0]; // THE ROWS TAKE THEIR BYTES FROM [stagePos, stageEnd)
+        private int stagePos;
+        private int stageEnd;
+        private byte[] row = new byte[0]; // BYTE 0 HOLDS THE FILTER TYPE, THE SCANLINE FOLLOWS
+        private byte[] prior = new byte[0];
+        private int[] pixels = new int[0]; // PACKED AT THE FRAME WIDTH, GROWN TO THE LARGEST FRAME
+        private int cursor; // THE NEXT CHUNK feed() READS
+
+        // THE VIEWS ARE TAKEN ON THE READER THREAD, WHICH MOVES THE POSITION OF THE SOURCE
+        private Scratch(final ByteBuffer source) {
+            this.chunks = source.duplicate();
+            this.input = source.duplicate();
         }
     }
 }
