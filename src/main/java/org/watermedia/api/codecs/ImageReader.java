@@ -229,7 +229,19 @@ public abstract class ImageReader implements Closeable {
      */
     public final ByteBuffer next() throws IOException {
         this.checkOpen();
-        if (!this.hasMore()) throw new NoSuchElementException(DataTool.errCode(WaterMedia.ERR_IMAGEREADER_NO_MORE) + "Failed to read the next frame due to no more " + this.name() + " frames");
+        // A CONCURRENT close() ENDS THE FRAMES AHEAD UNDER hasMore(): WHATEVER IT ANSWERS OR THROWS THEN IS A STATE ERROR TOO
+        boolean more = false;
+        Exception locating = null;
+        try {
+            more = this.hasMore();
+        } catch (final IOException | RuntimeException e) {
+            locating = e;
+        }
+        if (this.closed)
+            throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_IMAGEREADER_CLOSED_LOCATING) + "Failed to read the next frame, the " + this.name() + " reader was closed while locating it", locating);
+        if (locating instanceof final IOException io) throw io;
+        if (locating instanceof final RuntimeException runtime) throw runtime;
+        if (!more) throw new NoSuchElementException(DataTool.errCode(WaterMedia.ERR_IMAGEREADER_NO_MORE) + "Failed to read the next frame due to no more " + this.name() + " frames");
         // THE FRAME ABOUT TO DECODE STARTS WITH NO CHANGE REPORTED: A READER THAT STAYS SILENT CHANGED ALL OF IT
         final int slot = (int) ((this.serial + 1) % HISTORY);
         this.changeCount[slot] = UNREPORTED;

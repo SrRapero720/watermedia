@@ -20,9 +20,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Verifies {@link ImageReader#copyTo(ByteBuffer, long)}: copies of any age, in every layout and across {@code reset()}
  * replays, come out identical to the frame, a copy one frame old receives only what changed, and a destination that
- * cannot hold the frame or a reader with no frame yet is refused.
+ * cannot hold the frame or a reader with no frame yet is refused. Also verifies that a close() landing while next()
+ * locates the frame fails as a state error.
  */
-@DisplayName("ImageReader frame copies")
+@DisplayName("ImageReader frame copies and closing")
 public class ImageReaderTest {
 
     // AGES OF THE COPIES KEPT BESIDE THE STREAM: ONE FRAME BEHIND, A FEW, AND PAST THE READER'S HISTORY
@@ -182,6 +183,36 @@ public class ImageReaderTest {
                 reader.next();
                 assertEquals("(wm_err:4158) Failed to copy the frame due to a destination smaller than the frame: 16383 of 16384 bytes",
                         assertThrows(IllegalArgumentException.class, () -> reader.copyTo(ByteBuffer.allocateDirect(SIDE * SIDE * 4 - 1), -1L)).getMessage());
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Closing")
+    class Closing {
+
+        @Test
+        @DisplayName("A close() landing while next() locates the frame fails as a state error, whatever the locator answered")
+        void closedWhileLocating() {
+            // THE LOCATOR OF A READER WITH FRAMES AHEAD MAY ANSWER FALSE OR THROW A STORED ERROR ONCE ITS FRAMES ARE DROPPED
+            for (final boolean failing: new boolean[] {false, true}) {
+                final ImageReader reader = new ImageReader(ByteBuffer.allocate(0)) {
+                    @Override public int width() { return 1; }
+                    @Override public int height() { return 1; }
+                    @Override public ImageData.Scan scan() { return ImageData.Scan.EMPTY; }
+                    @Override protected PixelFormat decodedFormat() { return PixelFormat.BGRA; }
+                    @Override protected ByteBuffer decode() { return ByteBuffer.allocateDirect(4); }
+
+                    @Override
+                    protected boolean hasMore() throws IOException {
+                        this.close();
+                        if (failing) throw new UnsupportedFormatException("a stored walk error");
+                        return false;
+                    }
+                };
+                final IllegalStateException refusal = assertThrows(IllegalStateException.class, reader::next, "failing locator " + failing);
+                assertEquals("(wm_err:4159) Failed to read the next frame, the " + reader.name() + " reader was closed while locating it", refusal.getMessage());
+                assertEquals(failing, refusal.getCause() instanceof UnsupportedFormatException, "the locator's error is the cause");
             }
         }
     }
