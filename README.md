@@ -22,8 +22,7 @@ on clients and dedicated servers. It also runs outside Minecraft: opening the ja
 any Java app can embed the API.
 
 <h1 style="color: #EB622B;"><strong>🛠️ FEATURES</strong></h1>
-
-\* Depends on the mod you're using and only works when its developer wires it in. Ask its author.
+Depends on the mod you're using and only works when its developer wires it in. Ask its author.
 
 - 🎬 Videos and music play with _FFmpeg_ 9, bundled in _WATERMeDIA: Binaries_ for Windows (x64), Linux (x64,
   ARM64) and macOS (Intel, Apple Silicon)
@@ -153,24 +152,33 @@ closed, and your changes apply the next time it starts. Each name below is a `[s
 `player.cacheBudget` is `cacheBudget` under `[player]`.
 
 <h2 style="color: #EB622B;"><strong>📤 ENABLE THE FILE SERVER</strong></h2>
+This feature lets players upload their own multimedia (videos, images, audio) using your server as a file storage, shareable using ``water://remote/<id>`` across all mods that uses WATERMeDIA as a dependency.
 
-The file server lets players upload their own videos, music and pictures to your Minecraft server and share them
-with everyone through `water://remote/` links, with no outside hosting. It needs WATERMeDIA on the server and a mod
-that offers uploads.
+**THIS SERVER IS DISABLED BY DEFAULT**, you must enable it on the configuration file inside your game instance folder.
 
-1. On the server, set these fields in `config/watermedia.toml`, with your server's public IP or domain in
+**YOU MUST OPEN A NEW PORT**, default port is 25572, on singleplayer worlds you have to open in your NAT a port from your public IP and share it on the configuration file to everyone that wants join your local world.
+
+On dedicated hosting like **KineticHosting** (easier on their panel) or any other hosting, you must open a port in the control panel, if your host only gives you random ports, you can change the default port of watermedia in the configuration file.
+
+<h3 style="color: #EB622B;"><strong>⚡ HOW TO ENABLE IT</strong></h3>
+On the server or your local config, set these fields in `config/watermedia.toml`, with your server's public IP or domain in
    `remoteUrl`:
    ```toml
    [network]
-     server = "DEDICATED" # use ALWAYS to have the server in singleplayer
-     serverBindAddress = "0.0.0.0" # we recommend to use the server address to ensure port availability
-     serverPort = 25572 # ensure port is open in your local machine or in your server
-     remoteUrl = "http://play.example.com:25572/" # Address that points to your file server, same as your server
-     token = "a-long-secret-only-you-know" # a small wall to prevent unwanted queries to your server, rotate it on modpack updates
-   ```
-2. IMPORTANT: Open that port (TCP) in your firewall, ONT/NAT or your host's panel (KineticHosting makes this easier).
-3. Copy the same `remoteUrl` and `token` into the `config/watermedia.toml` of every player. Modpacks can ship it.
+       # use ALWAYS to have the server in singleplayer or OFF to disable it
+     server = "DEDICATED" 
+       # Highly recomended to use the server address to ensure port availability
+     serverBindAddress = "0.0.0.0" # your server IP or your public IP
+       # File server port
+     serverPort = 25572 # If the port is closed, server will crash when is turned on
+       # Access token to upload and download files, this MUST be on your server and your modpack config file
+     token = "a-long-secret-only-you-know" # this prevents scrappers and bots, update it with your modpack updates.
 
+       # THIS IS THE PART YOU MUST CHANGE TO ALL THE PLAYERS, MODPACK CONFIG
+     remoteUrl = "http://play.example.com:25572/" # Address that points to your file server, same as your server IP or host, the numbers after the colon is the port
+     
+   ```
+<h3 style="color: #EB622B;"><strong>ℹ IMPORTANT</strong></h3>
 - The server won't start for outside players while `token` keeps its default value. Change it on every server
   update to keep strangers from uploading.
 - When it starts, the server checks its port: it must be free, and `remoteUrl` must answer from that same server.
