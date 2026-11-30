@@ -45,6 +45,12 @@ public abstract class ImageReader implements Closeable {
      * interesting is also tight enough to reject real content.
      */
     public static final long MAX_DECODED_BYTES = 512L << 20;
+    // CHANGED REGIONS OF THE LATEST FRAMES, SO copyTo() BRINGS AN OLDER COPY UP TO DATE WITHOUT COPYING THE WHOLE FRAME
+    private static final int HISTORY = 16;
+    private static final int MAX_CHANGES = 4;
+    private static final int WHOLE = -1;            // THE FRAME CHANGED EVERYWHERE, OR ITS READER DID NOT SAY WHERE
+    private static final int UNREPORTED = -2;       // decode() IS RUNNING AND REPORTED NOTHING YET
+    private static final int ROW_COST_BYTES = 512;  // ONE ROW COPY COSTS ABOUT AS MUCH AS 512 MORE BYTES OF A CONTIGUOUS COPY (MEASURED)
 
     protected final ByteBuffer data;
     protected final PixelFormat requestedFormat;
@@ -58,6 +64,10 @@ public abstract class ImageReader implements Closeable {
     private int frameWidth, frameHeight;
     private boolean fresh;
     private ByteBuffer converted; // REUSED OUTPUT OF THE FORMAT CONVERSION PASS
+    // FRAME serial (1 = THE FIRST next()) KEEPS ITS CHANGED RECTANGLES (x, y, w, h) AT changes[serial % HISTORY]
+    private long serial;
+    private final int[][] changes = new int[HISTORY][4 * MAX_CHANGES];
+    private final int[] changeCount = new int[HISTORY];
     private volatile boolean closed;
 
     protected ImageReader(final ByteBuffer data) { this(data, null); }
@@ -220,6 +230,9 @@ public abstract class ImageReader implements Closeable {
     public final ByteBuffer next() throws IOException {
         this.checkOpen();
         if (!this.hasMore()) throw new NoSuchElementException(DataTool.errCode(WaterMedia.ERR_IMAGEREADER_NO_MORE) + "Failed to read the next frame due to no more " + this.name() + " frames");
+        // THE FRAME ABOUT TO DECODE STARTS WITH NO CHANGE REPORTED: A READER THAT STAYS SILENT CHANGED ALL OF IT
+        final int slot = (int) ((this.serial + 1) % HISTORY);
+        this.changeCount[slot] = UNREPORTED;
         ByteBuffer decoded = null;
         ByteBuffer delivered = null;
         RuntimeException failure = null;
@@ -242,7 +255,56 @@ public abstract class ImageReader implements Closeable {
         this.fresh = f.buffer() != decoded && f.buffer() != this.converted;
         this.frameWidth = f.width();
         this.frameHeight = f.height();
+        if (this.changeCount[slot] == UNREPORTED) this.changeCount[slot] = WHOLE;
+        this.serial++;
         return this.frame = f.buffer();
+    }
+
+    /**
+     * Copies the frame the latest {@link #next()} returned into {@code dst}, positioned at zero and ready to read, and
+     * returns the number to pass as {@code since} next time.
+     * <p>
+     * When {@code dst} still holds the frame an earlier call returned {@code since} for, only what changed after it is
+     * written, which for an animation that redraws a small area is a fraction of the frame. Pass {@code -1} for a buffer
+     * that holds anything else. A copy too old for the reader's short history, a filter chain or a reader that does not
+     * track its changes writes the whole frame.
+     *
+     * @throws IllegalStateException when the reader is closed or no frame was read yet
+     * @throws IllegalArgumentException when {@code dst} is smaller than the frame
+     */
+    public final long copyTo(final ByteBuffer dst, final long since) {
+        this.checkOpen();
+        final ByteBuffer src = this.frame;
+        if (src == null) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_IMAGEREADER_COPY_NO_FRAME) + "Failed to copy the frame due to no frame read yet");
+        final int bpp = this.pixelFormat() == PixelFormat.GRAY ? 1 : 4;
+        final int width = this.frameWidth;
+        final int bytes = width * this.frameHeight * bpp;
+        if (dst.capacity() < bytes)
+            throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_IMAGEREADER_COPY_SMALL) + "Failed to copy the frame due to a destination smaller than the frame: " + dst.capacity() + " of " + bytes + " bytes");
+
+        // THE RECTANGLES DESCRIBE THE READER'S OWN GEOMETRY, SO A FILTER CHAIN, AN UNKNOWN COPY OR ONE OLDER THAN THE HISTORY
+        // TAKES THE WHOLE FRAME, AND SO DO CHANGES WHOSE ROW COPIES WOULD COST MORE THAN ONE CONTIGUOUS COPY OF IT
+        boolean whole = !this.filters.isEmpty() || since < 0L || since > this.serial || this.serial - since >= HISTORY;
+        long cost = 0L;
+        for (long s = since + 1; !whole && s <= this.serial; s++) {
+            final int count = this.changeCount[(int) (s % HISTORY)];
+            final int[] rects = this.changes[(int) (s % HISTORY)];
+            if (count < 0) whole = true;
+            for (int r = 0; r < count; r++) cost += (long) rects[r * 4 + 3] * (ROW_COST_BYTES + (long) rects[r * 4 + 2] * bpp);
+        }
+        if (whole || cost >= bytes) {
+            dst.put(0, src, 0, bytes);
+        } else {
+            for (long s = since + 1; s <= this.serial; s++) {
+                final int[] rects = this.changes[(int) (s % HISTORY)];
+                for (int r = 0, count = this.changeCount[(int) (s % HISTORY)]; r < count; r++) {
+                    final int x = rects[r * 4], y = rects[r * 4 + 1], w = rects[r * 4 + 2], h = rects[r * 4 + 3];
+                    for (int row = y, o = (y * width + x) * bpp; row < y + h; row++, o += width * bpp) dst.put(o, src, o, w * bpp);
+                }
+            }
+        }
+        dst.position(0).limit(bytes);
+        return this.serial;
     }
 
     @Override
@@ -275,6 +337,30 @@ public abstract class ImageReader implements Closeable {
     // RELEASES WHAT THE READER HOLDS BEYOND ITS BUFFERS ON THE CLOSING THREAD, AND AGAIN ON THE DECODING THREAD WHEN A next()
     // RACED THE CLOSE, SO IT MUST BE IDEMPOTENT
     protected void dispose() {}
+
+    // REPORTS, FROM decode(), A RECTANGLE OF THE DELIVERED FRAME THAT DIFFERS FROM THE PREVIOUS ONE (CLIPPED HERE). A READER
+    // THAT REPORTS NOTHING CHANGED THE WHOLE FRAME, AND ONE THAT REPORTS MORE THAN MAX_CHANGES IS TREATED THE SAME
+    protected final void changed(final int x, final int y, final int w, final int h) {
+        final int slot = (int) ((this.serial + 1) % HISTORY);
+        if (this.changeCount[slot] == WHOLE) return;
+        if (this.changeCount[slot] == UNREPORTED) this.changeCount[slot] = 0;
+        final int x0 = Math.max(0, x);
+        final int y0 = Math.max(0, y);
+        final int x1 = Math.min(this.width(), x + w);
+        final int y1 = Math.min(this.height(), y + h);
+        if (x1 <= x0 || y1 <= y0) return;
+        final int count = this.changeCount[slot];
+        if (count == MAX_CHANGES) {
+            this.changeCount[slot] = WHOLE;
+            return;
+        }
+        final int[] rects = this.changes[slot];
+        rects[count * 4] = x0;
+        rects[count * 4 + 1] = y0;
+        rects[count * 4 + 2] = x1 - x0;
+        rects[count * 4 + 3] = y1 - y0;
+        this.changeCount[slot] = count + 1;
+    }
 
     // HELPERS
     private void checkOpen() {

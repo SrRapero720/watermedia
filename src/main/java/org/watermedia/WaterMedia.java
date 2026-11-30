@@ -600,6 +600,8 @@ public final class WaterMedia {
     public static final int ERR_IMAGEREADER_NO_MORE = 4154;
     public static final int ERR_IMAGEREADER_CLOSED_DECODING = 4155;
     public static final int ERR_IMAGEREADER_CLOSED = 4156;
+    public static final int ERR_IMAGEREADER_COPY_NO_FRAME = 4157;
+    public static final int ERR_IMAGEREADER_COPY_SMALL = 4158;
     // DdsHeader 4170-4209
     public static final int ERR_DDS_HEADER_TRUNCATED = 4170;
     public static final int ERR_DDS_MAGIC = 4171;

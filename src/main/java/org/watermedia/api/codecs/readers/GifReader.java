@@ -224,9 +224,14 @@ public final class GifReader extends ImageReader {
         // DISTANT RECTANGLES NEVER COST THE CANVAS BETWEEN THEM
         if (first) {
             Canvas.write(this.canvas, width, height, 0, 0, width, height, this.directOutInts, this.directOut);
+            this.changed(0, 0, width, height);
         } else {
-            if (disposed) Canvas.write(this.canvas, width, height, p.left(), p.top(), p.width(), p.height(), this.directOutInts, this.directOut);
+            if (disposed) {
+                Canvas.write(this.canvas, width, height, p.left(), p.top(), p.width(), p.height(), this.directOutInts, this.directOut);
+                this.changed(p.left(), p.top(), p.width(), p.height());
+            }
             Canvas.write(this.canvas, width, height, id.left(), id.top(), id.width(), id.height(), this.directOutInts, this.directOut);
+            this.changed(id.left(), id.top(), id.width(), id.height());
         }
         return this.directOut;
     }

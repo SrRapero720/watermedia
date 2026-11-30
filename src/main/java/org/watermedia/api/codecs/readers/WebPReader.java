@@ -317,6 +317,7 @@ public final class WebPReader extends ImageReader {
         final int ch = this.canvasHeight;
         if (this.orientation == 1) {
             Canvas.write(src, cw, ch, x, y, w, h, this.directOutInts, this.directOut);
+            this.changed(x, y, w, h);
             return;
         }
         final int ow = this.orientation >= 5 ? ch : cw;
@@ -330,11 +331,19 @@ public final class WebPReader extends ImageReader {
             case 7 -> { base = (cw - 1) * ow + ch - 1; dx = -ow; dy = -1; }
             default -> { base = (cw - 1) * ow; dx = -ow; dy = 1; } // 8, Tiff.orientation CLAMPS THE TAG TO 1..8
         }
-        for (int sy = Math.max(0, y), y1 = Math.min(ch, y + h); sy < y1; sy++) {
-            for (int sx = Math.max(0, x), x1 = Math.min(cw, x + w); sx < x1; sx++)
-                this.directOutInts.put(base + sx * dx + sy * dy, src[sy * cw + sx]);
-        }
+        final int x0 = Math.max(0, x);
+        final int y0 = Math.max(0, y);
+        final int x1 = Math.min(cw, x + w);
+        final int y1 = Math.min(ch, y + h);
         this.directOut.position(0).limit(cw * ch * 4);
+        if (x1 <= x0 || y1 <= y0) return;
+        for (int sy = y0; sy < y1; sy++) {
+            for (int sx = x0; sx < x1; sx++) this.directOutInts.put(base + sx * dx + sy * dy, src[sy * cw + sx]);
+        }
+        // THE MAPPING ONLY ROTATES AND MIRRORS, SO THE TWO OPPOSITE CORNERS LAND ON OPPOSITE CORNERS OF THE CHANGED TARGET
+        final int a = base + x0 * dx + y0 * dy;
+        final int b = base + (x1 - 1) * dx + (y1 - 1) * dy;
+        this.changed(Math.min(a % ow, b % ow), Math.min(a / ow, b / ow), Math.abs(a % ow - b % ow) + 1, Math.abs(a / ow - b / ow) + 1);
     }
 
     // CHUNK SCAN

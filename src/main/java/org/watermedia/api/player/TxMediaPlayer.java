@@ -20,6 +20,8 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -175,6 +177,9 @@ public final class TxMediaPlayer extends MediaPlayer {
     private final ArrayDeque<ByteBuffer> bufferPool = new ArrayDeque<>();
     private final ArrayDeque<ByteBuffer> inFlight = new ArrayDeque<>(IN_FLIGHT_KEEP + 1);
     private int bufferByteSize;
+    // THE READER FRAME EVERY OWNED BUFFER STILL HOLDS (ImageReader.copyTo), SO REUSING IT COPIES ONLY WHAT CHANGED SINCE
+    private final Map<ByteBuffer, Long> copies = new IdentityHashMap<>();
+    private ImageReader copiesOf;
 
     TxMediaPlayer(final MRL mrl, final int sourceIndex, final GFXEngine gfxEngine) {
         super(mrl, sourceIndex, gfxEngine, null);
@@ -687,6 +692,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         if (data.frames().length == 1) {
             // ALREADY AT THE UPLOAD SIZE: POOL IT WITHOUT THE RESCALE copyFrame WOULD APPLY
             final ByteBuffer single = this.borrowBuffer();
+            this.copies.remove(single);
             single.put(data.frames()[0].duplicate()).flip();
             this.uploadBuffer(single, this.outWidth, this.outHeight);
             this.currentFrameIndex = 0;
@@ -827,7 +833,9 @@ public final class TxMediaPlayer extends MediaPlayer {
                 this.paused = true;
                 this.triggerPause = false;
                 this.publish(Status.PAUSED, serial);
-                this.bufferPool.clear(); // TRIM SPARE BUFFERS WHILE PAUSED; QUEUE AND IN-FLIGHT STAY
+                // TRIM SPARE BUFFERS WHILE PAUSED, WHILE THE QUEUE AND THE IN-FLIGHT ONES STAY
+                for (final ByteBuffer spare: this.bufferPool) this.copies.remove(spare);
+                this.bufferPool.clear();
             }
             if (this.triggerResume) {
                 this.triggerResume = false;
@@ -849,7 +857,7 @@ public final class TxMediaPlayer extends MediaPlayer {
                 this.clearPrefetch();
                 reader = this.reopen(reader);
                 final ByteBuffer frame = this.seekReaderToTime(reader, target);
-                if (frame != null) this.uploadFrame(frame);
+                if (frame != null) this.uploadFrame(reader, frame);
                 this.nextDecodedIndex = this.currentFrameIndex + 1;
                 this.readerExhausted = false;
                 if (this.paused) { this.awaitSignal(PAUSE_WAIT_MS); continue; }
@@ -868,7 +876,7 @@ public final class TxMediaPlayer extends MediaPlayer {
                         this.clearPrefetch();
                         reader = this.reopen(reader);
                         final ByteBuffer frame = this.seekReaderToFrame(reader, targetIdx);
-                        if (frame != null) this.uploadFrame(frame);
+                        if (frame != null) this.uploadFrame(reader, frame);
                         this.nextDecodedIndex = this.currentFrameIndex + 1;
                         this.readerExhausted = false;
                     }
@@ -921,7 +929,7 @@ public final class TxMediaPlayer extends MediaPlayer {
                 this.clearPrefetch();
                 reader = this.reopen(reader);
                 if (reader.hasNext()) {
-                    this.uploadFrame(reader.next());
+                    this.uploadFrame(reader, reader.next());
                     this.time = 0L;
                     this.currentFrameIndex = 0;
                     this.currentDelayMs = reader.delay();
@@ -967,7 +975,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         final int idx = this.nextDecodedIndex++;
         final ByteBuffer frame = reader.next();
         final long delay = reader.delay();
-        this.prefetchQueue.offerLast(new PrefetchedFrame(this.copyFrame(frame), delay, idx, this.outWidth, this.outHeight));
+        this.prefetchQueue.offerLast(new PrefetchedFrame(this.copyFrame(reader, frame), delay, idx, this.outWidth, this.outHeight));
         return true;
     }
 
@@ -984,7 +992,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         if (this.readerExhausted) return;
         if (reader.hasNext()) {
             final int idx = this.nextDecodedIndex++;
-            this.uploadFrame(reader.next());
+            this.uploadFrame(reader, reader.next());
             this.time += this.currentDelayMs;
             this.currentDelayMs = reader.delay();
             this.currentFrameIndex = idx;
@@ -1035,7 +1043,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         this.clearBuffers();
 
         if (!reader.hasNext()) throw new IOException(DataTool.errCode(WaterMedia.ERR_TXPLAYER_STREAM_NO_FRAMES) + "Failed to decode the image due to no frames: " + this.source);
-        final ByteBuffer first = this.copyFrame(reader.next());
+        final ByteBuffer first = this.copyFrame(reader, reader.next());
         this.uploadBuffer(first, this.outWidth, this.outHeight);
         this.currentFrameIndex = 0;
         this.currentDelayMs = reader.delay();
@@ -1133,20 +1141,25 @@ public final class TxMediaPlayer extends MediaPlayer {
     }
 
     // SHARED: BUFFER POOL & GPU UPLOAD
-    // BORROWS A FRAME-SIZED DIRECT BUFFER, REUSING A POOLED BUFFER WHEN POSSIBLE.
+    // BORROWS A FRAME-SIZED DIRECT BUFFER, REUSING THE LAST POOLED ONE WHEN POSSIBLE: IT HOLDS THE MOST RECENT FRAME
+    // OF THE POOL, SO copyFrame HAS THE LEAST TO WRITE INTO IT
     private ByteBuffer borrowBuffer() {
-        final ByteBuffer pooled = this.bufferPool.pollFirst();
+        final ByteBuffer pooled = this.bufferPool.pollLast();
         if (pooled != null && pooled.capacity() == this.bufferByteSize) {
             pooled.clear();
             return pooled;
         }
+        if (pooled != null) this.copies.remove(pooled);
         return ByteBuffer.allocateDirect(this.bufferByteSize).order(ByteOrder.nativeOrder());
     }
 
     // RETURNS A BUFFER TO THE POOL WITHOUT KEEPING MORE SPARES THAN THE PREFETCH BUDGET NEEDS.
     private void returnBuffer(final ByteBuffer buffer) {
-        if (buffer == null || buffer.capacity() != this.bufferByteSize) return;
-        if (this.bufferPool.size() >= this.prefetchMax + POOL_SPARE) return;
+        if (buffer == null) return;
+        if (buffer.capacity() != this.bufferByteSize || this.bufferPool.size() >= this.prefetchMax + POOL_SPARE) {
+            this.copies.remove(buffer);
+            return;
+        }
         buffer.clear();
         this.bufferPool.offerLast(buffer);
     }
@@ -1173,22 +1186,27 @@ public final class TxMediaPlayer extends MediaPlayer {
     }
 
     // COPIES THE REUSED READER BUFFER BEFORE UPLOAD BECAUSE RENDER WORK MAY RUN ASYNCHRONOUSLY.
-    private void uploadFrame(final ByteBuffer frame) {
-        this.uploadBuffer(this.copyFrame(frame), this.outWidth, this.outHeight);
+    private void uploadFrame(final ImageReader reader, final ByteBuffer frame) {
+        this.uploadBuffer(this.copyFrame(reader, frame), this.outWidth, this.outHeight);
     }
 
-    // COPIES A FRAME INTO A BORROWED POOL BUFFER (DOWNSCALING WHEN A scale/LOD
-    // TARGET IS ACTIVE) AND LEAVES IT FLIPPED FOR READING.
-    private ByteBuffer copyFrame(final ByteBuffer src) {
+    // COPIES THE FRAME reader JUST RETURNED INTO A BORROWED POOL BUFFER (DOWNSCALING WHEN A scale/LOD TARGET IS ACTIVE),
+    // LEFT READY TO READ. A BUFFER THAT STILL HOLDS AN EARLIER FRAME OF THE SAME READER TAKES ONLY WHAT CHANGED SINCE
+    private ByteBuffer copyFrame(final ImageReader reader, final ByteBuffer src) {
         final ByteBuffer dst = this.borrowBuffer();
         if (this.outWidth != this.sourceWidth || this.outHeight != this.sourceHeight) {
+            this.copies.remove(dst);
             DataTool.scaleArea(src, this.sourceWidth, this.sourceHeight, dst, this.outWidth, this.outHeight, this.pixelFormat);
-        } else {
-            final int savedPos = src.position();
-            dst.put(src);
-            src.position(savedPos);
+            dst.flip();
+            return dst;
         }
-        dst.flip();
+        // A REOPENED SOURCE IS ANOTHER READER WHOSE FRAME NUMBERS START OVER
+        if (reader != this.copiesOf) {
+            this.copies.clear();
+            this.copiesOf = reader;
+        }
+        final Long held = this.copies.get(dst);
+        this.copies.put(dst, reader.copyTo(dst, held != null ? held : -1L));
         return dst;
     }
 
@@ -1255,6 +1273,8 @@ public final class TxMediaPlayer extends MediaPlayer {
         this.prefetchQueue.clear();
         this.bufferPool.clear();
         this.inFlight.clear();
+        this.copies.clear();
+        this.copiesOf = null;
     }
 
     // UTILITY

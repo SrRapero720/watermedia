@@ -4,10 +4,16 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.watermedia.api.codecs.CodecsAPI;
+import org.watermedia.api.codecs.ImageData;
 import org.watermedia.api.player.MediaPlayer.Status;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.PlayerWait;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -15,7 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies the {@link TxMediaPlayer} animated image: each bundled GIF streams seekable, timed frames that upload over
- * time, and frame stepping moves the clock both ways only while paused, in the streaming and the frame-texture modes.
+ * time, frame stepping moves the clock both ways only while paused, in the streaming and the frame-texture modes, and
+ * every stepped frame uploads exactly as the decoder produced it.
  */
 @DisplayName("TxMediaPlayer animated image")
 public class TxAnimatedImageTest {
@@ -83,6 +90,38 @@ public class TxAnimatedImageTest {
             assertTrue(player.previousFrame());
             assertTrue(PlayerWait.awaitCondition(() -> player.time() < stepped, STEP_SETTLE_MS), "the step back moved the clock");
             assertEquals(Status.PAUSED, player.status(), "a step back keeps the player paused");
+        } finally {
+            player.release();
+        }
+    }
+
+    @ParameterizedTest(name = "{displayName}: {0}")
+    @ValueSource(strings = { "gif/1.gif", "png/1.png", "webp/animated/1.webp" })
+    @DisplayName("Every frame a paused stream steps to, forward and back, uploads exactly as the decoder produced it")
+    void steppedFramesMatchTheDecoder(final String name) throws IOException {
+        // THE PREFETCHED FRAMES AND THE STEP BACK REUSE POOLED BUFFERS THAT HOLD OLDER FRAMES AND RECEIVE ONLY WHAT CHANGED
+        final Path file = Fixtures.RESOURCES.resolve(name);
+        final ImageData expected = CodecsAPI.decode(Fixtures.readAll(file));
+        final long[] starts = new long[expected.frames().length];
+        for (int i = 1; i < starts.length; i++) starts[i] = starts[i - 1] + expected.delays()[i - 1];
+        final MRL mrl = PlayerAPI.mrl(Fixtures.fileUri(file));
+        assertTrue(mrl.await(MRL_TIMEOUT_MS), "the MRL resolves");
+        final HeadlessGFXEngine gfx = new HeadlessGFXEngine(false);
+        final TxMediaPlayer player = new TxMediaPlayer(mrl, 0, gfx);
+        try {
+            assertTrue(player.start());
+            assertTrue(PlayerWait.awaitStatus(player, PLAYER_TIMEOUT_MS, Status.PLAYING), () -> "the animation went live, not " + player.status());
+            assertTrue(player.pause());
+            assertTrue(PlayerWait.awaitStatus(player, PLAYER_TIMEOUT_MS, Status.PAUSED), () -> "the pause landed, not " + player.status());
+            for (int step = 0; step < 12; step++) {
+                final boolean back = step % 4 == 3;
+                final long uploads = gfx.uploadCount();
+                if (!(back ? player.previousFrame() : player.nextFrame())) break;
+                assertTrue(PlayerWait.awaitCondition(() -> gfx.uploadCount() > uploads, STEP_SETTLE_MS), "step " + step + " uploaded a frame");
+                final int found = Arrays.binarySearch(starts, player.time());
+                final int index = found >= 0 ? found : -found - 2;
+                assertEquals(expected.frames()[index], gfx.lastUpload().duplicate(), name + " frame " + index + " after step " + step);
+            }
         } finally {
             player.release();
         }

@@ -355,11 +355,14 @@ public final class PngReader extends ImageReader {
         // DISTANT RECTANGLES NEVER COST THE CANVAS BETWEEN THEM
         if (fctl == null || this.fullWrite) {
             Canvas.write(this.outputBuffer, this.canvasWidth, this.canvasHeight, 0, 0, this.canvasWidth, this.canvasHeight, this.directOutInts, this.directOut);
+            this.changed(0, 0, this.canvasWidth, this.canvasHeight);
         } else {
             Canvas.write(this.outputBuffer, this.canvasWidth, this.canvasHeight, this.disposedX, this.disposedY, this.disposedW, this.disposedH,
                     this.directOutInts, this.directOut);
             Canvas.write(this.outputBuffer, this.canvasWidth, this.canvasHeight, fctl.xOffset(), fctl.yOffset(), fctl.width(), fctl.height(),
                     this.directOutInts, this.directOut);
+            this.changed(this.disposedX, this.disposedY, this.disposedW, this.disposedH);
+            this.changed(fctl.xOffset(), fctl.yOffset(), fctl.width(), fctl.height());
         }
         this.fullWrite = false;
         if (fctl != null) this.applyDispose(fctl);
