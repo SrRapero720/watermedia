@@ -544,7 +544,11 @@ status queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. 
   (reader-owned reused direct buffer at position 0), `rewind()`, `dispose()`. Public: `name()`, `frameWidth()/Height()`
   (after filters), `pixelFormat()`, `scan()/repeat()/frameCount()/duration()/delays()/averageFps()/variableFrameRate()`,
   `delay()`, `metadata()` (fresh frozen snapshot), `addFilter(ReaderFilter)`, `hasNext()`, `next()` (decode → convert to
-  the requested layout in a reused buffer → filters), `readAll()` (continues from the cursor, detaches copies, budget
+  the requested layout in a reused buffer → filters), `copyTo(dst, since)` (copies the latest frame into `dst` and returns
+  the serial to pass next time; when `dst` holds an earlier frame of the last `HISTORY=16` it writes only the rectangles
+  readers reported through the protected `changed(x, y, w, h)` during `decode()`, at most `MAX_CHANGES=4` per frame, else
+  or when the row copies would cost more than one contiguous copy (`ROW_COST_BYTES=512` per row) the whole frame; a
+  silent reader or a filter chain always copies the whole frame), `readAll()` (continues from the cursor, detaches copies, budget
   check), `reset()` (false if the reader cannot rewind), `close()` (idempotent, only cross-thread method; a `next()`
   that raced the close disposes again on the decoding thread and throws `IllegalStateException`, so every `dispose()`
   must be idempotent). ⚠ `next()` buffers are reused and read-only for the caller: copy before the next call and never write into them,
@@ -1130,7 +1134,9 @@ requested, and SVG yields RGBA when RGBA is requested (everything else is conver
      without a draw); `texture()` picks the frame (`frameAt` binary search → `gfx.frame(i)`), ⚠ so the engine's frame
      and `fps()` (`currentDelayMs`) follow only drawn frames.
   3. Streaming (`TxPlayer-Stream` thread): prefetch queue (`PREFETCH_MAX=6`, `PREFETCH_BUDGET_BYTES=64 MiB`, pooled
-     frame-sized direct buffers, `IN_FLIGHT_KEEP=2`), decode permits shared across players (`DECODE_PERMITS =
+     frame-sized direct buffers reused last-in first-out, `IN_FLIGHT_KEEP=2`; `copyFrame` fills an unscaled buffer
+     through `ImageReader.copyTo`, and the `copies` identity map remembers the reader frame each owned buffer holds, so a
+     reused buffer takes only what changed since, cleared when the reader changes), decode permits shared across players (`DECODE_PERMITS =
      Semaphore(max(2, baseThreads))`), hot `scale`/`lod`, seek by decoding forward from frame 0 (`reader.reset()` or
      reopen), frame stepping while paused, BUFFERING refills, repeat by reopening.
 - Locks: `signals` (status writes, triggers, `prepareActive`), `clock` (passive clock pair; order `clock` → `signals`),
