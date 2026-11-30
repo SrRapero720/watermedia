@@ -215,15 +215,15 @@ public final class ImageMetadata {
         return value instanceof final List<?> list ? List.copyOf(list) : value;
     }
 
-    // TRIMS A FILE STRING AND DROPS CONTROL CHARACTERS (TABS AND LINE FEEDS STAY) AND BIDI OVERRIDES, SO A CRAFTED TITLE
-    // CANNOT CARRY TERMINAL ESCAPES OR REORDER THE TEXT AROUND IT WHEREVER A HOST SHOWS OR LOGS IT
+    // TRIMS A FILE STRING AND DROPS CONTROL CHARACTERS (TABS AND LINE FEEDS STAY), LINE AND PARAGRAPH SEPARATORS AND EVERY
+    // BIDI CONTROL, SO A CRAFTED TITLE CANNOT CARRY TERMINAL ESCAPES, FORGE LOG LINES OR REORDER THE TEXT AROUND IT
     private static String clean(final String value) {
         if (value == null) return null;
         StringBuilder kept = null;
         for (int i = 0; i < value.length(); i++) {
             final char c = value.charAt(i);
             final boolean drop = (c < 0x20 && c != '\t' && c != '\n') || (c >= 0x7F && c <= 0x9F)
-                    || (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069);
+                    || c == 0x061C || c == 0x200E || c == 0x200F || (c >= 0x2028 && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069);
             if (drop && kept == null) kept = new StringBuilder(value.length()).append(value, 0, i);
             else if (!drop && kept != null) kept.append(c);
         }

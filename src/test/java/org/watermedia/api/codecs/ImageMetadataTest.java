@@ -74,5 +74,8 @@ public class ImageMetadataTest {
         assertEquals(List.of("evil name"), md.authors(), "the bidi override and its pop are gone");
         assertEquals(List.of("line one\nline\ttwo"), md.comments(), "line feeds and tabs stay, the C1 control goes");
         assertNull(new ImageMetadata().title("\u0000\u001B" + RLO).title(), "a value made only of controls is dropped");
+        // DIRECTION MARKS (ARABIC LETTER MARK, LRM, RLM) AND THE LINE AND PARAGRAPH SEPARATORS A LOG WOULD BREAK ON
+        final String marks = "" + (char) 0x061C + (char) 0x200E + (char) 0x200F + (char) 0x2028 + (char) 0x2029;
+        assertEquals("ab", new ImageMetadata().description("a" + marks + "b").description(), "direction marks and separators are gone");
     }
 }
