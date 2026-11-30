@@ -1077,6 +1077,9 @@ public final class WaterMedia {
     public static final int ERR_FFTRANSCODER_VIDEO_ENC_FORMAT = 5261;
     public static final int ERR_FFTRANSCODER_QUEUE_SILENCE = 5262;
     public static final int ERR_FFTRANSCODER_SIDE_DATA = 5263;
+    // Lookahead 5290-5299
+    public static final int ERR_LOOKAHEAD_CLOSED = 5290;
+    public static final int ERR_LOOKAHEAD_CANCELLED = 5291;
 
     // BOOTSTRAP AND APP 8000-8999
     // AppBootstrap 8000-8019
