@@ -9,6 +9,7 @@ import org.watermedia.api.codecs.ImageData;
 import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.common.Canvas;
 import org.watermedia.api.codecs.common.Limits;
+import org.watermedia.api.codecs.common.Lookahead;
 import org.watermedia.api.codecs.common.gif.ColorTable;
 import org.watermedia.api.codecs.common.gif.GraphicExtension;
 import org.watermedia.api.codecs.common.gif.ImageDescriptor;
@@ -20,6 +21,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -34,10 +36,11 @@ import static org.watermedia.WaterMedia.LOGGER;
  *
  * <p>Receives a {@link ByteBuffer} positioned immediately after the 6-byte signature
  * ({@code GIF87a} or {@code GIF89a}); the signature is consumed by {@code CodecsAPI}. The
- * constructor reads the Logical BaseScreen Descriptor and the optional Global Color Table, then walks
+ * constructor reads the Logical Screen Descriptor and the optional Global Color Table, then walks
  * the block stream once to collect the frame delays, the loop count, comments and application
- * extensions. Each {@link #next()} parses one Image Descriptor + LZW data block and composes it
- * onto the canvas.
+ * extensions. {@link #hasNext()} locates the upcoming frames (control blocks, Image Descriptor and
+ * LZW data), whose LZW data decodes ahead on shared codec threads ({@link Lookahead}) while each
+ * {@link #next()} composes one frame onto the canvas.
  */
 public final class GifReader extends ImageReader {
     private static final Marker IT = MarkerManager.getMarker(GifReader.class.getSimpleName());
@@ -46,7 +49,7 @@ public final class GifReader extends ImageReader {
     // COMMENTS AND APPLICATION EXTENSIONS LIVE AS LONG AS THE READER: RECORDS PAST EITHER CAP ARE SKIPPED
     private static final int MAX_METADATA_RECORDS = 1_024;
     private static final int MAX_METADATA_BYTES = 8 << 20;
-    private static final int MAX_SUBBLOCK_BYTES = Integer.MAX_VALUE - 8; // JAVA ARRAY-SIZE SAFE UPPER BOUND
+    private static final int MAX_SUBBLOCK_BYTES = Integer.MAX_VALUE - 8; // LZW PAYLOAD OF ONE FRAME, SO ITS int TOTAL NEVER OVERFLOWS
 
     // BLOCK INTRODUCERS AND EXTENSION LABELS
     private static final int IMAGE_SEPARATOR = 0x2C;
@@ -85,20 +88,21 @@ public final class GifReader extends ImageReader {
     private ByteBuffer directOut;          // BGRA OUTPUT BUFFER (REUSED)
     private IntBuffer directOutInts;
 
-    // STREAMING STATE
-    private boolean done;
-    private boolean nextReady;             // AN IMAGE SEPARATOR WAS CONSUMED AND ITS FRAME AWAITS decode()
-    private int frames;                    // FRAMES YIELDED IN THE CURRENT PASS
-    private long decodedIndices;           // LZW INDICES DECODED IN THE CURRENT PASS
-    private byte[] subBlockBuffer = new byte[4_096];
-    private byte[] lzwIndexScratch = new byte[0];
-    private final int[] lzwOffset = new int[MAX_CODES]; // WHERE THE STRING OF EACH CODE WAS WRITTEN IN THE INDEX SCRATCH
-    private final int[] lzwLength = new int[MAX_CODES];
-
     // FRAME CONTROL BETWEEN CONSECUTIVE FRAMES
-    private GraphicExtension gce;          // APPLIES TO THE NEXT IMAGE ONLY
     private GraphicExtension previousGce;
     private ImageDescriptor previousId;
+
+    // LOCATOR STATE: THE BLOCK WALK RUNS AHEAD OF decode() BY THE FRAMES THE LOOKAHEAD DECODES EARLY. ahead IS ALSO THE
+    // LOCK OF THE FREE LIST AND done, BECAUSE close() MAY DISPOSE THEM FROM ANOTHER THREAD
+    private final Lookahead<Frame, Integer> lookahead;
+    private final ArrayDeque<Frame> ahead = new ArrayDeque<>(); // LOCATED AND NOT COMPOSED YET, IN FRAME ORDER
+    private final ArrayDeque<Scratch> free = new ArrayDeque<>(); // SCRATCH OF COMPOSED FRAMES, READY FOR THE NEXT FRAME LOCATED
+    private Scratch wide;                  // THE ONE SCRATCH OF FRAMES THAT NEED MORE INDICES THAN THE CANVAS HOLDS
+    private CodecException failure;        // A BROKEN BLOCK WALK FOUND AHEAD: THE hasNext() THAT REACHES IT THROWS IT
+    private boolean done;                  // THE WALK REACHED THE TRAILER OR THE END OF THE DATA
+    private int located;                   // FRAMES LOCATED IN THE CURRENT PASS
+    private int frames;                    // FRAMES decode() TOOK IN THE CURRENT PASS
+    private long decodedIndices;           // LZW INDICES DECODED IN THE CURRENT PASS
 
     public GifReader(final ByteBuffer data) throws CodecException { this(data, null); }
 
@@ -115,6 +119,9 @@ public final class GifReader extends ImageReader {
                 ? this.globalColorTable.colors()[this.lsd.backgroundColorIndex()] : OPAQUE_BLACK;
         this.bodyStart = this.data.position();
         this.scan = this.scan(this.data.duplicate());
+        // A FRAME DECODED AHEAD HOLDS ONE INDEX PER CANVAS PIXEL AND THE TWO LZW TABLES
+        this.lookahead = new Lookahead<>(Lookahead.depth((long) this.lsd.width() * this.lsd.height() + 2L * MAX_CODES * Integer.BYTES),
+                frame -> decompress(frame.minCode(), frame.chain(), frame.capacity(), frame.scratch()));
     }
 
     @Override public int width() { return this.lsd.width(); }
@@ -126,60 +133,41 @@ public final class GifReader extends ImageReader {
 
     @Override
     protected boolean hasMore() throws CodecException {
-        while (!this.nextReady && !this.done) {
-            final int b = this.data.hasRemaining() ? this.data.get() & 0xFF : TRAILER;
-            if (b == TRAILER) {
-                this.done = true;
-            } else if (b == IMAGE_SEPARATOR) {
-                // COUNTED ONCE PER FRAME: nextReady ABSORBS REPEATED hasNext() CALLS
-                if (++this.frames > Limits.MAX_FRAMES)
-                    throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_FRAME_LIMIT) + "Failed to read GIF due to frame count over the limit: " + this.frames + " (max " + Limits.MAX_FRAMES + ")");
-                this.nextReady = true;
-            } else if (b == EXTENSION_INTRODUCER) {
-                // THE GRAPHIC CONTROL EXTENSION DRIVES THE NEXT FRAME; scan() ALREADY READ EVERY OTHER EXTENSION
-                final int label = this.data.hasRemaining() ? this.data.get() & 0xFF : -1;
-                if (label == GraphicExtension.GCE_LABEL) this.gce = GraphicExtension.read(this.data);
-                else skipBlocks(this.data);
+        synchronized (this.ahead) {
+            // THE FRAME DUE NOW, THEN AS MANY AHEAD AS THE LOOKAHEAD WANTS, NEVER PAST A FRAME THAT FAILED TO LOCATE
+            while (!this.done && this.failure == null && (this.ahead.isEmpty() || this.lookahead.wants() && this.ahead.getLast().error() == null)) {
+                try {
+                    if (!this.locate()) break;
+                } catch (final CodecException e) {
+                    // A BROKEN WALK BEHIND LOCATED FRAMES WAITS FOR THE CALL THAT REACHES IT, AS IF NOTHING RAN AHEAD
+                    if (this.ahead.isEmpty()) throw e;
+                    this.failure = e;
+                }
             }
-            // ANY OTHER BYTE IS SKIPPED, EXACTLY AS scan() SKIPS IT
+            if (this.ahead.isEmpty() && this.failure != null) {
+                final CodecException failure = this.failure;
+                this.failure = null;
+                throw failure;
+            }
+            return !this.ahead.isEmpty();
         }
-        return this.nextReady;
     }
 
     @Override
     protected ByteBuffer decode() throws CodecException {
-        this.nextReady = false;
-        final ImageDescriptor id = ImageDescriptor.read(this.data);
-        // A DESCRIPTOR MAY HANG PAST THE CANVAS (REAL ENCODERS DO IT): THE RASTER DECODES AT ITS OWN SIZE AND
-        // blitRow CLIPS IT, SO ONLY ITS AREA NEEDS A BUDGET. 16-BIT AXES MULTIPLY TO 4 GIGAPIXELS OF LZW SCRATCH
-        if ((long) id.width() * id.height() > Limits.MAX_PIXELS)
-            throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_FRAME_SIZE) + "Failed to read the GIF frame due to oversized dimensions: " + id.width() + "x" + id.height() + " (max " + Limits.MAX_PIXELS + " pixels)");
-        final ColorTable colorTable = id.localColorTableFlag() ? ColorTable.read(id.localColorCount(), this.data) : this.globalColorTable;
-        if (colorTable == null) throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_NO_COLOR_TABLE) + "Failed to read the GIF frame due to missing color table");
-
-        // LZW: 1 BYTE MIN CODE SIZE + SUB-BLOCKS
-        if (!this.data.hasRemaining()) throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_LZW_EOF) + "Failed to read the LZW minimum code size due to unexpected end of data");
-        final int lzwMinCodeSize = this.data.get() & 0xFF;
-        if (lzwMinCodeSize < MIN_LZW_CODE_SIZE || lzwMinCodeSize > MAX_LZW_CODE_SIZE)
-            throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_LZW_MIN_CODE) + "Failed to read the LZW minimum code size due to invalid value: " + lzwMinCodeSize);
-        final int lzwDataLength = this.readSubBlocks();
-
-        // ONLY THE ROWS THAT LAND ON THE CANVAS ARE DECODED: LZW IS SEQUENTIAL, SO THE STREAM STOPS AFTER THE LAST
-        // VISIBLE ROW (IN PASS ORDER FOR INTERLACED FRAMES) AND A FRAME HANGING BELOW THE CANVAS COSTS NOTHING
-        final int visibleRows = Math.max(0, Math.min(this.lsd.height() - id.top(), id.height()));
-        int needed = visibleRows;
-        if (id.interlacedFlag()) {
-            int count = 0;
-            needed = 0;
-            for (int pass = 0; pass < PASS_STARTS.length; pass++) {
-                for (int y = PASS_STARTS[pass]; y < id.height(); y += PASS_INCREMENTS[pass]) {
-                    count++;
-                    if (y < visibleRows) needed = count;
-                }
-            }
+        // THE OLDEST LOCATED FRAME AND ITS LZW INDICES, DECODED AHEAD OR RIGHT HERE. A FRAME THAT FAILED TO LOCATE THROWS NOW,
+        // FROM THE next() THAT REACHES IT, AS IT ALWAYS DID
+        final Frame frame;
+        final int decoded;
+        synchronized (this.ahead) {
+            frame = this.ahead.removeFirst();
+            this.frames++;
+            if (frame.error() != null) throw frame.error();
+            decoded = this.lookahead.take();
         }
-        needed *= id.width();
-        final int decoded = this.decompress(lzwMinCodeSize, this.subBlockBuffer, lzwDataLength, needed);
+        final ImageDescriptor id = frame.id();
+        final GraphicExtension gce = frame.gce();
+
         // THE readAll() BUDGET CHARGES CANVAS BYTES, SO A FRAME FAR LARGER THAN A TINY CANVAS WOULD HIDE ITS LZW WORK FROM IT.
         // A PASS MAY DECODE TWO CANVASES PER FRAME PLUS ONE FRAME AT THE PIXEL CAP, WHICH NO REAL OVERHANG COMES NEAR
         final int width = this.lsd.width();
@@ -198,7 +186,7 @@ public final class GifReader extends ImageReader {
         final boolean first = p == null;
         boolean disposed = false;
         if (first) {
-            Arrays.fill(this.canvas, this.gce != null && this.gce.transparentColorFlag() ? 0 : this.backgroundColor);
+            Arrays.fill(this.canvas, gce != null && gce.transparentColorFlag() ? 0 : this.backgroundColor);
         } else {
             // DISPOSE THE PREVIOUS FRAME'S RECTANGLE: 2 RESTORES THE BACKGROUND (TRANSPARENT WHEN THAT FRAME WAS),
             // 3 THE SNAPSHOT TAKEN BEFORE IT WAS DRAWN
@@ -210,15 +198,20 @@ public final class GifReader extends ImageReader {
                 Canvas.restore(this.canvas, this.restoreFrame, width, height, p.left(), p.top(), p.width(), p.height());
             disposed = disposal == 2 || disposal == 3;
         }
-        if (this.gce != null && this.gce.disposalMethod() == 3)
+        if (gce != null && gce.disposalMethod() == 3)
             this.restoreFrame = Canvas.save(this.canvas, this.restoreFrame, width, height, id.left(), id.top(), id.width(), id.height());
 
-        this.renderImage(this.lzwIndexScratch, decoded, id, colorTable);
+        this.renderImage(frame, decoded);
+        // THE INDICES ARE PAINTED, SO THE SCRATCH SERVES THE NEXT FRAME LOCATED (THE WIDE ONE STAYS IN ITS OWN FIELD)
+        if (frame.scratch() != this.wide) {
+            synchronized (this.ahead) {
+                this.free.push(frame.scratch());
+            }
+        }
         // A SINGLE-FRAME GIF IS A STILL IMAGE: ITS GCE DELAY TIMES NOTHING
-        this.delayMs = this.scan.frameCount() > 1 ? Limits.delay((this.gce != null ? this.gce.delayTime() : 0) * DELAY_UNIT_MS) : 0L;
-        this.previousGce = this.gce;
+        this.delayMs = this.scan.frameCount() > 1 ? Limits.delay((gce != null ? gce.delayTime() : 0) * DELAY_UNIT_MS) : 0L;
+        this.previousGce = gce;
         this.previousId = id;
-        this.gce = null;
 
         // ONLY THE RECTANGLES THE PREVIOUS DISPOSAL AND THIS FRAME TOUCHED ARE HANDED OFF AGAIN, EACH ON ITS OWN, SO TWO
         // DISTANT RECTANGLES NEVER COST THE CANVAS BETWEEN THEM
@@ -240,13 +233,18 @@ public final class GifReader extends ImageReader {
     protected boolean rewind() {
         // THE CANVAS AND restoreFrame NEED NO CLEARING: FRAME 0 FULLY REFILLS AND HANDS OFF THE CANVAS, AND
         // DISPOSAL-3 SNAPSHOTS ARE ALWAYS SAVED BEFORE BEING RESTORED WITHIN THE SAME PASS
+        synchronized (this.ahead) {
+            // THE FRAMES LOCATED AHEAD ARE DROPPED ONCE NO JOB RUNS, SO THEIR SCRATCH JOINS THE FREE LIST FOR THE NEXT PASS
+            for (final Frame frame: this.lookahead.clear()) if (frame.scratch() != this.wide) this.free.push(frame.scratch());
+            this.ahead.clear();
+            this.done = false;
+        }
         this.data.position(this.bodyStart);
-        this.done = false;
-        this.nextReady = false;
-        this.gce = null;
+        this.failure = null;
         this.previousGce = null;
         this.previousId = null;
         // THE FRAME CAP AND THE DECODE BUDGET BOUND ONE PASS, NOT THE LIFETIME OF A FOREVER-LOOPING READER
+        this.located = 0;
         this.frames = 0;
         this.decodedIndices = 0L;
         return true;
@@ -259,15 +257,131 @@ public final class GifReader extends ImageReader {
         this.restoreFrame = null;
         this.directOut = null;
         this.directOutInts = null;
-        this.subBlockBuffer = null;
-        this.lzwIndexScratch = null;
+        // A close() FROM ANOTHER THREAD WAITS FOR THE FRAME BEING LOCATED OR TAKEN AND FOR THE LZW JOBS STILL RUNNING, SO NONE
+        // READS THE SOURCE ONCE IT RETURNS, AND A hasNext() THAT RACED IT LOCATES NOTHING MORE
+        synchronized (this.ahead) {
+            this.lookahead.close();
+            this.ahead.clear();
+            this.free.clear();
+            this.wide = null;
+            this.done = true;
+        }
     }
 
     // FRAME DECODE
-    private void renderImage(final byte[] indexes, final int pixelCount, final ImageDescriptor id, final ColorTable colorTable) {
-        final int transparentIndex = this.gce != null && this.gce.transparentColorFlag() ? this.gce.transparentColorIndex() : -1;
+    // LOCATES THE NEXT FRAME AND QUEUES IT WITH ITS LZW JOB: FALSE AT THE TRAILER OR FOR A FRAME THAT MUST WAIT UNTIL IT IS DUE.
+    // A BROKEN BLOCK WALK THROWS, A BROKEN FRAME IS QUEUED WITH ITS ERROR FOR decode() TO THROW
+    private boolean locate() throws CodecException {
+        final int mark = this.data.position();
+        GraphicExtension gce = null;
+        while (true) {
+            final int b = this.data.hasRemaining() ? this.data.get() & 0xFF : TRAILER;
+            if (b == TRAILER) {
+                this.done = true;
+                return false;
+            }
+            if (b == IMAGE_SEPARATOR) break;
+            if (b == EXTENSION_INTRODUCER) {
+                // THE GRAPHIC CONTROL EXTENSION DRIVES THE NEXT FRAME, AND scan() ALREADY READ EVERY OTHER EXTENSION
+                final int label = this.data.hasRemaining() ? this.data.get() & 0xFF : -1;
+                if (label == GraphicExtension.GCE_LABEL) gce = GraphicExtension.read(this.data);
+                else skipBlocks(this.data);
+            }
+            // ANY OTHER BYTE IS SKIPPED, EXACTLY AS scan() SKIPS IT
+        }
+        if (++this.located > Limits.MAX_FRAMES)
+            throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_FRAME_LIMIT) + "Failed to read GIF due to frame count over the limit: " + this.located + " (max " + Limits.MAX_FRAMES + ")");
+
+        // EVERYTHING UP TO THE END OF THE FRAME'S SUB-BLOCK CHAIN IS CHECKED HERE, AND A FAILURE BELONGS TO THE FRAME
+        final ImageDescriptor id;
+        final ColorTable colors;
+        final int minCode;
+        final int start;
+        int payload = 0;
+        try {
+            id = ImageDescriptor.read(this.data);
+            // A DESCRIPTOR MAY HANG PAST THE CANVAS (REAL ENCODERS DO IT): THE RASTER DECODES AT ITS OWN SIZE AND
+            // blitRow CLIPS IT, SO ONLY ITS AREA NEEDS A BUDGET. 16-BIT AXES MULTIPLY TO 4 GIGAPIXELS OF LZW SCRATCH
+            if ((long) id.width() * id.height() > Limits.MAX_PIXELS)
+                throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_FRAME_SIZE) + "Failed to read the GIF frame due to oversized dimensions: " + id.width() + "x" + id.height() + " (max " + Limits.MAX_PIXELS + " pixels)");
+            colors = id.localColorTableFlag() ? ColorTable.read(id.localColorCount(), this.data) : this.globalColorTable;
+            if (colors == null) throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_NO_COLOR_TABLE) + "Failed to read the GIF frame due to missing color table");
+
+            // LZW: 1 BYTE MIN CODE SIZE + SUB-BLOCKS, WALKED HERE AND DECODED IN PLACE BY THE JOB. UNLIKE METADATA, A BROKEN
+            // CHAIN HERE FAILS THE FRAME
+            if (!this.data.hasRemaining()) throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_LZW_EOF) + "Failed to read the LZW minimum code size due to unexpected end of data");
+            minCode = this.data.get() & 0xFF;
+            if (minCode < MIN_LZW_CODE_SIZE || minCode > MAX_LZW_CODE_SIZE)
+                throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_LZW_MIN_CODE) + "Failed to read the LZW minimum code size due to invalid value: " + minCode);
+            start = this.data.position();
+            while (true) {
+                if (!this.data.hasRemaining()) throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_SUBBLOCK_EOF) + "Failed to read the GIF sub-block chain due to unexpected end of data");
+                final int size = this.data.get() & 0xFF;
+                if (size == 0) break;
+                if (this.data.remaining() < size)
+                    throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_SUBBLOCK_TRUNCATED) + "Failed to read the GIF sub-block due to truncated data: " + size + " bytes declared, " + this.data.remaining() + " available");
+                final int total = payload + size;
+                if (total < 0 || total > MAX_SUBBLOCK_BYTES) throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_SUBBLOCK_SIZE) + "Failed to read the GIF sub-block due to oversized data: " + total);
+                this.data.position(this.data.position() + size);
+                payload = total;
+            }
+        } catch (final CodecException e) {
+            this.ahead.addLast(new Frame(gce, null, null, 0, null, 0, null, e));
+            return true;
+        }
+
+        // ONLY THE ROWS THAT LAND ON THE CANVAS ARE DECODED: LZW IS SEQUENTIAL, SO THE STREAM STOPS AFTER THE LAST
+        // VISIBLE ROW (IN PASS ORDER FOR INTERLACED FRAMES) AND A FRAME HANGING BELOW THE CANVAS COSTS NOTHING
+        final int visibleRows = Math.max(0, Math.min(this.lsd.height() - id.top(), id.height()));
+        int needed = visibleRows;
+        if (id.interlacedFlag()) {
+            int count = 0;
+            needed = 0;
+            for (int pass = 0; pass < PASS_STARTS.length; pass++) {
+                for (int y = PASS_STARTS[pass]; y < id.height(); y += PASS_INCREMENTS[pass]) {
+                    count++;
+                    if (y < visibleRows) needed = count;
+                }
+            }
+        }
+        needed *= id.width();
+        // A CODE SPENDS AT LEAST minCode + 1 BITS AND EMITS AT MOST MAX_CODES INDICES, SO THE SCRATCH NEVER OUTGROWS THE DATA
+        final int capacity = (int) Math.min(needed, (long) payload * 8 / (minCode + 1) * MAX_CODES);
+
+        // A FRAME AHEAD THAT MIGHT BREAK THE DECODE BUDGET, OR NEEDS MORE SCRATCH THAN THE CANVAS THE DEPTH WAS SIZED BY, IS
+        // LOCATED AGAIN WHEN IT IS DUE: NO WORK THE BUDGET WOULD REFUSE RUNS AHEAD AND A WIDE DESCRIPTOR NEVER MULTIPLIES ITS SCRATCH
+        final long canvasPixels = (long) this.lsd.width() * this.lsd.height();
+        if (!this.ahead.isEmpty()) {
+            long committed = this.decodedIndices + capacity;
+            for (final Frame queued: this.ahead) committed += queued.capacity();
+            if (capacity > canvasPixels || committed > Limits.MAX_PIXELS + 2L * this.located * canvasPixels) {
+                this.data.position(mark);
+                this.located--;
+                return false;
+            }
+        }
+
+        // A FRAME WIDER THAN THE CANVAS ONLY DECODES WHEN DUE, SO ONE SCRATCH SERVES THEM ALL AS IN A SERIAL DECODE
+        final Scratch scratch;
+        if (capacity > canvasPixels) {
+            if (this.wide == null) this.wide = new Scratch();
+            scratch = this.wide;
+        } else {
+            scratch = this.free.isEmpty() ? new Scratch() : this.free.pop();
+        }
+        final Frame frame = new Frame(gce, id, colors, minCode, this.data.slice(start, this.data.position() - start).asReadOnlyBuffer(), capacity, scratch, null);
+        this.ahead.addLast(frame);
+        this.lookahead.offer(frame);
+        return true;
+    }
+
+    private void renderImage(final Frame frame, final int pixelCount) {
+        final GraphicExtension gce = frame.gce();
+        final ImageDescriptor id = frame.id();
+        final byte[] indexes = frame.scratch().indices;
+        final int transparentIndex = gce != null && gce.transparentColorFlag() ? gce.transparentColorIndex() : -1;
         final int[] canvas = this.canvas;
-        final int[] colors = colorTable.colors();
+        final int[] colors = frame.colors().colors();
         final int colorLen = colors.length;
         final int canvasWidth = this.lsd.width();
         final int canvasHeight = this.lsd.height();
@@ -311,36 +425,40 @@ public final class GifReader extends ImageReader {
         }
     }
 
-    // DECODES THE LZW STREAM INTO THE INDEX SCRATCH AND RETURNS HOW MANY INDICES IT WROTE, AT MOST expectedSize. A STREAM
-    // THAT ENDS EARLY LEAVES THE REST OF THE FRAME UNPAINTED, LIKE BROWSERS DO, SO MISSING DATA COSTS NO WORK
-    private int decompress(final int lzwMinCodeSize, final byte[] data, final int dataLength, final int expectedSize) throws CodecException {
-        final int clearCode = 1 << lzwMinCodeSize;
+    // THE LZW JOB OF ONE FRAME, ON ANY THREAD: DECODES INTO ITS SCRATCH AND RETURNS HOW MANY INDICES IT WROTE, AT MOST capacity.
+    // THE CODES ARE READ IN PLACE FROM THE CHECKED SUB-BLOCK CHAIN, SKIPPING ITS SIZE BYTES. A STREAM THAT ENDS EARLY LEAVES
+    // THE REST OF THE FRAME UNPAINTED, LIKE BROWSERS DO, SO MISSING DATA COSTS NO WORK
+    private static int decompress(final int minCode, final ByteBuffer chain, final int capacity, final Scratch scratch) throws CodecException {
+        final int clearCode = 1 << minCode;
         final int endOfInfoCode = clearCode + 1;
-        // A CODE SPENDS AT LEAST minCodeSize + 1 BITS AND EMITS AT MOST MAX_CODES INDICES, SO THE SCRATCH NEVER OUTGROWS THE DATA
-        final int capacity = (int) Math.min(expectedSize, (long) dataLength * 8 / (lzwMinCodeSize + 1) * MAX_CODES);
-        if (this.lzwIndexScratch.length < capacity) this.lzwIndexScratch = new byte[capacity];
-        final byte[] output = this.lzwIndexScratch;
-        final int[] offset = this.lzwOffset;
-        final int[] length = this.lzwLength;
+        if (scratch.indices.length < capacity) scratch.indices = new byte[capacity];
+        final byte[] output = scratch.indices;
+        final int[] offset = scratch.offset;
+        final int[] length = scratch.length;
         Arrays.fill(length, 0, clearCode, 1);
 
         // EVERY STRING OF THE DICTIONARY WAS ALREADY WRITTEN TO THE OUTPUT ONCE, SO A CODE IS STORED AS WHERE ITS STRING
         // SITS AND HOW LONG IT IS, AND DECODING IT IS ONE COPY OF THAT RUN. A NEW ENTRY IS THE PREVIOUS STRING PLUS THE
         // FIRST INDEX OF THE CURRENT ONE, WHICH THE OUTPUT ALREADY HOLDS SIDE BY SIDE AT THE PREVIOUS STRING'S OFFSET
-        int codeSize = lzwMinCodeSize + 1;
+        int codeSize = minCode + 1;
         int codeMask = (1 << codeSize) - 1;
         int available = clearCode + 2;
         int datum = 0;
         int bits = 0;
-        int dataPos = 0;
+        int pos = 0;      // NEXT BYTE OF THE CHAIN
+        int blockEnd = 0; // END OF THE CURRENT SUB-BLOCK, WHERE THE SIZE BYTE OF THE NEXT ONE SITS
         int oldCode = -1;
         int oldAt = 0;
         int pi = 0;
 
         while (pi < capacity) {
             while (bits < codeSize) {
-                if (dataPos >= dataLength) return pi;
-                datum |= (data[dataPos++] & 0xFF) << bits;
+                if (pos == blockEnd) {
+                    final int size = chain.get(pos++) & 0xFF;
+                    if (size == 0) return pi;
+                    blockEnd = pos + size;
+                }
+                datum |= (chain.get(pos++) & 0xFF) << bits;
                 bits += 8;
             }
             final int code = datum & codeMask;
@@ -348,7 +466,7 @@ public final class GifReader extends ImageReader {
             bits -= codeSize;
 
             if (code == clearCode) {
-                codeSize = lzwMinCodeSize + 1;
+                codeSize = minCode + 1;
                 codeMask = (1 << codeSize) - 1;
                 available = clearCode + 2;
                 oldCode = -1;
@@ -357,8 +475,8 @@ public final class GifReader extends ImageReader {
             if (code == endOfInfoCode || code > available) return pi;
             if (oldCode == -1) {
                 // THE FIRST CODE AFTER A CLEAR MUST BE A LITERAL. code == available (clearCode + 2) PASSES THE
-                // BOUNDS CHECK ABOVE AND WOULD READ A DICTIONARY SLOT THIS FRAME NEVER DEFINED; THE TABLE IS
-                // LONG-LIVED, SO THAT SLOT STILL HOLDS THE PREVIOUS FRAME'S DATA. REJECT INSTEAD OF LEAKING IT
+                // BOUNDS CHECK ABOVE AND WOULD READ A DICTIONARY SLOT THIS FRAME NEVER DEFINED, AND THE SCRATCH IS
+                // RECYCLED, SO THAT SLOT STILL HOLDS AN EARLIER FRAME'S DATA. REJECT INSTEAD OF LEAKING IT
                 if (code >= clearCode) throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_LZW_FIRST_CODE) + "Failed to decode LZW data due to first code referencing an undefined entry: " + code);
                 oldCode = code;
                 oldAt = pi;
@@ -397,34 +515,9 @@ public final class GifReader extends ImageReader {
         return pi;
     }
 
-    // CONCATENATES THE IMAGE DATA SUB-BLOCKS INTO subBlockBuffer; UNLIKE METADATA, A BROKEN CHAIN HERE FAILS THE FRAME
-    private int readSubBlocks() throws CodecException {
-        int total = 0;
-        while (true) {
-            if (!this.data.hasRemaining()) throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_SUBBLOCK_EOF) + "Failed to read the GIF sub-block chain due to unexpected end of data");
-            final int size = this.data.get() & 0xFF;
-            if (size == 0) return total;
-            if (this.data.remaining() < size)
-                throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_SUBBLOCK_TRUNCATED) + "Failed to read the GIF sub-block due to truncated data: " + size + " bytes declared, " + this.data.remaining() + " available");
-            final int need = total + size;
-            if (need < 0 || need > MAX_SUBBLOCK_BYTES) throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIFREADER_SUBBLOCK_SIZE) + "Failed to read the GIF sub-block due to oversized data: " + need);
-            if (this.subBlockBuffer.length < need) {
-                // DOUBLING CAN OVERFLOW PAST Integer.MAX_VALUE INTO A NEGATIVE SIZE; FALL BACK TO THE EXACT NEED
-                int next = this.subBlockBuffer.length;
-                while (next < need) {
-                    next <<= 1;
-                    if (next < 0 || next > MAX_SUBBLOCK_BYTES) { next = need; break; }
-                }
-                this.subBlockBuffer = Arrays.copyOf(this.subBlockBuffer, next);
-            }
-            this.data.get(this.subBlockBuffer, total, size);
-            total = need;
-        }
-    }
-
     // STREAM SCAN
     // WALKS THE BLOCK STREAM ONCE WITHOUT DECODING: FRAME DELAYS, THE LOOP COUNT, COMMENTS AND APPLICATION EXTENSIONS.
-    // IT SKIPS EXACTLY WHAT hasMore() SKIPS, SO BOTH AGREE ON THE FRAME COUNT; A MALFORMED BLOCK ENDS THE WALK
+    // IT SKIPS EXACTLY WHAT locate() SKIPS, SO BOTH AGREE ON THE FRAME COUNT, AND A MALFORMED BLOCK ENDS THE WALK
     private ImageData.Scan scan(final ByteBuffer buffer) {
         final List<Long> delays = new ArrayList<>();
         final Map<String, List<byte[]>> extensions = new LinkedHashMap<>();
@@ -476,7 +569,7 @@ public final class GifReader extends ImageReader {
                     if (label == COMMENT_EXTENSION_LABEL) this.metadata.comment(new String(payload, StandardCharsets.ISO_8859_1));
                     else extensions.computeIfAbsent(identifier, key -> new ArrayList<>()).add(payload);
                 }
-                // ANY OTHER BYTE IS SKIPPED, EXACTLY AS hasMore() SKIPS IT
+                // ANY OTHER BYTE IS SKIPPED, EXACTLY AS locate() SKIPS IT
             }
         } catch (final CodecException malformed) {
             // THE FRAMES BEFORE THE DAMAGE STILL COUNT; THE DECODER REPORTS THE DAMAGE WHEN IT GETS THERE
@@ -541,5 +634,19 @@ public final class GifReader extends ImageReader {
             p += size + 1;
         }
         return payload;
+    }
+
+    // NESTED TYPES
+    // ONE LOCATED FRAME: ITS CONTROL BLOCKS AND ITS LZW JOB (A READ-ONLY VIEW OF THE SUB-BLOCK CHAIN, THE MOST INDICES IT MAY
+    // DECODE AND THE SCRATCH IT DECODES INTO), OR ONLY THE ERROR decode() THROWS FOR A FRAME THAT FAILED TO LOCATE
+    private record Frame(GraphicExtension gce, ImageDescriptor id, ColorTable colors, int minCode, ByteBuffer chain, int capacity,
+                         Scratch scratch, CodecException error) {}
+
+    // LZW SCRATCH OF ONE FRAME: ITS INDICES AND WHERE EACH CODE'S STRING SITS IN THEM. THE READER RECYCLES IT ONCE THE FRAME
+    // IS PAINTED, NEVER WHILE A SHARED THREAD MAY STILL DECODE INTO IT
+    private static final class Scratch {
+        private byte[] indices = new byte[0];
+        private final int[] offset = new int[MAX_CODES];
+        private final int[] length = new int[MAX_CODES];
     }
 }
