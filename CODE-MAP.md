@@ -39,8 +39,9 @@ and the working directory fix of 2026-11-22 (`AppEnvironment`: a jar in `mods` r
 points WaterConfig at its home) and the demux fix of 2026-11-23 (no blocking packet put) and the seek rework of
 2026-11-27 (seek generations and floors, one reader per input, landings, buffering by the least buffered stream) and
 the image decoder audit of 2026-11-29 (GIF, PNG and WebP: per-pass frame cap and delay floor in `Limits`, row-range
-hand-off, streaming PNG inflate, new GIF LZW, two-level VP8L tables, reusable VP8 decoder bit-exact with FFmpeg)
-folded in.
+hand-off, streaming PNG inflate, new GIF LZW, two-level VP8L tables, reusable VP8 decoder bit-exact with FFmpeg) and
+its lookahead wave (`Lookahead` frames decoded ahead on shared threads for GIF, APNG and animated WebP, `copyTo`
+partial frame copies, PNG corrupted-data refusal, WebP per-pass fill cap, metadata control-character stripping) folded in.
 Symbol names are exact; line numbers are omitted on purpose.
 Legend: ⚠ gotcha or hard rule, ↪ reuse pointer ("to do X use Y").
 
@@ -550,8 +551,9 @@ status queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. 
   or when the row copies would cost more than one contiguous copy (`ROW_COST_BYTES=512` per row) the whole frame; a
   silent reader or a filter chain always copies the whole frame), `readAll()` (continues from the cursor, detaches copies, budget
   check), `reset()` (false if the reader cannot rewind), `close()` (idempotent, only cross-thread method; a `next()`
-  that raced the close disposes again on the decoding thread and throws `IllegalStateException`, so every `dispose()`
-  must be idempotent). ⚠ `next()` buffers are reused and read-only for the caller: copy before the next call and never write into them,
+  that raced the close disposes again on the decoding thread and throws `IllegalStateException`
+  (`ERR_IMAGEREADER_CLOSED_DECODING`, or `ERR_IMAGEREADER_CLOSED_LOCATING` when the close landed in `hasMore()`), so every
+  `dispose()` must be idempotent; a reader with frames ahead returns from `close()` only once no `Lookahead` job runs). ⚠ `next()` buffers are reused and read-only for the caller: copy before the next call and never write into them,
   because the animated readers only rewrite the rows the next frame changes. Conversion (through little-endian int views):
   BGRA↔RGBA swizzle, GRAY→colour, colour→GRAY BT.601 `(77r+150g+29b+128)>>8`.
 - `ImageData(ByteBuffer[] frames, PixelFormat format, int width, int height, long[] delays, long duration, int repeat)`
@@ -559,7 +561,9 @@ status queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. 
   `Scan(frameCount, delays, duration, repeat)` with `EMPTY` and `of(delays, repeat)`.
 - `ImageMetadata`: normalized fields (`title`, `description`, `authors`, `copyright`, `comments`, `creationTime`,
   `software`, `source`) + `values()` map; fluent setters, `put(key, value)` ignores null/blank/empty; `frozen()` deep
-  snapshot (arrays shared), `EMPTY`; mutating a frozen instance → `UnsupportedOperationException`.
+  snapshot (arrays shared), `EMPTY`; mutating a frozen instance → `UnsupportedOperationException`. The normalized string
+  fields are trimmed and drop C0/C1 control characters (tab and line feed stay), the line and paragraph separators
+  and every bidi control (U+061C, U+200E, U+200F, U+2028..U+202E, U+2066..U+2069); `values()` keeps the raw file strings.
 - `Encoder` (abstract): records `Video(codec, width, height, format, fps, quality, repeat)` (fps 1..1000, quality
   0..100, raw formats only) and `Audio(codec, sampleRate 4 k..384 k, channels 1..8, type, bitrate)`; `DEFAULT_QUALITY=50`;
   final `video(ByteBuffer, long ptsUs)` (exact `frameBytes()`, strictly increasing pts), `audio(ByteBuffer)` (whole
@@ -579,32 +583,49 @@ status queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. 
   h, x, y, rw, rh, ints, bytes)` hands off only the clipped rectangle as little-endian BGRA (full rows as one copy),
   every other pixel keeps the previous hand-off), `Limits` (`MAX_DIM=16_384`, `MAX_PIXELS=1<<26`, `fits(w,h)`, `MAX_FRAMES=4_096` frames per pass shared by
   GIF/APNG/WebP, `delay(ms)` the browser floor `≤10 ms → 100 ms` of every multi-frame animation),
-  `Tiff.orientation(byte[])`, `Xmp.read(metadata, bytes)` (string-search parser, `MAX_VALUES=64`, `MAX_VALUE_LENGTH=4096`).
+  `Tiff.orientation(byte[])`, `Xmp.read(metadata, bytes)` (string-search parser, `MAX_VALUES=64`, `MAX_VALUE_LENGTH=4096`),
+  `Lookahead<J, R>(depth, Work)` (frames decoded ahead: one static pool of `ThreadTool.baseThreads()` daemon threads
+  `Codec-Lookahead-N`, lent only while idle through a `Semaphore` (a job never queues for a thread), each job at the
+  priority of the thread that offered it; `depth(frameBytes) = min(MAX_DEPTH=4, threads, AHEAD_BYTES=64 MiB / frameBytes)`;
+  `wants()` answers true for the frame due now and for one more ahead only while the depth allows it and a thread is idle,
+  `offer(job)` queues in frame order (the first job runs on the taker), `take()` returns the oldest result or rethrows
+  its `CodecException`/`RuntimeException`, `clear()` cancels the queued jobs, waits for the running ones and hands the
+  dropped jobs back so their scratch is recycled, `close()` is terminal, callable from any thread, and waits the same way;
+  after it `wants()` is false, offers are dropped and `take()` throws `ERR_LOOKAHEAD_CLOSED` (`ERR_LOOKAHEAD_CANCELLED`
+  when the close raced the take). ⚠ A `Work` touches only its job (source slice + scratch), never a reader field that
+  changes; locating, budgets, caps, composition and `changed(...)` stay on the reader thread in frame order).
   ↪ An animated reader hands off the rectangle the previous disposal changed and the frame rectangle with one
   `Canvas.write` each (never their bounding box, which two distant rectangles would blow up to the canvas); the first
   frame of a pass and the first frame after `rewind()` write the whole canvas.
 - Exceptions: `CodecException extends IOException` (sealed, malformed or over budget) permits
   `UnsupportedFormatException` (valid but unsupported).
 
-### 6.2 Readers (`api/codecs/readers`, all `public final ... extends ImageReader`, single-threaded)
+### 6.2 Readers (`api/codecs/readers`, all `public final ... extends ImageReader`, one caller thread; GIF, APNG and animated WebP decode frames ahead through `Lookahead`)
 `decodedFormat()` is BGRA for PNG, GIF, Netpbm and WebP; JPEG yields GRAY for one-component images unless BGRA is
 requested, and SVG yields RGBA when RGBA is requested (everything else is converted by `ImageReader.next()`).
 - `PngReader` (PNG 3rd edition + APNG): constructor `scan()` (frame count/delays/repeat from `acTL`/`fcTL` without CRC),
   `parseUntilFirstFrame()`, skips the default image of an animated stream (an `IDAT` ahead of the first `fcTL`; an
   `fcTL` ahead of the `IDAT` makes it frame 0; the skipped default image is only CRC-checked, never copied or inflated),
-  validates bKGD against the palette. `decode()` checks the fcTL bounds, the declared frame count and
-  `Limits.MAX_FRAMES` per pass (`ERR_PNGREADER_FRAME_LIMIT`) before reading the frame, allocates the ARGB canvas and
-  its direct buffer on the first frame that carries data (a reader opened for its header costs nothing), then inflates
-  each `IDAT`/`fdAT` as it arrives straight from views of the source (`Inflater.setInput(ByteBuffer)`, one reused
-  `CRC32` per reader, no payload copy, no chunk list) into a stage of at most `STAGE_BYTES=256 KiB` that the scanlines
-  are copied from (row-sized inflate calls leave zlib's fast path), refuses more data than the frame needs
-  (`ERR_PNGREADER_INFLATE_OVERSIZE`), unfilters (None/Sub/Up/Average, branchless Paeth, Adam7), converts depths
+  validates bKGD against the palette. The locator `locate()` (reader thread, stream order) opens each frame with its
+  fcTL (bounds, declared frame count, `Limits.MAX_FRAMES` per pass `ERR_PNGREADER_FRAME_LIMIT`), walks its chunks up to
+  the next fcTL handling the metadata on the way (so `metadata()` may show chunks up to the depth early), sums the
+  `IDAT`/`fdAT` payloads and refuses a frame whose rows cannot inflate from them (deflate never passes 1032:1,
+  `ERR_PNGREADER_FRAME_CORRUPTED` "corrupted data", before any canvas or scratch exists), then allocates the ARGB canvas
+  and its direct buffer on the first frame that carries data (a reader opened for its header costs nothing). The job
+  (`Frame` record + `Scratch` with its own source views, `Inflater`, `CRC32`, stage, rows and frame pixels from the free
+  list) inflates the data chunks straight from views of the source (`Inflater.setInput(ByteBuffer)`, no payload copy, the
+  data CRC checked per chunk as it feeds when `failOnCorruptedData` was set at locate time) into a stage of at most
+  `STAGE_BYTES=256 KiB` that the scanlines are copied from (row-sized inflate calls leave zlib's fast path), refuses
+  more data than the frame needs (`ERR_PNGREADER_INFLATE_OVERSIZE`), unfilters (None/Sub/Up/Average, branchless Paeth, Adam7), converts depths
   1/2/4/8/16 (dedicated 16-bit writers read the high byte), applies an `int[256]` gamma LUT (`gAMA`/`sRGB`/`cICP`, only
-  when it differs from 2.2), optional bKGD flatten (`codecs.png.useBKGDChunk`). An APNG frame decodes into a packed
-  buffer sized to the frame (grown on a larger frame), then dispose (NONE/BACKGROUND/PREVIOUS, the PREVIOUS snapshot is
-  `Canvas.save` of the frame rectangle) and blend (SOURCE/OVER via `DataTool.blendOver`); the hand-off writes the
-  rectangle the previous disposal changed and the frame rectangle. Multi-frame delays go through `Limits.delay`. CRC mismatch →
-  `CodecException` when `codecs.png.failOnCorruptedData`, checked per data chunk as it inflates. Caps (every metadata
+  when it differs from 2.2), optional bKGD flatten (`codecs.png.useBKGDChunk`). A still image decodes straight into
+  the canvas on the reader thread; APNG frames decode ahead through the final `Lookahead` (depth from 4 bytes per canvas
+  pixel) into packed frame buffers, and `decode()` takes them in order under the `located` monitor (also held by
+  `rewind()` → `lookahead.clear()` and `dispose()` → `lookahead.close()`, then every `Inflater.end()`), then dispose
+  (NONE/BACKGROUND/PREVIOUS, the PREVIOUS snapshot is `Canvas.save` of the frame rectangle) and blend (SOURCE/OVER via
+  `DataTool.blendOver`); the hand-off writes the rectangle the previous disposal changed and the frame rectangle. A
+  frame that fails drops the frames located behind it, as a serial decode ends there. Multi-frame delays go through
+  `Limits.delay`. CRC mismatch → `CodecException` when `codecs.png.failOnCorruptedData`. Caps (every metadata
   path charged before its work): `MAX_ANCILLARY_CHUNKS=64` and `MAX_ANCILLARY_BYTES=4 MiB` (unknown chunks, sPLT at
   10/3 of its size, eXIf), `MAX_TEXT_ENTRIES=256` and `MAX_TEXT_BYTES=4 MiB` (tEXt, zTXt, iTXt, XMP; what inflated is
   charged as soon as it is read, even when it is blank or dropped, a failed inflate spends what it was allowed, a spent
@@ -616,18 +637,26 @@ requested, and SVG yields RGBA when RGBA is requested (everything else is conver
   sequence numbers are not enforced.
 - `GifReader` (GIF87a/89a): `ScreenDescriptor`, global `ColorTable`, constructor `scan()` (delays, NETSCAPE/ANIMEXTS
   loop → repeat `n+1`, 0 = forever; comments and application extensions → metadata, caps `MAX_METADATA_RECORDS=1_024`,
-  `MAX_METADATA_BYTES=8 MiB`). `hasMore()` walks blocks (`Limits.MAX_FRAMES` per pass); `decode()`: `ImageDescriptor`,
-  local table, sub-blocks, LZW (2..8 bit min code, 12-bit codes, the first code after a clear must be a literal so no
-  previous frame's entry is ever read, `ERR_GIFREADER_LZW_FIRST_CODE`): every dictionary string is a run
-  already written to the index scratch, stored as offset and length (`lzwOffset`/`lzwLength`), so a code is one copy
-  (by hand under `SHORT_RUN=16`, `System.arraycopy` above); the scratch is sized by `min(needed, dataBits / (minCode + 1)
-  * 4096)` and a stream that ends early paints only the indices it decoded (the rest of the frame keeps the canvas, like
+  `MAX_METADATA_BYTES=8 MiB`). `hasMore()` runs the locator `locate()` for the frame due now and the ones ahead: block
+  walk (`Limits.MAX_FRAMES` per pass, GCE), `ImageDescriptor`, local table, LZW minimum code size and the sub-block chain
+  walked and checked in place (no payload copy), kept in a `Frame` record; a walk error behind located frames waits for
+  the `hasNext()` that reaches it, a frame error travels with its record and throws from its `next()`. The LZW job
+  (`decompress`, static, any thread) reads the codes from a read-only slice of the chain skipping the size bytes, into a
+  `Scratch` (indices + offset/length tables) from the free list (2..8 bit min code, 12-bit codes, the first code after a
+  clear must be a literal so no previous frame's entry is ever read, `ERR_GIFREADER_LZW_FIRST_CODE`): every dictionary
+  string is a run already written to the index scratch, stored as offset and length, so a code is one copy (by hand
+  under `SHORT_RUN=16`, `System.arraycopy` above); the scratch is sized by `min(needed, dataBits / (minCode + 1) * 4096)`
+  and a stream that ends early paints only the indices it decoded (the rest of the frame keeps the canvas, like
   browsers). Per-pass decode budget: LZW indices ≤ `MAX_PIXELS + 2 × frames × canvas` (`ERR_GIFREADER_DECODE_BUDGET`),
-  because `readAll()` charges canvas bytes and a frame far larger than a tiny canvas would hide its work. The canvas and
+  charged in `decode()`, because `readAll()` charges canvas bytes and a frame far larger than a tiny canvas would hide its
+  work. A frame ahead that could break the budget or needs more indices than the canvas holds is located again when due,
+  and those wide frames share the one `wide` scratch, so frames ahead never multiply work or memory. The canvas and
   direct buffer are allocated on the first frame; disposal of the previous frame (2 → background/transparent, 3 → the
   packed `Canvas.save` snapshot of its rectangle), interlace passes, hand-off of the disposed rectangle and the frame
-  rectangle, delay `Limits.delay(cs * 10)`.
-  `dispose()` drops the canvas, snapshot, direct buffer and scratch. Errors are all `CodecException`.
+  rectangle, delay `Limits.delay(cs * 10)`. The `ahead` deque is also the monitor of the free list and `done` (held by
+  `hasMore()`, the take in `decode()`, `rewind()` and `dispose()`). `rewind()` clears the lookahead and recycles the
+  dropped frames' scratch; `dispose()` closes it and drops the canvas, snapshot, direct buffer and scratch. Errors are
+  all `CodecException`.
 - `NetpbmReader(ByteBuffer, version[, PixelFormat])`: P1..P6 plain/binary bitmap, grey and colour (maxval ≤ 65535 scaled
   to 8 bits) and P7 PAM tuple types `BLACKANDWHITE[_ALPHA]`, `GRAYSCALE[_ALPHA]`, `RGB[_ALPHA]` (others →
   `UnsupportedFormatException`); header caps 4 KiB plain / 64 KiB PAM; one image, no metadata. Nested
@@ -645,25 +674,35 @@ requested, and SVG yields RGBA when RGBA is requested (everything else is conver
 - `WebPReader`: RIFF chunks `VP8 ` (key frames only), `VP8L`, `VP8X` (+`ANIM`/`ANMF`, `ALPH`, `ICCP`, `EXIF`, `XMP`;
   ids in the nested `WebPReader.FourCC`);
   `Limits.fits` before allocation, `Limits.MAX_FRAMES` per pass, `MAX_METADATA_BYTES=8 MiB` (an EXIF prefix is only
-  skipped when it lies inside the chunk). One reused pixel array (it may be longer than the frame: consume
-  `width * height`, never the length) and one `VP8LossyDecoder` instance per reader serve every frame and replay
-  (`decodeBitstream`). A still decodes once into its direct buffer, drops the decode state and replays the same bytes.
-  Animation: per `ANMF` the frame decodes before the canvas exists (a refused first frame costs only its own decode),
-  then blend (`DataTool.blendOver`) or copy into the canvas, hand-off of the rectangle the previous disposal cleared and
-  the frame rectangle, dispose-to-transparent after writing, delay `Limits.delay`; ⚠ `ANIM` background colour is never
-  applied and `rewind()` starts transparent. EXIF orientation (VP8X only) is applied by `handOff`, which scatters each
+  skipped when it lies inside the chunk). The nested `Frame` is both the job and its scratch: `parse()` checks the ANMF
+  header and finds the bitstream and ALPH sub-chunks (a header error travels with the frame), `decode()` runs the VP8L
+  or VP8 bitstream plus ALPH into its reused pixel array (it may be longer than the frame: consume `width * height`,
+  never the length) with its own `VP8LosslessDecoder`, `VP8LossyDecoder` and `AlphaDecoder` instances. A still decodes
+  once on the reader thread into its direct buffer, drops the decode state and replays the same bytes. Animation: the
+  locator finds each `ANMF` in order (frame cap per pass) and offers its `Frame` from the free list to the `Lookahead`
+  (depth from `FRAME_SCRATCH_BYTES=11` per canvas pixel, ALPH always counted), a chunk-walk error behind located frames
+  waits for the `hasMore()` that reaches it; `compose()` takes frames in order, charges their zero-bit fill per pass
+  (`MAX_PASS_FILL_PIXELS = 4 × VP8LosslessDecoder.MAX_FILL_PIXELS` = 64 Mpx, `ERR_WEBPREADER_FILL_BUDGET` "lower the
+  resolution of the animation"), allocates the canvas on the first frame it composes (a refused first frame costs only
+  its own decode), then blend (`DataTool.blendOver`) or copy into the canvas, hand-off of the rectangle the previous
+  disposal cleared and the frame rectangle, dispose-to-transparent after writing, delay `Limits.delay`, and recycles
+  the `Frame`. `rewind()` clears the lookahead and recycles the dropped frames; `dispose()` closes it and drops every
+  reference without walking a collection. ⚠ The VP8 repair latch is shared by the frames decoding at once, so a broken
+  partition may log once per frame in flight. ⚠ `ANIM` background colour is never applied and `rewind()` starts
+  transparent. EXIF orientation (VP8X only) is applied by `handOff`, which scatters each
   changed rectangle into the delivered buffer with the `DataTool.orient` mapping, so a small frame never re-orients the
   canvas and a still is oriented once. `FourCC` names print bytes outside printable ASCII as `?`. `dispose()` drops the
   pixels, decoder, canvas and direct buffers.
-  `webp/lossless/VP8LosslessDecoder.decode(data, w, h, reuse)` returns `reuse` when it holds `w * h` pixels, else an
-  exact fresh array (transforms PREDICTOR/COLOR/SUBTRACT_GREEN (SWAR)/COLOR_INDEXING each at most once, as the nested
+  `webp/lossless/VP8LosslessDecoder` is a reusable instance: `decode(data, w, h, reuse)` returns `reuse` when it holds
+  `w * h` pixels, else an exact fresh array, and `fill()` reports the output pixels the latest decode admitted only
+  through the zero-bit fill allowance (transforms PREDICTOR/COLOR/SUBTRACT_GREEN (SWAR)/COLOR_INDEXING each at most once, as the nested
   `VP8LosslessDecoder.Transform`, the palette unpacking in place; colour cache 1..11 bits; meta prefix image with the
   group looked up only when the block changes; one package-private `HuffmanDecoder` instance per decode holding the
   scratch and `MAX_TABLE_ENTRIES=1<<22`; package-private `HuffmanTable` is libwebp's two-level table (8-bit root,
   second-level tables, O(n) build) building the nested `VP8LosslessDecoder.HuffmanGroup`; groups no block names are
   parsed and dropped; `LZ77` distance map, inline fill for distance 1; bounds `MAX_GROUPS=4_096`,
   `MIN_GROUP_BITS=20`, and the feasibility bound `declared > (bits + 1) × MAX_PIXELS_PER_BIT(410) + fill allowance`
-  counted in output pixels after palette unpacking, `MAX_FILL_PIXELS=1<<24`); `webp/lossy/VP8LossyDecoder` is a
+  counted in output pixels after palette unpacking, public `MAX_FILL_PIXELS=1<<24`); `webp/lossy/VP8LossyDecoder` is a
   reusable instance, `decode(data, w, h, warned, reuse)` (RFC 6386 key frames, bit-exact with FFmpeg's VP8 decoder:
   partition 0 floor `mbW × mbH ≤ 4 × p0Sz` before any plane exists (`ERR_VP8_DECODER_PARTITION_0_SMALL`),
   segmentation, `VP8BoolDecoder` over a `byte[]` with a 64-bit window refilled 7 bytes at a time and the
@@ -671,8 +710,10 @@ requested, and SVG yields RGBA when RGBA is requested (everything else is conver
   DC-only shortcuts, loop filter clamped as RFC 6386 `common_adjust` and off at frame level 0, filtered one macroblock
   row behind decoding and converted to BGRA rows as soon as they are final through a `CLIP` table indexed by the biased
   `(luma + chroma) >> 8`; planes and per-macroblock state are grown and
-  reused across calls; `codecs.vp8.brokenTokens` tolerates bad partition sizes); `AlphaDecoder.decode/applyAlpha(int[],
-  byte[])` (raw or VP8L-compressed alpha, filters none/horizontal/vertical/gradient).
+  reused across calls; `codecs.vp8.brokenTokens` tolerates bad partition sizes); `AlphaDecoder` is a reusable instance
+  whose `decode(data, w, h)` returns the first `w * h` bytes of a plane it grows and reuses (raw or VP8L-compressed alpha
+  through its own `VP8LosslessDecoder`, filters none/horizontal/vertical/gradient), `fill()` the zero-bit fill of the
+  latest decode, and static `applyAlpha(argb, alpha, count)`.
 - `svg/SvgReader`: StAX parse (`SvgParser`: external entities disabled, empty resolver for DTDs, every JDK entity,
   depth and attribute limit pinned because Java 24 changed the defaults (`maxElementDepth=0` leaves nesting to
   `MAX_DEPTH`), `MAX_ELEMENTS=100_000`, `MAX_ATTR_CHARS=1_000_000`, `MAX_DOC_CHARS=16_000_000`), `SvgDocument` (viewBox, intrinsic size,
@@ -1137,7 +1178,8 @@ requested, and SVG yields RGBA when RGBA is requested (everything else is conver
      frame-sized direct buffers reused last-in first-out, `IN_FLIGHT_KEEP=2`; `copyFrame` fills an unscaled buffer
      through `ImageReader.copyTo`, and the `copies` identity map remembers the reader frame each owned buffer holds, so a
      reused buffer takes only what changed since, cleared when the reader changes), decode permits shared across players (`DECODE_PERMITS =
-     Semaphore(max(2, baseThreads))`), hot `scale`/`lod`, seek by decoding forward from frame 0 (`reader.reset()` or
+     Semaphore(max(2, baseThreads))`; the frames a permitted reader decodes ahead run on the shared `Lookahead` pool of
+     another `baseThreads` threads), hot `scale`/`lod`, seek by decoding forward from frame 0 (`reader.reset()` or
      reopen), frame stepping while paused, BUFFERING refills, repeat by reopening.
 - Locks: `signals` (status writes, triggers, `prepareActive`), `clock` (passive clock pair; order `clock` → `signals`),
   `releaseLock`; `lifecycleSerial` makes stale passes unable to publish status.
@@ -1788,7 +1830,7 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
       `StreamablePlatform` 2310-2319, `TikTokPlatform` 2320-2349, `TwitchPlatform` 2350-2379, `TwitterPlatform`
       2380-2389, `VidLiiPlatform` 2390-2399, `WebRequests` 2400-2409, `YouTubePlatform` 2410-2429, `YtDlpPlatform`
       2430-2459.
-  - `api/codecs` 4000-7999 (next 5290): `BcReader` 4000-4009, `CodecsAPI` 4010-4039, `DownscaleFilter` 4040-4049,
+  - `api/codecs` 4000-7999 (next 5300): `BcReader` 4000-4009, `CodecsAPI` 4010-4039, `DownscaleFilter` 4040-4049,
     `Encoder` 4050-4109, `ImageData` 4110-4139, `ImageMetadata` 4140-4149, `ImageReader` 4150-4169; subfolders:
     - `common/dds`: `DdsHeader` 4170-4209.
     - `common/gif`: `ColorTable` 4210-4219, `GraphicExtension` 4220-4229, `ImageDescriptor` 4230-4239,
@@ -1802,6 +1844,7 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
       empty since 3.0.4 dropped its byte limit).
     - `encoders`: `AnimationEncoder` 4650-4659, `FFEncoder` 4660-4699, `GifEncoder` 4700-4709, `PngEncoder` 4710-4719,
       `FFTranscoder` 5230-5289 (added later, so its block follows the last one of the range).
+    - `common`: `Lookahead` 5290-5299 (added later, after `FFTranscoder`).
     - `readers`: `GifReader` 4720-4749, `JpegReader` 4750-4869, `NetpbmReader` 4870-4919, `PngReader` 4920-4999,
       `WebPReader` 5000-5039.
     - `readers/svg`: `Path` 5040-5049, `PathParser` 5050-5059, `SvgColor` 5060-5069, `SvgDocument` 5070-5079,
@@ -1852,7 +1895,10 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
   `NetworkAPITest.main` (`host`: a dedicated server that starts the file server reports `serverEnabled()` at once).
   `PlatformSmokeTest` is a manual network harness with a `main`, not a JUnit test: it resolves the links it is given
   through `PlatformAPI.fetch` and prints their sources.
-- Test classes by area: codecs `CodecsApiContractTest`, `ImageDataTest`, `ImageMetadataTest`, `MediaTypeSniffTest`,
+- Test classes by area: codecs `CodecsApiContractTest`, `ImageDataTest`, `ImageMetadataTest`, `ImageReaderTest`
+  (`copyTo` of every age in BGRA, RGBA and GRAY across resets, partial and disposal copies, refusals, a close landing
+  in `hasMore()`), `LookaheadTest` (order, failures in place, depth 0 inline, offerer priority, `clear()`/`close()`
+  waiting for running jobs), `MediaTypeSniffTest`,
   `ScanTest`, `PentestTest` (hostile corpus; every refusal must start with the `(wm_err:NNNN)` of the guard its
   fixture targets, and an accepted file must decode or lose only the chunk under attack), `BcReaderTest`,
   `DdsHeaderTest`, PNG/GIF `ChunkContractTest`,
