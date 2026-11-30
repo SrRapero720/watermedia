@@ -36,8 +36,9 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 /**
  * Verifies the RFC 6386 VP8 key-frame decoder: the lossy fixtures decode to the planes of FFmpeg's libvpx-exact VP8
  * decoder (pinned by hash), the loop filter clamps its steps and stays off at frame level 0, block contexts follow the
- * token position, a partition 0 too small for its macroblocks is refused before any plane exists, token partitions are
- * sliced, refused and repaired as configured, and one instance decodes frames of any size in turn.
+ * token position, a partition 0 too small for its macroblocks is refused before any plane exists, a cut, mis-started or
+ * overrun header is refused at its own check, token partitions are sliced, refused and repaired as configured, and one
+ * instance decodes frames of any size in turn.
  *
  * <p>Crafted frames are mosaics: every macroblock is I4x4 with its sixteen subblocks B_DC predicted and one DC token
  * that turns the prediction into the subblock's target luma, so every 4x4 subblock is flat and the pixels before and
@@ -446,6 +447,70 @@ public class VP8LossyDecoderTest {
                     assertThrows(CodecException.class, () -> decode(floor, false, new boolean[1])).getMessage());
             final long allocated = threads.getCurrentThreadAllocatedBytes() - before;
             assertTrue(allocated < MAX_REFUSAL_BYTES, () -> "both refusals allocated " + allocated + " bytes");
+        }
+    }
+
+    @Nested
+    @DisplayName("Header refusals")
+    class Refusals {
+
+        @Test
+        @DisplayName("A frame shorter than the 10-byte key frame header is refused, the bare header passes on")
+        void shortFrame() {
+            // A CUT FRAME HAS NO SIZE FIELDS, SO THE CONTAINER SIZE IS PASSED STRAIGHT TO THE DECODER
+            final byte[] bare = Floor.header(16, 16, 0);
+            for (final int length: new int[] {0, 9})
+                assertEquals("(wm_err:5208) Failed to read the VP8 frame header due to small frame",
+                        assertThrows(CodecException.class, () -> new VP8LossyDecoder().decode(ByteBuffer.wrap(Arrays.copyOf(bare, length)), 16, 16, new boolean[1], null)).getMessage(), length + " bytes");
+            assertEquals("(wm_err:5211) Failed to decode the VP8 frame due to partition 0 too small for its macroblocks: 0 bytes for 1x1 macroblocks",
+                    assertThrows(CodecException.class, () -> decode(bare)).getMessage(), "10 bytes");
+        }
+
+        @Test
+        @DisplayName("A key frame whose start code differs from 9D 01 2A in any of its three bytes is refused")
+        void startCode() {
+            for (int i = 0; i < 3; i++) {
+                final byte[] frame = Floor.header(16, 16, 2);
+                frame[3 + i] ^= 1;
+                assertEquals("(wm_err:5209) Failed to read the VP8 frame header due to invalid start code",
+                        assertThrows(CodecException.class, () -> decode(frame)).getMessage(), "start code byte " + i);
+            }
+        }
+
+        @Test
+        @DisplayName("Strict mode refuses a partition 0 declared past the chunk end, an exact fit passes on")
+        void partition0Overrun() {
+            final byte[] exact = Floor.header(16, 16, 2);
+            final byte[] cut = Arrays.copyOf(exact, exact.length - 1);
+            assertEquals("(wm_err:5203) Failed to decode the VP8 frame due to broken partition 0: declared 2 bytes, chunk has 1",
+                    assertThrows(CodecException.class, () -> decode(cut, false, new boolean[1])).getMessage());
+            // A ZEROED PARTITION 0 CODES ONE TOKEN PARTITION, WHICH THE FRAME LACKS
+            assertEquals("(wm_err:5207) Failed to read the VP8 token partition 0 due to broken size: only 0 bytes",
+                    assertThrows(CodecException.class, () -> decode(exact, false, new boolean[1])).getMessage());
+        }
+
+        @Test
+        @DisplayName("A partition 0 of one byte is refused by its bool decoder, also when repair mode clamps a longer one to it")
+        void onePartition0Byte() {
+            // ONE MACROBLOCK NEEDS A QUARTER BYTE, SO THE FLOOR LETS A 1-BYTE PARTITION 0 REACH THE BOOL DECODER
+            assertEquals("(wm_err:5190) Failed to create the VP8 bool decoder due to small buffer",
+                    assertThrows(CodecException.class, () -> decode(Floor.header(16, 16, 1), false, new boolean[1])).getMessage(), "declared 1 byte");
+            final byte[] cut = Arrays.copyOf(Floor.header(16, 16, 2), 11);
+            final boolean[] warned = new boolean[1];
+            assertEquals("(wm_err:5190) Failed to create the VP8 bool decoder due to small buffer",
+                    assertThrows(CodecException.class, () -> decode(cut, true, warned)).getMessage(), "declared 2 bytes, clamped to 1");
+            assertTrue(warned[0], "the clamp is reported");
+        }
+
+        @Test
+        @DisplayName("A partition 0 whose bools all decode true runs out inside the compressed header and is refused")
+        void headerEof() {
+            // 0xFF00 SITS AT THE UPPER END OF THE INITIAL RANGE: EVERY TRUE KEEPS THAT END AND THE ZERO PADDING NEVER LEAVES IT,
+            // SO ALL 1056 PROBABILITY UPDATES READ THEIR 8-BIT VALUES, ABOUT 2 KB OUT OF A 2-BYTE PARTITION
+            final byte[] frame = Floor.header(16, 16, 2);
+            frame[10] = (byte) 0xFF;
+            assertEquals("(wm_err:5204) Failed to decode the VP8 frame due to truncated bitstream, bool decoder ran past partition 0 end",
+                    assertThrows(CodecException.class, () -> decode(frame)).getMessage());
         }
     }
 
