@@ -14,10 +14,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies {@link ImageMetadata} invariants: the read-only {@code EMPTY} singleton, empty-collection accessors (never
- * {@code null}), and the blank and empty filtering of {@code put()} and the setters, which trim what they keep.
+ * {@code null}), the blank and empty filtering of {@code put()} and the setters, which trim what they keep, and the
+ * control and bidi characters the normalized fields drop.
  */
 @DisplayName("ImageMetadata")
 public class ImageMetadataTest {
+    // BUILT FROM CODE POINTS SO THE SOURCE FILE ITSELF CARRIES NO DIRECTION OVERRIDE
+    private static final char RLO = (char) 0x202E;
+    private static final char PDF = (char) 0x202C;
 
     @Test
     @DisplayName("EMPTY refuses every change and reports itself empty")
@@ -64,11 +68,11 @@ public class ImageMetadataTest {
         // AN ANSI ESCAPE, A CARRIAGE RETURN, A C1 CONTROL AND A RIGHT-TO-LEFT OVERRIDE AROUND REAL TEXT
         final ImageMetadata md = new ImageMetadata()
                 .title("\u001B[31mRed\u001B[0m title\r")
-                .author("‮evil‬ name")
+                .author(RLO + "evil" + PDF + " name")
                 .comment("line one\nline\ttwo\u0085");
         assertEquals("[31mRed[0m title", md.title(), "the escape and carriage return are gone");
         assertEquals(List.of("evil name"), md.authors(), "the bidi override and its pop are gone");
         assertEquals(List.of("line one\nline\ttwo"), md.comments(), "line feeds and tabs stay, the C1 control goes");
-        assertNull(new ImageMetadata().title("\u0000\u001B‮").title(), "a value made only of controls is dropped");
+        assertNull(new ImageMetadata().title("\u0000\u001B" + RLO).title(), "a value made only of controls is dropped");
     }
 }
