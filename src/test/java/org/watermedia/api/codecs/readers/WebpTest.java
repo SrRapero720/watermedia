@@ -1,5 +1,6 @@
 package org.watermedia.api.codecs.readers;
 
+import com.sun.management.ThreadMXBean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Nested;
@@ -20,6 +21,7 @@ import org.watermedia.tools.DataTool;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.management.ManagementFactory;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -39,8 +41,9 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
 /**
  * Verifies the WebP decoder: lossless and lossy stills against {@code dwebp} PAM references, reset() replays of the
- * animated fixtures and one still per codec, EXIF orientation, and the container rules (metadata, loop count, still
- * animations, the RIFF bound and an unpadded final chunk).
+ * animated fixtures and one still per codec, EXIF orientation, the container rules (metadata, loop count, still
+ * animations, the RIFF bound and an unpadded final chunk), and animations decoded ahead (the same frames through
+ * {@code next()} and {@code readAll()}, mixed frames composed as their stills, alpha scratch reused across passes).
  *
  * <p>Every still decodes through the no-arg overload into {@link PixelFormat#BGRA}, the native layout of every WebP
  * shape. Lossless stills match their references exactly. VP8 decoding itself is bit-exact (RFC 6386), so lossy stills
@@ -94,6 +97,27 @@ public class WebpTest {
         if (extended) chunks[8] |= 0x08;
         final byte[] tag = ImageBytes.webpChunk("EXIF", exif);
         return extended ? ImageBytes.riff(chunks, tag) : ImageBytes.riff(ImageBytes.webpChunk("VP8X", ImageBytes.vp8x(0x08, width, height)), chunks, tag);
+    }
+
+    // THE FIRST CHUNK WITH THE GIVEN FOURCC, ITS HEADER AND PAD BYTE INCLUDED
+    private static byte[] chunkOf(final byte[] webp, final int fourCC) {
+        final int at = indexOf(webp, fourCC);
+        final int size = ByteBuffer.wrap(webp).order(ByteOrder.LITTLE_ENDIAN).getInt(at + 4);
+        return Arrays.copyOfRange(webp, at, at + 8 + ((size + 1) & ~1));
+    }
+
+    // A 40 MS ANMF FRAME AT (x, y) THAT REPLACES WHAT IT COVERS: NO BLEND, NO DISPOSAL
+    private static byte[] anmf(final int x, final int y, final int width, final int height, final byte[]... subChunks) {
+        final ImageBytes body = new ImageBytes().le24(x / 2).le24(y / 2).le24(width - 1).le24(height - 1).le24(40).u8(0x02);
+        for (final byte[] sub: subChunks) body.raw(sub);
+        return ImageBytes.webpChunk("ANMF", body.bytes());
+    }
+
+    // HEAP EVERY LIVE THREAD ALLOCATED SO FAR, THE SHARED CODEC THREADS INCLUDED
+    private static long allocated(final ThreadMXBean threads) {
+        long sum = 0L;
+        for (final long bytes: threads.getThreadAllocatedBytes(threads.getAllThreadIds())) if (bytes > 0L) sum += bytes;
+        return sum;
     }
 
     private static List<Path> listWebp(final Path dir) {
@@ -309,6 +333,97 @@ public class WebpTest {
                 assertArrayEquals(xmp, (byte[]) reader.metadata().value(CodecsAPI.METAKEY_XMP));
                 assertEquals(image.frames().length, reader.readAll().frames().length, "frames");
             }
+        }
+    }
+
+    @Nested
+    @DisplayName("Frames decoded ahead")
+    class Ahead {
+
+        @Test
+        @DisplayName("An animation decodes the same frames through next() and through readAll() after a reset() in the middle of a pass")
+        void nextAndReadAllAgree() throws IOException {
+            for (final byte[] file: List.of(Fixtures.readAll(Fixtures.WEBP_ANIMATED), Mixed.build().file())) {
+                try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(file))) {
+                    final List<ByteBuffer> streamed = new ArrayList<>();
+                    final List<Long> delays = new ArrayList<>();
+                    while (reader.hasNext()) {
+                        final ByteBuffer frame = reader.next();
+                        streamed.add(ByteBuffer.allocate(frame.remaining()).put(frame.duplicate()).flip());
+                        delays.add(reader.delay());
+                    }
+                    assertTrue(reader.reset(), "an animation rewinds");
+                    for (int f = 0; f < 5; f++) reader.next();
+                    assertTrue(reader.reset(), "a pass rewinds in the middle");
+                    final ImageData all = reader.readAll();
+                    assertEquals(streamed.size(), all.frames().length, "frames");
+                    for (int f = 0; f < streamed.size(); f++) {
+                        assertEquals(streamed.get(f), all.frames()[f], "frame " + f);
+                        assertEquals(delays.get(f), all.delays()[f], "delay " + f);
+                    }
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("Lossy frames with compressed and raw ALPH planes, lossless frames and smaller frames at offsets compose exactly as their stills")
+        void mixedFramesMatchTheirStills() throws IOException {
+            final Mixed mixed = Mixed.build();
+            final ImageData image = CodecsAPI.decode(mixed.file());
+            assertEquals(mixed.expected().size(), image.frames().length, "frames");
+            for (int f = 0; f < image.frames().length; f++) assertArrayEquals(mixed.expected().get(f), PamImage.argb(image, f), "frame " + f);
+        }
+
+        @Test
+        @DisplayName("A later pass of an animation with ALPH planes decodes into the scratch of the earlier ones, far below a plane per frame")
+        void alphaScratchReused() throws IOException {
+            final ThreadMXBean threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+            try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(Mixed.build().file()))) {
+                for (int pass = 0; pass < 2; pass++) {
+                    while (reader.hasNext()) reader.next();
+                    assertTrue(reader.reset(), "pass " + pass + " rewinds");
+                }
+                final long before = allocated(threads);
+                while (reader.hasNext()) reader.next();
+                final long spent = allocated(threads) - before;
+                // A FRESH PLANE PER FRAME AND THE VP8L PIXELS OF EVERY COMPRESSED ONE COST 11 MB A PASS, THE REUSED SCRATCH ABOUT 1 MB
+                assertTrue(spent < Mixed.MAX_PASS_BYTES, () -> "a later pass allocated " + spent + " bytes");
+            }
+        }
+    }
+
+    // AN 800x600 ANIMATION MIXING LOSSY FRAMES UNDER COMPRESSED AND RAW ALPH PLANES, LOSSLESS FRAMES AND SMALLER FRAMES AT
+    // OFFSETS, WITH THE CANVAS EACH FRAME LEAVES, COMPOSED FROM THE STILLS THE FRAMES CAME FROM
+    private record Mixed(byte[] file, List<int[]> expected) {
+        private static final long MAX_PASS_BYTES = 2L << 20;
+
+        static Mixed build() throws IOException {
+            final byte[] lossy = Fixtures.readAll(Fixtures.WEBP_LOSSY_DIR.resolve("3.webp"));
+            final byte[] lossless = Fixtures.readAll(Fixtures.WEBP_LOSSLESS_DIR.resolve("3.webp"));
+            final byte[] small = Fixtures.readAll(Fixtures.WEBP_LOSSY_DIR.resolve("1.webp"));
+            final int[] lossyPixels = PamImage.argb(CodecsAPI.decode(lossy), 0);
+            final int[] losslessPixels = PamImage.argb(CodecsAPI.decode(lossless), 0);
+            final int[] smallPixels = PamImage.argb(CodecsAPI.decode(small), 0);
+            // THE ALPHA THE COMPRESSED PLANE OF THE LOSSY STILL DECODES TO, AS A RAW PLANE (HEADER 0: NO COMPRESSION, NO FILTER)
+            final ImageBytes raw = new ImageBytes().u8(0x00);
+            for (final int argb: lossyPixels) raw.u8(argb >>> 24);
+
+            record Piece(byte[] chunk, int[] pixels, int x, int y, int width, int height) {}
+            final Piece compressed = new Piece(anmf(0, 0, 800, 600, chunkOf(lossy, FourCC.ALPH), chunkOf(lossy, FourCC.VP8)), lossyPixels, 0, 0, 800, 600);
+            final Piece opaque = new Piece(anmf(0, 0, 800, 600, chunkOf(lossless, FourCC.VP8L)), losslessPixels, 0, 0, 800, 600);
+            final Piece uncompressed = new Piece(anmf(0, 0, 800, 600, ImageBytes.webpChunk("ALPH", raw.bytes()), chunkOf(lossy, FourCC.VP8)), lossyPixels, 0, 0, 800, 600);
+            final Piece corner = new Piece(anmf(0, 0, 400, 301, chunkOf(small, FourCC.ALPH), chunkOf(small, FourCC.VP8)), smallPixels, 0, 0, 400, 301);
+            final Piece inside = new Piece(anmf(200, 150, 400, 301, chunkOf(small, FourCC.ALPH), chunkOf(small, FourCC.VP8)), smallPixels, 200, 150, 400, 301);
+
+            final ImageBytes chunks = new ImageBytes().raw(ImageBytes.webpChunk("VP8X", ImageBytes.vp8x(0x12, 800, 600))).raw(ImageBytes.webpChunk("ANIM", new byte[6]));
+            final int[] canvas = new int[800 * 600];
+            final List<int[]> expected = new ArrayList<>();
+            for (final Piece piece: List.of(compressed, opaque, uncompressed, corner, inside, opaque, corner, compressed, uncompressed, inside, opaque, compressed)) {
+                chunks.raw(piece.chunk());
+                for (int y = 0; y < piece.height(); y++) System.arraycopy(piece.pixels(), y * piece.width(), canvas, (piece.y() + y) * 800 + piece.x(), piece.width());
+                expected.add(canvas.clone());
+            }
+            return new Mixed(ImageBytes.riff(chunks.bytes()), expected);
         }
     }
 }

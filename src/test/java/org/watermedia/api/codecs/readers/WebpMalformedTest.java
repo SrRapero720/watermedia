@@ -5,14 +5,20 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.watermedia.api.codecs.CodecException;
+import org.watermedia.api.codecs.CodecsAPI;
+import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.UnsupportedFormatException;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.ImageBytes;
+import org.watermedia.test.support.ImageBytes.Bits;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Random;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -23,12 +29,16 @@ import static org.watermedia.test.support.ImageBytes.webpChunk;
 
 /**
  * Verifies crafted and corrupted WebP files: canvas and frame geometry that disagrees with the bitstream, an oversized
- * ANMF sub-chunk, the per-pass frame cap and the pixel cap all fail as a clean, named {@link CodecException}, never as
- * an unchecked exception, an {@link OutOfMemoryError} or a hang, while valid features the decoder lacks surface as
- * {@link UnsupportedFormatException}.
+ * ANMF sub-chunk, the per-pass frame cap, the per-pass zero-bit fill budget and the pixel cap all fail as a clean, named
+ * {@link CodecException}, never as an unchecked exception, an {@link OutOfMemoryError} or a hang, while valid features
+ * the decoder lacks surface as {@link UnsupportedFormatException}. A frame that fails while it decodes ahead fails at
+ * its own call, and a close racing the decoding thread ends it with an {@link IllegalStateException} only.
  */
 @DisplayName("WebP malformed inputs")
 public class WebpMalformedTest {
+    // 1024x1024 OF TRANSPARENT BLACK FROM THREE BODY BYTES: NO TRANSFORM, CACHE OR META CODES AND FIVE ONE-SYMBOL CODES IN
+    // 23 BITS, SO THE BITS BOUND (1 + 1) * 410 = 820 PIXELS AND THE FILL ALLOWANCE ADMITS THE OTHER 1047756
+    private static final byte[] ZERO_BIT_FILL = new ImageBytes().u8(0x2F).le32(1_023 | 1_023 << 14).raw(0x88, 0x88, 0x08).bytes();
 
     // UTILITY
     // A SQUARE ANIMATED VP8X CANVAS WITH ITS ANIM CHUNK, THEN ONE ANMF CHUNK REPEATED; THE CHUNKS ONLY, NO RIFF PREAMBLE
@@ -41,6 +51,26 @@ public class WebpMalformedTest {
     // 16-BYTE ANMF HEADER FOR A FRAME AT THE ORIGIN: MINUS-ONE 24-BIT SIZES, A 10 MS DURATION AND BLEND WITHOUT DISPOSAL
     private static byte[] anmfHeader(final int width, final int height) {
         return new ImageBytes().le24(0).le24(0).le24(width - 1).le24(height - 1).le24(10).u8(0).bytes();
+    }
+
+    // A VP8L BITSTREAM OF ONE OPAQUE COLOR: NO TRANSFORM, CACHE OR META CODES, THEN GREEN, RED, BLUE AND ALPHA AS ONE 8-BIT
+    // SYMBOL EACH AND A ONE-SYMBOL DISTANCE CODE
+    private static byte[] solid(final int size, final int rgb) {
+        final Bits bits = new Bits().put(0, 3);
+        for (final int symbol: new int[] { (rgb >> 8) & 0xFF, (rgb >> 16) & 0xFF, rgb & 0xFF, 0xFF }) bits.put(1, 1).put(0, 1).put(1, 1).put(symbol, 8);
+        bits.put(1, 1).put(0, 1).put(0, 1).put(0, 1);
+        return new ImageBytes().u8(0x2F).le32((size - 1) | (size - 1) << 14).raw(bits.bytes()).bytes();
+    }
+
+    // THE ARGB OF THE FIRST PIXEL OF A DELIVERED BGRA FRAME
+    private static int firstPixel(final ByteBuffer frame) {
+        return frame.duplicate().order(ByteOrder.LITTLE_ENDIAN).getInt(0);
+    }
+
+    // BUSY WAIT, SO A CLOSE LANDS ANYWHERE IN THE DECODING THREAD'S PASS WITHOUT THE SCHEDULER'S SLEEP GRANULARITY
+    private static void spin(final long nanos) {
+        final long end = System.nanoTime() + nanos;
+        while (System.nanoTime() < end) Thread.onSpinWait();
     }
 
     // CHUNK STREAM OF A REAL FIXTURE (EVERYTHING PAST THE 12-BYTE RIFF????WEBP PREAMBLE)
@@ -137,6 +167,143 @@ public class WebpMalformedTest {
             try (final WebPReader reader = new WebPReader(ByteBuffer.wrap(animation(frame, 1, 4_097)))) {
                 assertEquals("(wm_err:5007) Failed to read the WEBP animation due to frame count over the limit: 4097 (max 4096)",
                         assertThrows(CodecException.class, reader::readAll).getMessage());
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Frames decoded ahead")
+    class Ahead {
+
+        // THE OPAQUE COLOR OF FRAME f
+        private static int color(final int f) {
+            return 0xFF_00_00_00 | 0x10_20_30 * (f + 1);
+        }
+
+        // A 4x4 ANMF FRAME OF THE COLOR OF FRAME f
+        private static byte[] colorFrame(final int f) {
+            return webpChunk("ANMF", new ImageBytes().raw(anmfHeader(4, 4)).raw(webpChunk("VP8L", solid(4, color(f)))).bytes());
+        }
+
+        // FIVE 4x4 FRAMES OF OPAQUE COLORS WITH THE THIRD REPLACED, AS CHUNKS WITHOUT THE RIFF PREAMBLE
+        private static byte[] fiveFrames(final byte[] third) {
+            final ImageBytes out = new ImageBytes().raw(webpChunk("VP8X", vp8x(0x02, 4, 4))).raw(webpChunk("ANIM", new byte[6]));
+            for (int f = 0; f < 5; f++) out.raw(f == 2 ? third : colorFrame(f));
+            return out.bytes();
+        }
+
+        // READS THE FIRST TWO FRAMES, THEN EXPECTS next() TO THROW message, AND THE TWO FRAMES AFTER IT TO DELIVER AS BEFORE
+        private static void failsAtThird(final byte[] chunks, final String message) throws IOException {
+            try (final WebPReader reader = new WebPReader(ByteBuffer.wrap(chunks))) {
+                for (int f = 0; f < 2; f++) {
+                    assertTrue(reader.hasNext(), "frame " + f + " is there");
+                    assertEquals(color(f), firstPixel(reader.next()), "frame " + f);
+                }
+                assertTrue(reader.hasNext(), "the broken frame is there");
+                assertEquals(message, assertThrows(CodecException.class, reader::next).getMessage());
+                for (int f = 3; f < 5; f++) assertEquals(color(f), firstPixel(reader.next()), "frame " + f);
+                assertFalse(reader.hasNext(), "five frames");
+            }
+        }
+
+        @Test
+        @DisplayName("A broken bitstream in frame 3 of 5 delivers frames 1 and 2 and throws from the next() of frame 3")
+        void bitstreamFailsInPlace() throws IOException {
+            final byte[] bad = solid(4, 0);
+            bad[0] = 0x2E;
+            failsAtThird(fiveFrames(webpChunk("ANMF", new ImageBytes().raw(anmfHeader(4, 4)).raw(webpChunk("VP8L", bad)).bytes())),
+                    "(wm_err:5014) Failed to read the VP8L header due to invalid signature");
+        }
+
+        @Test
+        @DisplayName("A broken ANMF header in frame 3 of 5 delivers frames 1 and 2 and throws from the next() of frame 3")
+        void headerFailsInPlace() throws IOException {
+            failsAtThird(fiveFrames(webpChunk("ANMF", new ImageBytes().raw(anmfHeader(8, 8)).raw(webpChunk("VP8L", solid(8, 0))).bytes())),
+                    "(wm_err:5009) Failed to read ANMF due to frame outside canvas: 8x8 at (0,0) on 4x4");
+        }
+
+        @Test
+        @DisplayName("A truncated chunk after frame 2 delivers frames 1 and 2 and throws from the hasNext() that reaches it")
+        void walkFailsInPlace() throws IOException {
+            // TWO FRAMES, THEN AN ANMF DECLARING 1000 BYTES WHERE 20 REMAIN, WHICH ENDS THE CHUNKS
+            final ImageBytes chunks = new ImageBytes().raw(webpChunk("VP8X", vp8x(0x02, 4, 4))).raw(webpChunk("ANIM", new byte[6]));
+            chunks.raw(colorFrame(0)).raw(colorFrame(1)).ascii("ANMF").le32(1_000).fill(0, 20);
+            try (final WebPReader reader = new WebPReader(ByteBuffer.wrap(chunks.bytes()))) {
+                for (int f = 0; f < 2; f++) {
+                    assertTrue(reader.hasNext(), "frame " + f + " is there");
+                    assertEquals(color(f), firstPixel(reader.next()), "frame " + f);
+                }
+                assertEquals("(wm_err:5012) Failed to read the WEBP chunk due to truncated data: ANMF declared 1000 bytes, 20 available",
+                        assertThrows(CodecException.class, reader::hasNext).getMessage());
+            }
+        }
+
+        @Test
+        @Timeout(60)
+        @DisplayName("close() while frames decode ahead ends the decoding thread with an IllegalStateException and nothing else")
+        void closeWhileDecodingAhead() throws Exception {
+            final byte[] file = Fixtures.readAll(Fixtures.WEBP_ANIMATED);
+            final Random random = new Random(42);
+            for (int round = 0; round < 300; round++) {
+                final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(file));
+                final AtomicReference<Throwable> failure = new AtomicReference<>();
+                // THE DECODING THREAD LOOPS THE ANIMATION UNTIL THE CLOSE STOPS IT
+                final Thread decoder = new Thread(() -> {
+                    try {
+                        while (true) {
+                            while (reader.hasNext()) reader.next();
+                            reader.reset();
+                        }
+                    } catch (final Throwable t) {
+                        failure.set(t);
+                    }
+                }, "WebpCloseRace");
+                decoder.start();
+                spin(random.nextInt(4_000_000));
+                reader.close();
+                decoder.join();
+                final Throwable thrown = failure.get();
+                final int at = round;
+                assertTrue(thrown instanceof IllegalStateException, () -> "round " + at + " ended with " + thrown);
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Fill budget")
+    class FillBudget {
+
+        @Test
+        @DisplayName("Zero-bit fills are capped at 64 megapixels per pass, refused at the frame past the budget, and reset() starts a new budget")
+        void zeroBitFills() throws IOException {
+            final byte[] frame = webpChunk("ANMF", new ImageBytes().raw(anmfHeader(1_024, 1_024)).raw(webpChunk("VP8L", ZERO_BIT_FILL)).bytes());
+            try (final WebPReader reader = new WebPReader(ByteBuffer.wrap(animation(frame, 1_024, 65)))) {
+                for (int pass = 0; pass < 2; pass++) {
+                    // 64 FILLS OF 1047756 PIXELS ARE 67056384, THE 65TH TAKES THE PASS TO 68104140
+                    for (int f = 0; f < 64; f++) reader.next();
+                    assertTrue(reader.hasNext(), "pass " + pass + " has a 65th frame");
+                    assertEquals("(wm_err:5017) Failed to decode the WEBP animation due to solid frames over the per-pass budget: 68104140 pixels (max 67108864), lower the resolution of the animation",
+                            assertThrows(CodecException.class, reader::next).getMessage(), "pass " + pass);
+                    assertTrue(reader.reset(), "pass " + pass + " rewinds");
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("A VP8L-compressed ALPH plane that fills from zero bits counts against the same budget")
+        void alphaPlaneFills() throws IOException {
+            // A 2500x1500 KEY FRAME UNDER A 4-BYTE ALPH (HEADER 0x01: VP8L, NO FILTER) FILLING 3750000 - 820 = 3749180 PIXELS
+            final byte[] still = Fixtures.readAll(Fixtures.WEBP_LOSSY_DIR.resolve("7.webp"));
+            final byte[] vp8 = Arrays.copyOfRange(still, 12, still.length);
+            final byte[] alph = webpChunk("ALPH", new byte[] { 0x01, (byte) 0x88, (byte) 0x88, 0x08 });
+            final byte[] frame = webpChunk("ANMF", new ImageBytes().raw(anmfHeader(2_500, 1_500)).raw(alph).raw(vp8).bytes());
+            final ImageBytes chunks = new ImageBytes().raw(webpChunk("VP8X", vp8x(0x12, 2_500, 1_500))).raw(webpChunk("ANIM", new byte[6]));
+            for (int f = 0; f < 18; f++) chunks.raw(frame);
+            try (final WebPReader reader = new WebPReader(ByteBuffer.wrap(chunks.bytes()))) {
+                // 17 PLANES ARE 63736060 PIXELS, THE 18TH TAKES THE PASS TO 67485240
+                for (int f = 0; f < 17; f++) assertEquals(0, firstPixel(reader.next()) >>> 24, "frame " + f + " is transparent");
+                assertEquals("(wm_err:5017) Failed to decode the WEBP animation due to solid frames over the per-pass budget: 67485240 pixels (max 67108864), lower the resolution of the animation",
+                        assertThrows(CodecException.class, reader::next).getMessage());
             }
         }
     }

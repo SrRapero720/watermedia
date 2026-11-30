@@ -28,8 +28,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Verifies the VP8L decoder: color indexing with pixel bundling (the main image and every transform read after the
  * palette live at the packed width while the inverse unpacks to the full one, in place) in a WebP file, a bare
  * bitstream and a lossless ALPH plane; the output array reuse; the pixel feasibility bound counting output pixels and
- * adding the zero-bit fill allowance to the bit bound; and Huffman groups built only when a block names them, within
- * one table entry budget per image. Streams are assembled by hand with simple or uniform prefix codes.
+ * adding the zero-bit fill allowance to the bit bound, and the filled pixels each decode reports; and Huffman groups
+ * built only when a block names them, within one table entry budget per image. Streams are assembled by hand with
+ * simple or uniform prefix codes.
  */
 @DisplayName("VP8L decoder")
 public class VP8LosslessDecoderTest {
@@ -158,7 +159,7 @@ public class VP8LosslessDecoderTest {
             // THE REUSED ARRAY IS LONGER THAN THE IMAGE AND HOLDS GARBAGE: THE IN-PLACE UNPACK MUST NOT READ ANY OF IT
             final int[] reuse = new int[8];
             Arrays.fill(reuse, 0x12345678);
-            final int[] pixels = VP8LosslessDecoder.decode(ByteBuffer.wrap(bits.bytes()), 3, 2, reuse);
+            final int[] pixels = new VP8LosslessDecoder().decode(ByteBuffer.wrap(bits.bytes()), 3, 2, reuse);
             assertSame(reuse, pixels);
             assertArrayEquals(new int[] { 0xFF505050, 0xFFA0A0A0, 0xFFF0F0F0, 0xFFF0F0F0, 0xFF000000, 0xFF505050 }, Arrays.copyOf(pixels, 6));
         }
@@ -178,7 +179,7 @@ public class VP8LosslessDecoderTest {
 
             // ALPH HEADER 0x01: NO FILTER, VP8L COMPRESSION
             final ByteBuffer alph = ByteBuffer.wrap(new ImageBytes().u8(0x01).raw(bits.bytes()).bytes());
-            final byte[] alpha = AlphaDecoder.decode(alph, 5, 2);
+            final byte[] alpha = new AlphaDecoder().decode(alph, 5, 2);
             assertArrayEquals(new byte[] { 0, 85, (byte) 170, (byte) 255, 0, 0, 85, (byte) 170, (byte) 255, 0 }, alpha);
         }
     }
@@ -197,14 +198,15 @@ public class VP8LosslessDecoderTest {
         @Test
         @DisplayName("A long enough reused array holds the pixels, a short or missing one is replaced by an exact fresh array")
         void reuse() throws CodecException {
+            final VP8LosslessDecoder decoder = new VP8LosslessDecoder();
             final int[] longer = new int[5];
-            assertSame(longer, VP8LosslessDecoder.decode(redFill(), 2, 2, longer));
+            assertSame(longer, decoder.decode(redFill(), 2, 2, longer));
             assertArrayEquals(new int[] { 0xFFFF0000, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000, 0 }, longer, "only width * height pixels are written");
             final int[] shorter = new int[3];
-            final int[] fresh = VP8LosslessDecoder.decode(redFill(), 2, 2, shorter);
+            final int[] fresh = decoder.decode(redFill(), 2, 2, shorter);
             assertNotSame(shorter, fresh);
             assertEquals(4, fresh.length);
-            assertEquals(4, VP8LosslessDecoder.decode(redFill(), 2, 2, null).length);
+            assertEquals(4, decoder.decode(redFill(), 2, 2, null).length);
         }
     }
 
@@ -226,7 +228,7 @@ public class VP8LosslessDecoderTest {
 
             final ThreadMXBean threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
             final long before = threads.getCurrentThreadAllocatedBytes();
-            final CodecException e = assertThrows(CodecException.class, () -> VP8LosslessDecoder.decode(stream, 8_192, 8_192, null));
+            final CodecException e = assertThrows(CodecException.class, () -> new VP8LosslessDecoder().decode(stream, 8_192, 8_192, null));
             final long allocated = threads.getCurrentThreadAllocatedBytes() - before;
             assertEquals("(wm_err:5173) Failed to decode the VP8L image due to too many pixels: declared 8388608, bitstream can encode at most 2098792", e.getMessage());
             assertTrue(allocated < MAX_ALLOCATION_BYTES, () -> "the refusal allocated " + allocated + " bytes");
@@ -250,11 +252,35 @@ public class VP8LosslessDecoderTest {
             final int codedBits = width * height - 512 * 512;
             final ByteBuffer stream = ByteBuffer.wrap(new ImageBytes().raw(bits.bytes()).fill(0, codedBits / 8 + 8).bytes());
 
-            final int[] pixels = VP8LosslessDecoder.decode(stream, width, height, null);
+            final VP8LosslessDecoder decoder = new VP8LosslessDecoder();
+            final int[] pixels = decoder.decode(stream, width, height, null);
             assertEquals(0x00000000, pixels[0], "group 0 fills its block with transparent black");
             assertEquals(0x00000000, pixels[511 * width + 511]);
             assertEquals(0xFF000000, pixels[512], "group 1 reads one bit per pixel, all opaque black");
             assertEquals(0xFF000000, pixels[pixels.length - 1]);
+            assertEquals(0L, decoder.fill(), "the bits bound every pixel, so none counts as filled");
+        }
+
+        @Test
+        @DisplayName("fill() reports the output pixels past the bit bound, palette unpacking included, and restarts on every decode")
+        void fillReported() throws CodecException {
+            final VP8LosslessDecoder decoder = new VP8LosslessDecoder();
+            // NO TRANSFORM, CACHE OR META CODES, FIVE ONE-SYMBOL CODES: 23 BITS, SO THE BITS BOUND (1 + 1) * 410 = 820 PIXELS
+            decoder.decode(ByteBuffer.wrap(new byte[] { (byte) 0x88, (byte) 0x88, 0x08 }), 1_024, 1_024, null);
+            assertEquals(1_024 * 1_024 - 820, decoder.fill(), "a zero-bit fill");
+
+            // TWO COLORS PACK 8 PIXELS PER CODED ONE: 125 BITS LEAVE 3 OF 16 BYTES, SO THE BITS BOUND (3 + 1) * 410 = 1640
+            // CODED PIXELS OF 128x1024, AND EACH OF THE OTHER 129432 UNPACKS TO 8 OUTPUT PIXELS
+            final Bits bits = new Bits();
+            bits.put(1, 1).put(3, 2).put(1, 8);
+            group(bits.put(0, 1), ZERO, ZERO, ZERO, new int[] { 0xFF });
+            bits.put(0, 1).put(0, 1).put(0, 1);
+            group(bits, ZERO, ZERO, ZERO, ZERO);
+            decoder.decode(ByteBuffer.wrap(bits.bytes()), 1_024, 1_024, null);
+            assertEquals((128L * 1_024 - 1_640) * 8, decoder.fill(), "a palette fill counted in output pixels");
+
+            decoder.decode(Output.redFill(), 2, 2, null);
+            assertEquals(0L, decoder.fill(), "a decode the bits bound reports nothing filled");
         }
     }
 
@@ -269,7 +295,7 @@ public class VP8LosslessDecoderTest {
             final ByteBuffer stream = groupBomb(false);
             final ThreadMXBean threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
             final long before = threads.getCurrentThreadAllocatedBytes();
-            final int[] pixels = VP8LosslessDecoder.decode(stream, 256, 256, null);
+            final int[] pixels = new VP8LosslessDecoder().decode(stream, 256, 256, null);
             final long allocated = threads.getCurrentThreadAllocatedBytes() - before;
             assertArrayEquals(new int[256 * 256], pixels);
             assertTrue(allocated < MAX_ALLOCATION_BYTES, () -> "decoding one used group of 4096 allocated " + allocated + " bytes");
@@ -282,7 +308,7 @@ public class VP8LosslessDecoderTest {
             final ByteBuffer stream = groupBomb(true);
             final ThreadMXBean threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
             final long before = threads.getCurrentThreadAllocatedBytes();
-            final CodecException e = assertThrows(CodecException.class, () -> VP8LosslessDecoder.decode(stream, 256, 256, null));
+            final CodecException e = assertThrows(CodecException.class, () -> new VP8LosslessDecoder().decode(stream, 256, 256, null));
             final long allocated = threads.getCurrentThreadAllocatedBytes() - before;
             assertEquals("(wm_err:5163) Failed to build the huffman table due to entries over the image budget: 256 needed, 240 left", e.getMessage());
             assertTrue(allocated < 2 * MAX_ALLOCATION_BYTES, () -> "the refusal allocated " + allocated + " bytes");

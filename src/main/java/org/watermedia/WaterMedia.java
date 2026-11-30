@@ -974,6 +974,7 @@ public final class WaterMedia {
     public static final int ERR_WEBPREADER_VP8L_SIGNATURE = 5014;
     public static final int ERR_WEBPREADER_VP8L_VERSION = 5015;
     public static final int ERR_WEBPREADER_VP8L_MISMATCH = 5016;
+    public static final int ERR_WEBPREADER_FILL_BUDGET = 5017;
     // Path 5040-5049
     public static final int ERR_SVG_PATH_SEGMENTS = 5040;
     public static final int ERR_SVG_PATH_NON_FINITE = 5041;

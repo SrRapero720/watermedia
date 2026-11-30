@@ -16,23 +16,26 @@ import static org.watermedia.WaterMedia.LOGGER;
 /** VP8L (lossless WebP) bitstream decoder: transforms, color cache, meta prefix codes and LZ77 backward references. */
 public final class VP8LosslessDecoder {
     static final Marker IT = MarkerManager.getMarker(VP8LosslessDecoder.class.getSimpleName());
+    /** Output pixels one decode may fill from zero bits past its bit bound, where only the declared size limits a constant fill. */
+    public static final int MAX_FILL_PIXELS = 1 << 24; // 16 MPX COVERS EVERY REALISTIC SOLID IMAGE OR ALPHA PLANE
     // HARD HUFFMAN GROUP CAP: THE 16-BIT META CODE ALLOWS 65536 GROUPS OF 5 TABLES EACH, WHILE NO REAL ENCODER
     // GOES NEAR THIS (libwebp CAPS ITS ENTROPY IMAGE AT ~2600 BLOCKS, SO AT MOST THAT MANY GROUPS)
     private static final int MAX_GROUPS = 4_096;
     // MINIMUM BITS ONE GROUP CAN OCCUPY: 5 SIMPLE-CODE TABLES x 4 BITS (isSimple + numSymbols +
     // is8Bits + 1-BIT SYMBOL) EACH
     private static final int MIN_GROUP_BITS = 20;
-    // OUTPUT PIXELS A CONSTANT FILL MAY ADD BEYOND WHAT THE BITS BOUND (SEE THE FEASIBILITY BOUND): IT DECODES FROM ZERO
-    // BITS, SO ONLY ITS DECLARED SIZE LIMITS IT. 16 MPX COVERS EVERY REALISTIC SOLID IMAGE OR ALPHA PLANE
-    private static final int MAX_FILL_PIXELS = 1 << 24;
     // BEST REAL LZ77 RATE (RFC 9649 PREFIX CODES): LENGTH PREFIX 23 COPIES 4096 PIXELS FOR 10 EXTRA BITS, 409.6 PER BIT
     private static final int MAX_PIXELS_PER_BIT = 410;
 
-    private VP8LosslessDecoder() {}
+    private long fill; // OUTPUT PIXELS OF THE LATEST DECODE THAT ONLY THE FILL ALLOWANCE ADMITTED, OVER EVERY SUB-IMAGE
+
+    /** Creates a decoder that reports, after each decode, the pixels it filled from zero bits. */
+    public VP8LosslessDecoder() {}
 
     /** Decodes VP8L image data that starts past the 5-byte header into {@code width * height} ARGB pixels at stride {@code width}, held by {@code reuse} when it is long enough. */
-    public static int[] decode(final ByteBuffer data, final int width, final int height, final int[] reuse) throws CodecException {
+    public int[] decode(final ByteBuffer data, final int width, final int height, final int[] reuse) throws CodecException {
         LOGGER.trace(IT, "Starting decode: {}x{}", width, height);
+        this.fill = 0L;
         // THE SHARED PIXEL CAP COVERS EVERY SUB-IMAGE TOO: THEIR SIZES DERIVE FROM THE MAIN IMAGE'S
         if (width <= 0 || height <= 0 || (long) width * height > Limits.MAX_PIXELS)
             throw new CodecException(DataTool.errCode(WaterMedia.ERR_VP8L_DECODER_SIZE) + "Failed to decode the VP8L image due to invalid size: " + width + "x" + height + " (max " + Limits.MAX_PIXELS + " pixels)");
@@ -52,7 +55,7 @@ public final class VP8LosslessDecoder {
             if ((seenTransforms & typeBit) != 0) throw new CodecException(DataTool.errCode(WaterMedia.ERR_VP8L_DECODER_TRANSFORM_DUP) + "Failed to decode the VP8L image due to duplicate transform: " + type);
             seenTransforms |= typeBit;
             LOGGER.trace(IT, "Reading transform type: {}", type);
-            final Transform transform = readTransform(reader, huffman, type, currentWidth, height);
+            final Transform transform = this.readTransform(reader, huffman, type, currentWidth, height);
             transforms.add(transform);
 
             // COLOR INDEXING PACKS 1 << bits INDEXES PER PIXEL: EVERYTHING READ AFTER IT, ENTROPY
@@ -76,7 +79,7 @@ public final class VP8LosslessDecoder {
             metaBits = reader.read(3) + 2;
             metaWidth = (currentWidth + (1 << metaBits) - 1) >> metaBits;
             final int metaHeight = (height + (1 << metaBits) - 1) >> metaBits;
-            metaPrefixImage = decodeImage(reader, huffman, metaWidth, metaHeight);
+            metaPrefixImage = this.decodeImage(reader, huffman, metaWidth, metaHeight);
 
             // EVERY BLOCK KEEPS ONLY ITS GROUP INDEX, CODED IN THE RED AND GREEN OF ITS ENTROPY PIXEL
             int maxCode = 0;
@@ -107,7 +110,7 @@ public final class VP8LosslessDecoder {
         }
 
         // DECODE MAIN IMAGE, SIZED FOR THE UNPACKED ONE SO THE PALETTE CAN EXPAND IN PLACE
-        final int[] pixels = decodeImageData(reader, currentWidth, height, (long) width * height, huffmanGroups,
+        final int[] pixels = this.decodeImageData(reader, currentWidth, height, (long) width * height, huffmanGroups,
                 metaPrefixImage, metaBits, metaWidth, colorCache, reuse);
 
         // APPLY INVERSE TRANSFORMS IN REVERSE ORDER, EACH AT THE WIDTH IT WAS READ WITH: THOSE READ
@@ -125,44 +128,49 @@ public final class VP8LosslessDecoder {
         return pixels;
     }
 
+    /** Returns the output pixels the latest decode admitted beyond its bit bound, through the zero-bit fill allowance alone. */
+    public long fill() {
+        return this.fill;
+    }
+
     // UTILITY
-    private static Transform readTransform(final BitReader reader, final HuffmanDecoder huffman, final Transform.Type type, final int width, final int height) throws CodecException {
+    private Transform readTransform(final BitReader reader, final HuffmanDecoder huffman, final Transform.Type type, final int width, final int height) throws CodecException {
         return switch (type) {
             case PREDICTOR, COLOR -> {
                 final int bits = reader.read(3) + 2;
                 final int blockWidth = (width + (1 << bits) - 1) >> bits;
                 final int blockHeight = (height + (1 << bits) - 1) >> bits;
-                yield new Transform(type, width, bits, decodeImage(reader, huffman, blockWidth, blockHeight));
+                yield new Transform(type, width, bits, this.decodeImage(reader, huffman, blockWidth, blockHeight));
             }
             case SUBTRACT_GREEN -> new Transform(type, width, 0, null);
             case COLOR_INDEXING -> {
                 final int tableSize = reader.read(8) + 1;
-                final int[] colorTable = ColorTransform.decodeColorTable(decodeImage(reader, huffman, tableSize, 1));
+                final int[] colorTable = ColorTransform.decodeColorTable(this.decodeImage(reader, huffman, tableSize, 1));
                 yield new Transform(type, width, ColorTransform.widthBits(tableSize), colorTable);
             }
         };
     }
 
     // DECODE SUB-IMAGE (FOR TRANSFORMS AND ENTROPY IMAGE)
-    private static int[] decodeImage(final BitReader reader, final HuffmanDecoder huffman, final int width, final int height) throws CodecException {
+    private int[] decodeImage(final BitReader reader, final HuffmanDecoder huffman, final int width, final int height) throws CodecException {
         // READ OPTIONAL COLOR CACHE FOR THIS SUB-IMAGE; THE ColorCache CTOR REJECTS OUT-OF-RANGE
         // BITS (A BITSTREAM ERROR PER SPEC) INSTEAD OF SILENTLY DROPPING THE DECLARED CACHE
         final ColorCache subCache = reader.readBool() ? new ColorCache(reader.read(4)) : null;
         final HuffmanGroup group = huffman.readGroup(subCache != null ? subCache.size() : 0, true);
-        return decodeImageData(reader, width, height, (long) width * height, new HuffmanGroup[] { group }, null, 0, 0, subCache, null);
+        return this.decodeImageData(reader, width, height, (long) width * height, new HuffmanGroup[] { group }, null, 0, 0, subCache, null);
     }
 
     // DECODES width x height CODED PIXELS INTO AN ARRAY OF outPixels (reuse WHEN IT IS LONG ENOUGH). outPixels EXCEEDS
     // THE CODED COUNT ONLY FOR A MAIN IMAGE PACKED BY COLOR INDEXING
-    private static int[] decodeImageData(final BitReader reader, final int width, final int height, final long outPixels,
-                                         final HuffmanGroup[] groups, final int[] metaImage,
-                                         final int metaBits, final int metaWidth,
-                                         final ColorCache colorCache, final int[] reuse) throws CodecException {
+    private int[] decodeImageData(final BitReader reader, final int width, final int height, final long outPixels,
+                                  final HuffmanGroup[] groups, final int[] metaImage,
+                                  final int metaBits, final int metaWidth,
+                                  final ColorCache colorCache, final int[] reuse) throws CodecException {
         // PIXEL FEASIBILITY BOUND BEFORE THE ALLOCATION: A NON-FILL GROUP SPENDS BITS ON EVERY TOKEN, AT MOST
         // MAX_PIXELS_PER_BIT PIXELS EACH, WHILE A GROUP WHOSE WHOLE TOKEN PATH IS ONE-SYMBOL IS A CONSTANT FILL THAT
         // ADDS AT MOST MAX_FILL_PIXELS OUTPUT PIXELS (FEWER CODED ONES WHEN COLOR INDEXING PACKS THEM)
         final long declared = (long) width * height;
-        boolean fill = false;
+        boolean constant = false;
         for (final HuffmanGroup group: groups) {
             if (group == null) continue; // NO BLOCK NAMES IT
             final int green = group.green().symbol();
@@ -170,14 +178,16 @@ public final class VP8LosslessDecoder {
             if (green >= 256 + 24 // COLOR CACHE CODE: RESOLVES WITHOUT READING ANY OTHER TABLE
                     || (green >= 0 && green < 256 && group.trivial())
                     || (green >= 256 && green < 260 && dist >= 0 && dist < 4)) { // LZ77 WITHOUT LENGTH/DISTANCE EXTRA BITS
-                fill = true;
+                constant = true;
                 break;
             }
         }
-        final long feasible = (reader.remaining() * 8L + reader.bitsAvail() + 1L) * MAX_PIXELS_PER_BIT
-                + (fill ? MAX_FILL_PIXELS * declared / outPixels : 0L);
+        final long bitBound = (reader.remaining() * 8L + reader.bitsAvail() + 1L) * MAX_PIXELS_PER_BIT;
+        final long feasible = bitBound + (constant ? MAX_FILL_PIXELS * declared / outPixels : 0L);
         if (declared > feasible)
             throw new CodecException(DataTool.errCode(WaterMedia.ERR_VP8L_DECODER_PIXELS) + "Failed to decode the VP8L image due to too many pixels: declared " + declared + ", bitstream can encode at most " + feasible);
+        // WHAT THE BITS CANNOT BOUND DECODES FROM ZERO BITS: REPORTED IN OUTPUT PIXELS, SO AN ANIMATION CAN CAP IT PER PASS
+        if (declared > bitBound) this.fill += (declared - bitBound) * outPixels / declared;
 
         final int total = (int) declared;
         final int[] pixels = reuse != null && reuse.length >= outPixels ? reuse : new int[(int) outPixels];
