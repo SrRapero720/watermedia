@@ -84,8 +84,8 @@ Where to look (task → section → entry point):
   root and Binaries changelogs may share facts. Inline `code` for identifiers, files, config keys and paths; _italics_ for mods, launchers, external
   programs, libraries and license names (_WATERMeDIA: Binaries_, _FFmpeg_, _libplacebo_, _yt-dlp_, _Sodium_,
   _TLauncher_), while OSes, graphics/audio APIs, loaders, platforms and formats stay plain. The product is WATERMeDIA
-  in prose and `WaterMedia` only in code. ⚠ No em or en dashes, code comments included: use a colon, comma,
-  semicolon or parentheses.
+  in prose and `WaterMedia` only in code. ⚠ No em or en dashes, code comments included: use a colon, comma or
+  parentheses.
 - **Special rules of this project** (general rules such as Gradle commands, language, code pattern, tests and git live
   in AGENTS.md, kept outside the repository at `A:\ai\AGENTS.md`, and are not repeated here)
   - Two Gradle builds in one tree: the root build `watermedia` and the included build `binaries/` (which includes the
