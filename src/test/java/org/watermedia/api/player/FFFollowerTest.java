@@ -149,9 +149,10 @@ public class FFFollowerTest {
 
     // UTILITY
 
-    // PLAYING WITHIN THE TOLERANCE OF THE SESSION
+    // PLAYING WITHIN THE TOLERANCE OF THE SESSION. THE STATUS IS READ AFTER THE DRIFT: A SEEK BETWEEN BOTH READS FREEZES THE
+    // CLOCK AT ITS TARGET, WHICH LOOKS ALIGNED WHILE THE PLAYER STILL BUFFERS
     private static boolean aligned(final MediaPlayer player) {
-        return player.playing() && Math.abs(player.drift()) <= TOLERANCE_MS;
+        return Math.abs(player.drift()) <= TOLERANCE_MS && player.playing();
     }
 
     // NESTED TYPES
