@@ -8,8 +8,8 @@
 ## NOTEPAD
 
 Quick notes, pending tasks and reminders of the owner and the agents. The owner manages it.
-- 2026-11-27: `INFORME.md` (untracked, Spanish) holds the seek and buffering investigation with the rework of
-  `FFDecoder`, `FFMediaPlayer` and the follower of `MediaPlayer`. Phases F0 to F4 are in (track seek flag, input
+- 2026-11-27: the seek and buffering rework of `FFDecoder`, `FFMediaPlayer` and the follower of `MediaPlayer` shipped
+  in 3.0.4 (its report `INFORME.md` was deleted on 2026-12-02, §7.5 maps the result). Phases F0 to F4 are in (track seek flag, input
   options, follower landing and aim, then generations, floors, a reader per input, landings, buffering by the least
   buffered stream, the follower's guide and catch-up). F5, the FFmpeg patch that keeps an HLS segment's connection
   across googlevideo's intermittent redirect, ships in the 9.0.3 natives (`binaries/tools/ffmpeg-http-keepalive.patch`).
