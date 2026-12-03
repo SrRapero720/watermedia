@@ -278,11 +278,13 @@ Package map (`src/main/java/org/watermedia`):
   `release=true` makes `X.Y.Z` an exact match and resumes at `X.Y.Z+1`). Outputs `<name>range` (Maven),
   `<name>depends` and `<name>breaks` (Fabric JSON predicates). Examples: `forgerange=[40.3.10,41),...,[64,67)`,
   `neorange=[21.1.0,21.2),...`, `neofmlrange=[4,5),[10,13)`, `javarange=[17,26)`,
-  `minecraftrange=[1.18.2],[1.19.2],...` (exact), `binariesrange=[3.0.1],[3.0.2,3.1)`. Forge 66 and NeoForge 26.3.0.x
+  `minecraftrange=[1.18.2],[1.19.2],...` (exact), `binariesrange=[3.0.4],[3.0.5,3.1)`. Forge 66 and NeoForge 26.3.0.x
   (FML 12) are MC 26.3. The Binaries build computes `watermediarange` the same way.
-  ⚠ Both companion minimums are 3.0.1: that version moved the base class Binaries extends (`WaterMedia.Module`), so a
-  3.0.0 half fails to link (`NoClassDefFoundError`, watermedia#278). Raise both `binariesversions` and the Binaries
-  `watermediaversions` whenever a release changes a member the other half links (list in §5 "Binaries module").
+  ⚠ The Binaries `watermediaversions` minimum is 3.0.1: that version moved the base class Binaries extends
+  (`WaterMedia.Module`), so a 3.0.0 half fails to link (`NoClassDefFoundError`, watermedia#278). The core's
+  `binariesversions` is 3.0.4, the first Binaries with the FFmpeg 9.0.3 natives (Twitch and Kick segments, keep-alive
+  credentials). Raise both whenever a release changes a member the other half links (list in §5 "Binaries module"),
+  and `binariesversions` alone when a core fix needs newer natives.
 - `openranges=true` (Binaries only) turns every game, loader and Java interval into one `[low, null)` span from its
   oldest minimum: Maven `[40.3.10,)`, Fabric `>=1.18.2`, no gap above. Its loader lists keep only that minimum;
   `minecraftversions` and `javaversions` stay full because the stores publish them. The companion `watermediarange`
