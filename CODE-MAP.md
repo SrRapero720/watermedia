@@ -364,11 +364,13 @@ Package map (`src/main/java/org/watermedia`):
   A store that fails never holds the other back, and re-running a red description job never uploads again.
   `curseforge` hands its upload result (`build/publishMods/publishCurseforge.json`, the only source of the file id while
   the file waits for approval) to `curseforge-file`, which attaches it to the GitHub release as `curseforge.json`.
-  `discord` runs once `curseforge-file` and both description jobs succeed (tags only): `gradle announceDiscord` posts one
-  message in the 3.0.2 announcement layout without the tagline, mentioning `discord_roles`, with `mods.cf/f/<id>` links
-  read from the `curseforge.json` of this release and of the latest `binaries_github` release, Modrinth and JitPack lines
-  for both, and both changelogs (the Binaries one only when its latest release is this version; a message past
-  Discord's 2000 characters swaps a changelog for the link to its release). ⚠ It fails when the latest Binaries is below
+  `discord` runs once `curseforge-file` and both description jobs succeed (tags only): `gradle announceDiscord` posts the
+  3.0.2 announcement layout without the tagline, mentioning `discord_roles`, with `mods.cf/f/<id>` links read from the
+  `curseforge.json` of this release and of the latest `binaries_github` release, Modrinth and JitPack lines for both, and
+  both whole changelogs (the Binaries one only when its latest release is this version). Discord refuses content past
+  2000 characters (webhooks too), so the text goes in as many messages as it needs, cut between lines and never between
+  an entry and its sub-entries, and only the first one pings (the owner chose that over an embed on 2026-12-02). A part
+  that fails after others went out leaves them posted, so a re-run repeats them. ⚠ It fails when the latest Binaries is below
   `binariesversions`: tag Binaries first when both ship, then re-run `discord`. Releases before 3.0.4 have no
   `curseforge.json` (3.0.4 got both by hand). Run it locally with `DISCORD_WEBHOOK` to announce a release again.
   `workflow_dispatch` (input `store`: `all`, `curseforge`, `modrinth`) skips the build and uploads and only syncs the
