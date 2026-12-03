@@ -16,7 +16,7 @@ Quick notes, pending tasks and reminders of the owner and the agents. The owner 
 - 2026-11-28: the owner chose FFmpeg 9.0.3 over 9.1 for stability (9.0.3 carries the #280 fix, 9.1 does not). Fork
   `d5abfe5798`, Binaries recipe `95f0a76` and natives `a1c61fd` (runs 46219205569 and 46222373626, repacked locally),
   core `aa173e80`. The 9.0.2 API jar leaves Binaries once the core is on 9.0.3, because Binaries CI builds the core's
-  master. Binaries' 3.0.4 changelog and version are staged. The unpushed 9.1 port (fork patches, headers and keep-alive patches,
+  master. Both 3.0.4 releases shipped on 2026-12-02 (the core requires Binaries 3.0.4). The unpushed 9.1 port (fork patches, headers and keep-alive patches,
   `--disable-libcurl` with its probe) is kept as `git am` patches in `A:\dev\cpp\ffmpeg-9.1-recipe`. It misses the
   bump of the fork's root `platform/pom.xml`. `ffmpeg_source_sha256` reproduces GitHub's archive (`TZ='PST+8'`, or
   `'PDT+7'` in summer, `git -c core.autocrlf=false archive --format=zip`) and must be checked after the push.
