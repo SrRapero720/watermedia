@@ -8,13 +8,18 @@ import com.sun.source.util.JavacTask
 import com.sun.source.util.TreePath
 import com.sun.source.util.TreePathScanner
 import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
 import me.modmuss50.mpp.platforms.curseforge.AdditionalFileOptions
 
 import javax.lang.model.element.Modifier
 import javax.tools.ToolProvider
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import java.nio.file.Path
 import java.security.MessageDigest
+import java.time.Duration
 import java.util.jar.JarEntry
 import java.util.jar.JarFile
 import java.util.jar.JarOutputStream
@@ -226,6 +231,86 @@ apply from: 'gradle/common.gradle'
 // BUILD BOTH DISTRIBUTIONS; EACH BUILD ALSO COMPILES ITS MAINTENANCE TOOLS.
 tasks.named('build') { dependsOn gradle.includedBuild('binaries').task(':build') }
 check.dependsOn tasks.named('compileToolsJava')
+
+// ==== DISCORD ANNOUNCEMENT ====
+// THE RELEASE WORKFLOW ANNOUNCES A TAG ONCE BOTH STORES SHOW IT, NEXT TO THE LATEST BINARIES RELEASE. A CURSEFORGE FILE ID
+// ONLY COMES BACK FROM ITS UPLOAD, SO EACH REPOSITORY KEEPS IT AS THE curseforge.json ASSET OF ITS GITHUB RELEASE
+def announceVersion = project.version.toString()
+def announceChangelog = file('CHANGELOG.md').readLines('UTF-8').takeWhile { !it.isEmpty() }.drop(1).join('\n')
+def announceRoles = discord_roles.toString().tokenize(',')*.trim()
+def announceMinimum = binariesversions.toString().tokenize(',')*.trim().last()
+def announceRepositories = [github.toString(), binaries_github.toString()]
+def discordWebhook = providers.environmentVariable('DISCORD_WEBHOOK')
+def githubToken = providers.environmentVariable('GITHUB_TOKEN')
+tasks.register('announceDiscord') {
+    group = 'publishing'
+    description = 'Posts the release on Discord with its store links and the latest Binaries release'
+    doLast {
+        if (!discordWebhook.present) throw new GradleException('Missing DISCORD_WEBHOOK')
+        def agent = "${announceRepositories[0]}/$announceVersion".toString()
+        def client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build()
+        def json = { String uri ->
+            def request = HttpRequest.newBuilder(URI.create(uri)).header('User-Agent', agent).timeout(Duration.ofMinutes(1))
+            // THE TOKEN ONLY LIFTS THE RATE LIMIT OF THE GITHUB API, THE RELEASE ASSETS ARE PUBLIC
+            if (githubToken.present && uri.startsWith('https://api.github.com/')) request.header('Authorization', "Bearer ${githubToken.get()}")
+            def response = client.send(request.build(), HttpResponse.BodyHandlers.ofString())
+            if (response.statusCode() >= 300) throw new GradleException("$uri answered ${response.statusCode()}")
+            new JsonSlurper().parseText(response.body())
+        }
+        def fileId = { Map release ->
+            def asset = release.assets.find { it.name == 'curseforge.json' }
+            if (asset == null) throw new GradleException("The release $release.html_url has no curseforge.json")
+            json(asset.browser_download_url).fileId
+        }
+        def core = json("https://api.github.com/repos/${announceRepositories[0]}/releases/tags/$announceVersion")
+        def binaries = json("https://api.github.com/repos/${announceRepositories[1]}/releases/latest")
+        String binariesVersion = binaries.tag_name
+
+        // THE LATEST BINARIES MUST BE ONE THIS RELEASE ACCEPTS, SO A BINARIES SHIPPED WITH IT IS TAGGED FIRST
+        def parts = [binariesVersion, announceMinimum].collect { it.tokenize('.')*.toInteger() }
+        def order = parts.transpose().collect { it[0] <=> it[1] }.find { it != 0 } ?: parts[0].size() <=> parts[1].size()
+        if (order < 0) throw new GradleException("The latest Binaries $binariesVersion is below the $announceMinimum this release requires: release Binaries first, then announce again")
+
+        // JITPACK SERVES github.com/OWNER/NAME AS com.github.owner:NAME, AND EACH MODRINTH SLUG IS ITS REPOSITORY NAME
+        def names = announceRepositories.collect { it.tokenize('/')[1] }
+        def maven = announceRepositories.collect { "com.github.${it.tokenize('/')[0].toLowerCase(Locale.ROOT)}:${it.tokenize('/')[1]}" }
+        def files = [fileId(core), fileId(binaries)]
+        def versions = [announceVersion, binariesVersion]
+        // A BINARIES LEFT AT AN OLDER VERSION IS ONLY LINKED, ITS CHANGELOG SHIPPED BEFORE
+        String binariesChangelog = binariesVersion == announceVersion ? (binaries.body ?: '').replace('\r\n', '\n').readLines().drop(1).join('\n') : null
+        def compose = { String coreText, String binariesText ->
+            def lines = ["# 📦 RELEASE $announceVersion || ${announceRoles.collect { "<@&$it>" }.join(' and ')}", '',
+                         '## <:curseforge:1184554976534601758> CURSEFORGE',
+                         "- [WaterMedia: Multimedia API](https://mods.cf/f/${files[0]})",
+                         "- [WaterMedia: Binaries](https://mods.cf/f/${files[1]})",
+                         '## <:modrinth:1184404987300827207> MODRINTH',
+                         "- [WaterMedia: Multimedia API](https://modrinth.com/mod/${names[0]}/version/${versions[0]})",
+                         "- [WaterMedia: Binaries](https://modrinth.com/mod/${names[1]}/version/${versions[1]})",
+                         '## 🚀 JITPACK MAVEN',
+                         "- WATERMEDIA: ``implementation '${maven[0]}:${versions[0]}'``",
+                         "- BINARIES: ``implementation '${maven[1]}:${versions[1]}'``",
+                         '', '# 🗒️  CHANGELOG', '### WATERMEDIA', coreText]
+            if (binariesText != null) lines += ['### BINARIES', binariesText]
+            lines.join('\n')
+        }
+        // DISCORD REFUSES A MESSAGE PAST 2000 CHARACTERS: A CHANGELOG THAT DOES NOT FIT LEAVES THE LINK TO ITS RELEASE
+        def link = { int i -> "File is too big, look at the full changelog file [here](https://github.com/${announceRepositories[i]}/releases/tag/${versions[i]})".toString() }
+        def content = compose(announceChangelog, binariesChangelog)
+        if (content.length() > 2_000) content = compose(link(0), binariesChangelog)
+        if (content.length() > 2_000 && binariesChangelog != null) content = compose(link(0), link(1))
+
+        // FLAG 4 DROPS THE LINK PREVIEWS, AND ONLY THE ANNOUNCED ROLES ARE PINGED
+        def payload = JsonOutput.toJson([content: content, flags: 4, allowed_mentions: [parse: [], roles: announceRoles]])
+        def post = HttpRequest.newBuilder(URI.create(discordWebhook.get() + '?wait=true'))
+                .header('Content-Type', 'application/json')
+                .header('User-Agent', agent)
+                .timeout(Duration.ofMinutes(1))
+                .POST(HttpRequest.BodyPublishers.ofString(payload))
+        def response = client.send(post.build(), HttpResponse.BodyHandlers.ofString())
+        if (response.statusCode() >= 300) throw new GradleException("Discord refused the announcement with ${response.statusCode()}: ${response.body().take(500)}")
+        logger.lifecycle("Announced $announceVersion on Discord as message ${new JsonSlurper().parseText(response.body()).id}")
+    }
+}
 
 // ==== MAINTENANCE ====
 // CHECKS EVERY JAVA SOURCE WITH THE JAVAC PARSER: NO JAVADOC ON PRIVATE OR PACKAGE-PRIVATE DECLARATIONS, NONE WITHOUT

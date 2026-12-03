@@ -309,7 +309,7 @@ Package map (`src/main/java/org/watermedia`):
   metadata (⚠ `components.java` would leak `:modloaders` stubs and host libs to mods). JitPack serves it (see CI).
 - `gradle.properties` groups: runtime (`org.gradle.*`), identity (`id`, `libname`, `group`, `version`, `versiontype`,
   `mainclass`, `github`, `modrinthid`, `curseforgeid`), loader ranges, info (`license`, `authors*`, `credits`,
-  `description`), publishing (`modloaders`), plugin/toolchain pins (`osdetector_version`, `publish_version`,
+  `description`), publishing (`modloaders`, the Discord announcement's `discord_roles` and `binaries_github`), plugin/toolchain pins (`osdetector_version`, `publish_version`,
   `gradle_version`, `java_test_version`, `java_compat_version`, `java_release`), library versions (`ffmpeg_version`,
   `xz_version`, `waterconfig_version/_range`, `junit_version`, `log4j_version`, `gson_version`, `lwjgl_version`,
   `joml_version`, `javafx_version`), test runtime (`test_max_heap`, `test_max_direct_memory`, `test_lwjgl_stack`,
@@ -362,13 +362,24 @@ Package map (`src/main/java/org/watermedia`):
   `gradle build`, keeps `build/libs` as artifact `libs`) → `release` (`publishGithub`) → `curseforge` and `modrinth`
   (`publish<Store>` over the artifact, `-x jar -x sourcesJar`) → `<store>-description` after its own store's upload.
   A store that fails never holds the other back, and re-running a red description job never uploads again.
+  `curseforge` hands its upload result (`build/publishMods/publishCurseforge.json`, the only source of the file id while
+  the file waits for approval) to `curseforge-file`, which attaches it to the GitHub release as `curseforge.json`.
+  `discord` runs once `curseforge-file` and both description jobs succeed (tags only): `gradle announceDiscord` posts one
+  message in the 3.0.2 announcement layout without the tagline, mentioning `discord_roles`, with `mods.cf/f/<id>` links
+  read from the `curseforge.json` of this release and of the latest `binaries_github` release, Modrinth and JitPack lines
+  for both, and both changelogs (the Binaries one only when its latest release is this version; a message past
+  Discord's 2000 characters swaps a changelog for the link to its release). ⚠ It fails when the latest Binaries is below
+  `binariesversions`: tag Binaries first when both ship, then re-run `discord`. Releases before 3.0.4 have no
+  `curseforge.json` (3.0.4 got both by hand). Run it locally with `DISCORD_WEBHOOK` to announce a release again.
   `workflow_dispatch` (input `store`: `all`, `curseforge`, `modrinth`) skips the build and uploads and only syncs the
   descriptions from the README of the selected ref. Jobs share `.github/actions/setup-build` (Gradle version,
   `SetupJava.ps1`, setup-gradle). Secrets: `CURSEFORGE_TOKEN`, `MODRINTH_TOKEN` (needs "Write projects"),
-  `CURSEFORGE_SESSION` and `CURSEFORGE_AUTHORS_USER` (the authors site cookies; renew both together).
+  `CURSEFORGE_SESSION` and `CURSEFORGE_AUTHORS_USER` (the authors site cookies; renew both together), `DISCORD_WEBHOOK`
+  (core only).
 - Binaries CI (`binaries/.github/workflows/building-*.yml`, push/PR on `master`, `3.0.x` and tags): checks out the
   core `SrRapero720/watermedia@master` and the Binaries revision into its `binaries/` folder, then builds Binaries as root.
-  `building-release.yml` mirrors the core release jobs (`-x shadowJar`, its own `setup-build` under `watermedia/binaries`).
+  `building-release.yml` mirrors the core release jobs (`-x shadowJar`, its own `setup-build` under `watermedia/binaries`),
+  `curseforge-file` included, and never announces: the core's `discord` job links its latest release.
 - JitPack (`jitpack.yml` in each repository, JDK 25): ⚠ a custom `install` runs `publishToMavenLocal`, because the
   default command passes `-Pversion=<branch>-<hash>-1` and the `versiontype` check rejects it; JitPack serves the
   `org.watermedia` artifacts as `com.github.SrRapero720:<repository>:<ref>`. Binaries' `install` clones the core master

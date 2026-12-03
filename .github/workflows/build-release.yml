@@ -1,7 +1,8 @@
 name: Build for Release
 
 # A TAG BUILDS ONCE, PUBLISHES THE GITHUB RELEASE, THEN EACH STORE UPLOADS THOSE FILES AND SYNCS ITS DESCRIPTION WITH
-# README.md, SO A STORE THAT FAILS NEVER HOLDS THE OTHER BACK. RUN BY HAND, IT ONLY SYNCS THE DESCRIPTIONS
+# README.md, SO A STORE THAT FAILS NEVER HOLDS THE OTHER BACK, AND DISCORD HEARS OF IT ONCE BOTH ARE DONE. RUN BY HAND, IT
+# ONLY SYNCS THE DESCRIPTIONS
 on:
   push:
     tags: ["*"]
@@ -86,6 +87,8 @@ jobs:
   curseforge:
     needs: release
     runs-on: ubuntu-22.04
+    outputs:
+      result: ${{ steps.result.outputs.result }}
 
     steps:
       - name: Checkout repository
@@ -107,6 +110,28 @@ jobs:
         run: gradle publishCurseforge -x jar -x sourcesJar --warning-mode fail
         env:
           CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+
+      # THE UPLOAD ANSWERS WITH THE FILE ID, WHICH NO PUBLIC API LISTS WHILE THE FILE WAITS FOR APPROVAL
+      - name: Read the CurseForge result
+        id: result
+        run: echo "result=$(tr -d '\r\n' < build/publishMods/publishCurseforge.json)" >> "$GITHUB_OUTPUT"
+
+  # THE RELEASE KEEPS THE RESULT AS curseforge.json FOR THE DISCORD ANNOUNCEMENT, IN A JOB OF ITS OWN SO A RETRY NEVER
+  # UPLOADS THE JAR AGAIN
+  curseforge-file:
+    needs: curseforge
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Attach the CurseForge result to the release
+        run: |
+          printf '%s' "$RESULT" > curseforge.json
+          gh release upload "$GITHUB_REF_NAME" curseforge.json --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          RESULT: ${{ needs.curseforge.outputs.result }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   modrinth:
     needs: release
@@ -172,3 +197,24 @@ jobs:
         run: gradle syncModrinthDescription --warning-mode fail
         env:
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+
+  # ONE MESSAGE ONCE BOTH STORES SHOW THE TAG, WITH THE LATEST BINARIES RELEASE, SO A BINARIES SHIPPED WITH IT IS TAGGED FIRST
+  discord:
+    needs: [curseforge-file, curseforge-description, modrinth-description]
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: recursive
+
+      - name: Set up the build
+        uses: ./.github/actions/setup-build
+
+      - name: Announce the release on Discord
+        run: gradle announceDiscord --warning-mode fail
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
