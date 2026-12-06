@@ -97,7 +97,7 @@ Where to look (task → section → entry point):
     `org.watermedia.bootstrap` are internal (Binaries uses them) and are excluded from public API documentation
     reviews. ⚠ No `module-info.java`: the jar is an automatic/unnamed module, so nothing enforces the boundary at
     runtime. `gradle javadocInventory` must report zero candidates.
-  - Ledgers: `PENDING.md` (gitignored, Spanish, ids `H*`, one line deleted per resolved item) and `TODO.md` (future
+  - Ledgers: `PENDING.md` (gitignored, Spanish, ids `D*`, one line deleted per resolved item) and `TODO.md` (future
     3.x features).
   - Issues: a fixed issue stays open with the label `🔧 Fixed` until a release ships it, then it gets `🚀 Released`.
     Replies are short and natural, in the reporter's language.
@@ -362,7 +362,7 @@ Package map (`src/main/java/org/watermedia`):
   without a status line, chunk-size overflow refused, kept 401/407 connections, a new connection after
   `Connection: close`, idle connection closed when unused, kept connections polled before reuse, non-blocking CONNECT
   tunnels. An HLS segment googlevideo redirects costs one handshake instead of two (it closes on the 302, so not zero).
-  ⚠ Added to the recipe on 2026-11-27, the installed natives predate it until the next rebuild.
+  In the recipe since 2026-11-27 and inside the natives since 9.0.3.
 
 ### CI (`.github/workflows`)
 - `build-test.yml` (push/PR on `master`, `3.0.x`): job `build` on ubuntu-22.04 (`gradle build --warning-mode fail`
@@ -466,7 +466,7 @@ Package map (`src/main/java/org/watermedia`):
   The default relative `config` resolves against the process directory, and a host that may run from another one sets
   it before the load, as the app does (§12 `WaterMediaApp.start`). Never anchor it to `cwd` inside the library.
 - File `config/watermedia.toml` under the WaterConfig path (CWD `config/`); library `me.srrapero720.waterconfig`
-  (nested jar, `requires static waterconfig`, `opens org.watermedia to waterconfig`). Full key table in §14.
+  (nested jar). Full key table in §14.
 
 ### Loader entry points (`bootstrap/`)
 - `ForgeBootstrap` / `NeoBootstrap` (`@Mod("watermedia")` constructors): `DefensiveCheck.run(null)` then
@@ -900,7 +900,7 @@ requested, and SVG yields RGBA when RGBA is requested (everything else is conver
   (several GB of native memory from a small file).
 - `Placebo.open(frame, device, timeBase)`: `buffer → libplacebo → buffersink` graph on the decoder pool with
   `OPTIONS="format=rgba:color_primaries=bt709:color_trc=bt709"` (HDR tone-mapped to SDR RGBA); `push`, `pull`, `close`.
-  ⚠ Deinterlace is deliberately off: `bwdif` makes `av_buffersink_get_frame` hang on interlaced input (PENDING H14).
+  ⚠ Deinterlace is deliberately off: `bwdif` makes `av_buffersink_get_frame` hang on interlaced input.
 
 ### 6.5 Encoders (`api/codecs/encoders`)
 - `AnimationEncoder` (package-private base of PNG/GIF): holds one frame until the next pts gives its duration; the last
@@ -1913,8 +1913,8 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
     (the test's `RANGES` map) and is followed by `+ "Failed to`; no value belongs to two constants; every constant but
     `ERR_UNKNOWN` (asserted 0) has its site. A numeric literal, an undeclared name or a declaration the pattern cannot
     read (`4_750`) fails it.
-  - Tests assert the whole text with its prefix (`"(wm_err:0726) Failed to ..."`), and `BootstrapProbe` needs the
-    double-load message of a module to end with `is already loaded`.
+  - `BootstrapProbe` needs the double-load message of a module to end with `is already loaded` (tests that match a
+    message match its code too, §16).
 - Hardening: decoder budgets (`ImageReader.MAX_DECODED_BYTES` 512 MiB, `Limits`, per-reader caps), allocation after
   validation, bounded inflate, XXE closed, hostile corpus `src/test/resources/pentest/*` (`PentestTest`, generator
   `MaliciousImages`), bounded downloads with mandatory SHA-256 (`NetRequest.download`, provisioning), HTTPS-only
@@ -2025,7 +2025,7 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
   `VulkanRenderBackend.createDeviceAndQueue`, so a change of that queue plan changes the test); tools `DataToolTest` (incl. `errCode` padding), `IOToolTest`, `JSONToolTest`,
   `M3UToolTest`, `ThreadToolTest`. ⚠ Many tests that match an error message match its code too
   (`assertEquals("(wm_err:0410) Failed to pick the quality ...", ...)`), so renumbering a site breaks them.
-  ⚠ `LogUploaderTest` expects a test JVM that loads classes from a directory (`LogUploader.DEV`; its `Stages` group
+  ⚠ `LogUploaderTest` expects a test JVM that loads classes from a directory (`LogUploader.AVAILABLE`; its `Stages` group
   asserts it before every case); `Stages.startsOver` scans the real working directory and
   `Stages.retriesFailedReport` reads the real system (`SystemInfo.read`).
 - ⚠ Test seams: main code never gets a member, a mutable static or a looser constant so a test can reach it. The one
@@ -2142,8 +2142,7 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
   row; Linux ARM64 has no icon yet and stays as text. `WATER.md`: `water://` spec. `docs/animated-picture-stream-spec.md`: APS example
   (never implement). `binaries/tools/NATIVE_REBUILD.md`: native rebuild, repack, reviewed CVEs.
 - `TODO.md`: AV2 downloads in the app, BCn uploads in GL/VK, HDR tone mapping from metadata and on software engines, real version in IDE runs,
-  Vulkan frame-texture fast path. `PENDING.md`: host validation ledger (H1..H15, Spanish).
-- Known doc drift: PENDING H5 names a `WaterMedia.stop()` that does not exist.
+  Vulkan frame-texture fast path. `PENDING.md`: review ledger (ids `D*`, Spanish).
 
 ## 19. Known gaps and disabled code
 - Disabled: libplacebo deinterlace
