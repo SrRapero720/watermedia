@@ -1567,8 +1567,12 @@ requested, and SVG yields RGBA when RGBA is requested (everything else is conver
 - `FFTool`: `Pixels(format, bits)` record + `BGRA`, `pixels(avPixFmt)`, `avPixelFormat(PixelFormat)`, `sampleType(av)`,
   `avSampleFormat(SampleType)`, `error(code)`, `failure(op, code)` → `IOException`, `isNull`, `string`,
   `parseVersion`, `vulkanBindings()`, `bundled()` (natives from Binaries), TLS (`startTLS()` verifies the patched
-  `tls_verify`/`ca_file`/`header_origin`/`protocol_opts` options and exports the JVM trust anchors to a PEM;
-  `configureTLS(AVDictionary)` per input). ⚠ Touches JavaCPP classes: call only once natives exist.
+  `tls_verify`/`ca_file`/`header_origin`/`protocol_opts` options and exports the JVM trust anchors to
+  `<tmp>/watermedia-ca-<hash>.pem`, the hash being the first 16 hex digits of the SHA-256 of its bytes, so every start
+  with one truststore shares one file and nothing deletes it: a file that matches byte by byte is reused untouched,
+  anything else is rewritten in place, without truncating first and cut to its length at the end, so a bundle in use
+  by another process never shrinks; `configureTLS(AVDictionary)` per input). ⚠ Touches JavaCPP classes: call only
+  once natives exist, and `startTLS()` reads `WaterMedia.tmp()`, so only after `WaterMedia.start`.
 - `IOTool`: `os()`, `platform()`, `platformClassifier()` (names the FFmpeg zips), `web(URI)`, `closeQuietly`,
   `readLimited(in, maxBytes, expected, timeoutMs)`, `move` (atomic), `deleteTree`, `makeExecutable`, generations
   (`publishGeneration`, `currentGeneration`), digests (`sha256(Path)`, `requireSha256`, `verifySha256`), resources
@@ -1990,7 +1994,8 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
   carries a declared constant used once, inside its package range, and every constant but `ERR_UNKNOWN` has a site;
   details in §15). Probes and scenarios:
   `BootstrapProbe` (`server`, `client`, `native`, `native-failure`, `optional-failure`, `tls` via
-  `TLSLifecycleProbe.run`, `tls-empty`, `config`: the files go to the folder the host set on WaterConfig, never to
+  `TLSLifecycleProbe.run` (it also calls `FFTool.startTLS()` again over an intact, forged, longer, cut and deleted
+  bundle), `tls-empty`, `config`: the files go to the folder the host set on WaterConfig, never to
   the `cwd` of the load; `native`, `tls` and `tls-empty` load in `MediaBootstrap.tmp()` so they reuse its FFmpeg
   install, the rest in a `temp` folder of their `@TempDir`), `WithoutBinariesProbe` (`server-no-binaries`, `client-no-binaries`),
   `ServiceLifecycleProbe` (`platform`, `uploads`, `evicted`, `failed-probe`), `AppConfigProbe` (`defaults`, `shared`,
@@ -2236,8 +2241,9 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
   DEBUG logging (`WaterMediaApp.navigateAction`); stale `config/watermedia.toml` in the repo.
 - Library notes: `NetworkCache` sweeps `.part` files once per start (no timer); `GLEngine.drainOne` clears `pending`
   without a lock (possible lost frame, unverified); `AppBootstrap` libs dir is shared per tmpdir; `FFTool.startTLS`
-  writes its `watermedia-ca-*.pem` into the root of the temporary directory and only `deleteOnExit` removes it, so
-  a killed process leaves it there.
+  never deletes a `watermedia-ca-*.pem`: a truststore that changes (a JVM update) leaves its previous bundle in
+  `tmp`, because the bundle of another running JVM looks the same, and the random-named ones that killed sessions
+  of 3.0.4 and older left in the root of `java.io.tmpdir` stay there.
 - Loader notes: on Fabric another mod's unrelocated `org.bytedeco` replaces the FFmpeg bindings (§6.1 "Foreign
   bindings", refused with `ERR_CODECS_FFMPEG_FOREIGN`; _Flashback_ is declared incompatible until 3.1.0); Windows Smart App Control blocks the unsigned natives
   (watermedia#281: `UnsatisfiedLinkError` "An Application Control policy has blocked this file" on

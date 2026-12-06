@@ -5,6 +5,7 @@ import org.bytedeco.ffmpeg.avutil.AVDictionary;
 import org.watermedia.WaterMedia;
 import org.watermedia.test.support.LogCapture;
 import org.watermedia.test.support.MediaBootstrap;
+import org.watermedia.tools.DataTool;
 import org.watermedia.tools.FFTool;
 
 import javax.net.ssl.TrustManagerFactory;
@@ -12,12 +13,15 @@ import javax.net.ssl.X509TrustManager;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.security.KeyStore;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.TreeSet;
 
 import static org.bytedeco.ffmpeg.global.avutil.av_dict_count;
 import static org.bytedeco.ffmpeg.global.avutil.av_dict_free;
@@ -27,8 +31,9 @@ import static org.bytedeco.ffmpeg.global.avutil.av_dict_set;
 
 /**
  * Verifies the native TLS bundle built from the JVM truststore in a fresh JVM per scenario: a trusted store yields one
- * deduplicated PEM bundle every connection reuses with verification forced on, and an empty store refuses the natives
- * for its missing anchors while the load completes.
+ * deduplicated PEM bundle every connection reuses with verification forced on, named after its content in the temporary
+ * directory, which a later start reuses untouched and repairs when damaged or missing without leaving another file, and
+ * an empty store refuses the natives for its missing anchors while the load completes.
  */
 public final class TLSLifecycleProbe {
     private TLSLifecycleProbe() {}
@@ -127,6 +132,43 @@ public final class TLSLifecycleProbe {
                 FFTool.configureTLS(options);
                 if (!Files.isRegularFile(bundle) || !ca.equals(av_dict_get(options, "ca_file", null, 0).value().getString(StandardCharsets.UTF_8)))
                     throw new AssertionError("A second configuration did not reuse the process bundle");
+
+                // THE BUNDLE SITS IN THE WATERMEDIA TEMPORARY DIRECTORY UNDER A NAME TAKEN FROM ITS CONTENT
+                final byte[] pem = Files.readAllBytes(bundle);
+                if (!WaterMedia.tmp().equals(bundle.getParent()) || !bundle.getFileName().toString().equals("watermedia-ca-" + HexFormat.of().formatHex(DataTool.sha256(pem), 0, 8) + ".pem"))
+                    throw new AssertionError("The TLS bundle is not named after its content in the temporary directory: " + bundle);
+                final var before = new TreeSet<String>();
+                try (final var entries = Files.newDirectoryStream(WaterMedia.tmp(), "watermedia-ca-*")) {
+                    for (final Path entry: entries) before.add(entry.getFileName().toString());
+                }
+
+                // A LATER START FINDS THE BUNDLE INTACT AND NEVER WRITES IT: THE DATE SET HERE SURVIVES
+                final FileTime untouched = FileTime.fromMillis(1_000_000_000_000L);
+                Files.setLastModifiedTime(bundle, untouched);
+                FFTool.startTLS();
+                if (!untouched.equals(Files.getLastModifiedTime(bundle)) || !Arrays.equals(pem, Files.readAllBytes(bundle)))
+                    throw new AssertionError("A later start rewrote an intact bundle");
+
+                // ANY OTHER CONTENT IS REPAIRED: A FORGED BYTE, AN APPENDED TAIL, A WRITE CUT BY A KILL AND A DELETED FILE
+                final byte[] forged = pem.clone();
+                forged[forged.length / 2] ^= 1;
+                for (final byte[] damaged: new byte[][] { forged, Arrays.copyOf(pem, pem.length + 64), Arrays.copyOf(pem, pem.length / 2), null }) {
+                    if (damaged == null) Files.delete(bundle);
+                    else Files.write(bundle, damaged);
+                    FFTool.startTLS();
+                    if (!Arrays.equals(pem, Files.readAllBytes(bundle)))
+                        throw new AssertionError("A later start did not repair the bundle: " + (damaged == null ? "deleted" : damaged.length + " of " + pem.length + " bytes"));
+                    FFTool.configureTLS(options);
+                    if (!ca.equals(av_dict_get(options, "ca_file", null, 0).value().getString(StandardCharsets.UTF_8)))
+                        throw new AssertionError("A repaired bundle moved to another file");
+                }
+
+                // EVERY START SHARED THE ONE FILE OF THIS TRUSTSTORE: NONE LEFT ANOTHER ENTRY BEHIND
+                final var after = new TreeSet<String>();
+                try (final var entries = Files.newDirectoryStream(WaterMedia.tmp(), "watermedia-ca-*")) {
+                    for (final Path entry: entries) after.add(entry.getFileName().toString());
+                }
+                if (!before.equals(after)) throw new AssertionError("Later starts changed the bundles of the temporary directory: " + before + " -> " + after);
             } finally { av_dict_free(options); }
         } finally {
             for (final var entry: properties.entrySet()) {

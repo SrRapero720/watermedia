@@ -14,12 +14,19 @@ import org.watermedia.api.util.SampleType;
 import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.channels.Channels;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.security.KeyStore;
 import java.security.cert.CertificateException;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.TreeSet;
 
 import static org.bytedeco.ffmpeg.global.avutil.*;
@@ -183,7 +190,7 @@ public final class FFTool {
     public static void bundled(final boolean value) { bundled = value; }
 
     // NATIVE TLS
-    /** Exports the JVM trust anchors as the PEM bundle every input verifies against, after checking the patched transport options. */
+    /** Exports the JVM trust anchors as the PEM bundle every input verifies against, a file of the temporary directory named after its content, after checking the patched transport options. */
     public static void startTLS() throws Exception {
         // HTTP MUST RETAIN TLS OPTIONS AND CREDENTIAL ORIGINS FOR NESTED MEDIA REQUESTS.
         for (final String protocol: new String[] { "http", "https", "hls", "dash" }) {
@@ -219,10 +226,23 @@ public final class FFTool {
         for (final String certificate: anchors)
             pem.append("-----BEGIN CERTIFICATE-----\n").append(certificate).append("\n-----END CERTIFICATE-----\n");
 
-        // THE BUNDLE LIVES AS LONG AS THE PROCESS; ONLY A COMPLETE ONE BECOMES AVAILABLE TO INPUTS
-        final Path bundle = Files.createTempFile("watermedia-ca-", ".pem");
-        bundle.toFile().deleteOnExit();
-        Files.writeString(bundle, pem, StandardCharsets.US_ASCII);
+        // THE NAME COMES FROM THE CONTENT: EVERY START WITH THIS TRUSTSTORE REUSES ONE FILE, SO A KILLED PROCESS LEAVES NO ORPHAN
+        final byte[] bytes = pem.toString().getBytes(StandardCharsets.US_ASCII);
+        final Path bundle = WaterMedia.tmp().resolve("watermedia-ca-" + HexFormat.of().formatHex(DataTool.sha256(bytes), 0, 8) + ".pem");
+
+        // THE NAME PROVES NOTHING ABOUT A FILE FOUND ON DISK: ANYTHING BUT THE EXACT BYTES IS REWRITTEN
+        if (!Files.isRegularFile(bundle, LinkOption.NOFOLLOW_LINKS) || Files.size(bundle) != bytes.length || !Arrays.equals(Files.readAllBytes(bundle), bytes)) {
+            Files.createDirectories(bundle.getParent());
+            // WRITTEN IN PLACE AND CUT AT THE END: A PROCESS STARTING AT ONCE WRITES THE SAME BYTES OVER THESE,
+            // SO A BUNDLE ALREADY IN USE NEVER SHRINKS, AND A WRITE CUT BY A KILL IS REPAIRED BY THE NEXT START
+            try (final FileChannel channel = FileChannel.open(bundle, StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+                 final OutputStream output = Channels.newOutputStream(channel)) {
+                output.write(bytes);
+                channel.truncate(bytes.length);
+            }
+        }
+
+        // ONLY A COMPLETE BUNDLE BECOMES AVAILABLE TO INPUTS
         final String file = bundle.toString();
         final var nested = new AVDictionary(null);
         final var serialized = new BytePointer((Pointer) null);
