@@ -22,18 +22,20 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * Verifies the {@code wm_err} codes of the main sources: every exception, error log and {@code safeCall} message carries
- * one {@code WaterMedia.ERR_*} constant, no value or constant names two sites, each value sits in the range of the
- * package that uses it and its message starts with "Failed to", and every constant but the unknown one has its site.
+ * Verifies the {@code wm_err} codes of the main sources of the core and of Binaries: every exception, error log and
+ * {@code safeCall} message carries one {@code ERR_*} constant of {@code WaterMedia} or {@code WaterMediaBinaries}, no
+ * value or constant names two sites, each value sits in the range of the package that uses it and its message starts
+ * with "Failed to", and every constant but the unknown one has its site.
  */
 @DisplayName("Error code inventory")
 public class ErrorCodeInventoryTest {
-    private static final Path SOURCES = Path.of("src", "main", "java", "org", "watermedia");
-    private static final String REGISTRY = "WaterMedia.java";
+    // THE CORE AND THE BINARIES SOURCES COMPILE TOGETHER, AND BOTH FOLDERS ARE THE org.watermedia PACKAGE
+    private static final List<Path> SOURCES = List.of(Path.of("src", "main", "java", "org", "watermedia"), Path.of("binaries", "src", "main", "java", "org", "watermedia"));
+    private static final List<String> REGISTRIES = List.of("WaterMedia.java", "binaries/WaterMediaBinaries.java");
     private static final String UNKNOWN = "ERR_UNKNOWN";
     private static final Pattern DECLARATION = Pattern.compile("\\bpublic static final int (ERR_[A-Z0-9_]+) = (\\d+);");
     private static final Pattern USE = Pattern.compile("\\berrCode\\(([^)]*)\\)");
-    private static final Pattern CONSTANT = Pattern.compile("(?:WaterMedia\\.)?(ERR_[A-Z0-9_]+)");
+    private static final Pattern CONSTANT = Pattern.compile("(?:WaterMedia(?:Binaries)?\\.)?(ERR_[A-Z0-9_]+)");
     // AN ERROR SITE: AN EXCEPTION OR ERROR BEING BUILT, AN ERROR LOG LINE OR THE MESSAGE ThreadTool.safeCall LOGS AS ONE
     private static final Pattern SITE = Pattern.compile("\\bnew [\\w.]*(?:Exception|Error)\\(|\\bLOGGER\\.error\\(|\\bThreadTool\\.safeCall\\(");
     // SITES THAT CARRY NO CODE OF THEIR OWN: safeCall LOGS THE MESSAGE ITS CALLER ALREADY CODED
@@ -48,24 +50,32 @@ public class ErrorCodeInventoryTest {
             "api/player/", new int[] { 1_000, 1_999 },
             "api/platform/", new int[] { 2_000, 3_999 },
             "api/codecs/", new int[] { 4_000, 7_999 },
-            "bootstrap/", new int[] { 8_000, 8_999 });
-    // EVERY MAIN SOURCE BY ITS RELATIVE PATH, THE CONSTANTS WaterMedia DECLARES AND EVERY errCode(...) CALL: ONE READ FOR ALL THE CHECKS
+            "bootstrap/", new int[] { 8_000, 8_999 },
+            "binaries/", new int[] { 9_000, 9_999 });
+    // EVERY MAIN SOURCE BY ITS PATH INSIDE THE PACKAGE, THE CONSTANTS THE REGISTRIES DECLARE (AND THE NAMES DECLARED TWICE)
+    // AND EVERY errCode(...) CALL: ONE READ FOR ALL THE CHECKS
     private static final Map<String, Source> FILES = new TreeMap<>();
     private static final Map<String, Integer> CODES = new TreeMap<>();
+    private static final List<String> REPEATED = new ArrayList<>();
     private static final List<Use> USES = new ArrayList<>();
 
     // INTERNAL API
     @BeforeAll
     static void read() throws IOException {
-        assumeTrue(Files.isDirectory(SOURCES), "The main sources are not under the working directory");
-        try (final Stream<Path> walk = Files.walk(SOURCES)) {
-            for (final Path file: walk.filter(path -> path.toString().endsWith(".java")).toList()) {
-                final String text = Files.readString(file);
-                FILES.put(SOURCES.relativize(file).toString().replace('\\', '/'), new Source(text, code(text)));
+        assumeTrue(SOURCES.stream().allMatch(Files::isDirectory), "The main sources are not under the working directory");
+        for (final Path sources: SOURCES) {
+            try (final Stream<Path> walk = Files.walk(sources)) {
+                for (final Path file: walk.filter(path -> path.toString().endsWith(".java")).toList()) {
+                    final String text = Files.readString(file);
+                    FILES.put(sources.relativize(file).toString().replace('\\', '/'), new Source(text, code(text)));
+                }
             }
         }
-        final Matcher declaration = DECLARATION.matcher(FILES.get(REGISTRY).code());
-        while (declaration.find()) CODES.put(declaration.group(1), Integer.parseInt(declaration.group(2)));
+        for (final String registry: REGISTRIES) {
+            final Matcher declaration = DECLARATION.matcher(FILES.get(registry).code());
+            while (declaration.find())
+                if (CODES.put(declaration.group(1), Integer.parseInt(declaration.group(2))) != null) REPEATED.add(declaration.group(1));
+        }
         FILES.forEach((file, source) -> {
             final Matcher use = USE.matcher(source.code());
             while (use.find()) {
@@ -101,7 +111,7 @@ public class ErrorCodeInventoryTest {
     }
 
     @Test
-    @DisplayName("every code is a WaterMedia constant used by one site, in the range of its package and ahead of a Failed to message")
+    @DisplayName("every code is a registry constant used by one site, in the range of its package and ahead of a Failed to message")
     void everyCodeNamesOneSite() {
         final Map<String, String> used = new TreeMap<>();
         final List<String> wrong = new ArrayList<>();
@@ -110,7 +120,7 @@ public class ErrorCodeInventoryTest {
                     .filter(entry -> entry.getKey().isEmpty() ? use.file().indexOf('/') < 0 : use.file().startsWith(entry.getKey()))
                     .map(Map.Entry::getValue).findFirst().orElse(null);
             final Integer value = use.name() == null ? null : CODES.get(use.name());
-            if (value == null) wrong.add(use.where() + " is not a constant declared in " + REGISTRY);
+            if (value == null) wrong.add(use.where() + " is not a constant declared in " + REGISTRIES);
             else if (range == null || value < range[0] || value > range[1]) wrong.add(use.where() + " (" + value + ") is outside the range of its package");
             else if (!use.failedTo()) wrong.add(use.where() + " is not followed by a Failed to message");
             if (value == null) continue;
@@ -133,6 +143,7 @@ public class ErrorCodeInventoryTest {
             if (!name.equals(UNKNOWN) && !sited.contains(name)) wrong.add(name + " (" + value + ") has no site");
         });
         assertEquals(0, CODES.get(UNKNOWN), "The unknown code is 0");
+        assertEquals(List.of(), REPEATED, "Constants declared twice");
         assertEquals(List.of(), wrong, "Broken constants");
     }
 
