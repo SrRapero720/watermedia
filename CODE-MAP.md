@@ -74,10 +74,9 @@ Where to look (task → section → entry point):
 
 ## 0. Project declarations
 
-- **Changelog: YES.** `CHANGELOG.md` at the root (library) and `binaries/CHANGELOG.md` (companion mod), both following
-  AGENTS.md → "CHANGELOG AND VERSIONING" (format, emoji order, version types, staged bump). The `changelogText`
-  expression in `gradle/common.gradle` (`takeWhile { !it.isEmpty() }`) cuts the file at the first empty line, so
-  versions are separated by one blank line and entries never are.
+- **Changelog: YES.** `CHANGELOG.md` at the root (library) and `binaries/CHANGELOG.md` (companion mod). The
+  `changelogText` expression in `gradle/common.gradle` (`takeWhile { !it.isEmpty() }`) cuts the file at the first empty
+  line, so versions are separated by one blank line and entries never are.
 - **Writing voice** of `CHANGELOG.md`, `binaries/CHANGELOG.md`, `README.md` and `docs/`: simple, warm and direct.
   No filler, no fact repeated across entries or sections, no "replacing the old X" tails (a relicense names only the
   new license; ⚙️ API migration notes may still name what a new class replaces). Each changelog stands alone, so the
@@ -86,8 +85,7 @@ Where to look (task → section → entry point):
   _TLauncher_), while OSes, graphics/audio APIs, loaders, platforms and formats stay plain. The product is WATERMeDIA
   in prose and `WaterMedia` only in code. ⚠ No em or en dashes, code comments included: use a colon, comma or
   parentheses.
-- **Special rules of this project** (general rules such as Gradle commands, language, code pattern, tests and git live
-  in AGENTS.md, kept outside the repository at `A:\ai\AGENTS.md`, and are not repeated here)
+- **Special rules of this project**
   - Two Gradle builds in one tree: the root build `watermedia` and the included build `binaries/` (which includes the
     root back). Binaries sources (`binaries/src/main/java`) compile inside the core build but ship only in the Binaries
     shadow jar; the core jar excludes `org/watermedia/binaries/**`. `gradle build` builds and tests both and needs the
@@ -98,7 +96,7 @@ Where to look (task → section → entry point):
     reviews. ⚠ No `module-info.java`: the jar is an automatic/unnamed module, so nothing enforces the boundary at
     runtime. `gradle javadocInventory` must report zero candidates.
   - Ledgers: `PENDING.md` (gitignored, Spanish, ids `H*`, one line deleted per resolved item) and `TODO.md` (future
-    3.x features). AGENTS.md owns the rules; this file owns the map.
+    3.x features).
   - The staged bump covers both builds: the `version`/`versiontype` lines of `gradle.properties` and
     `binaries/gradle.properties` plus `CHANGELOG.md` and `binaries/CHANGELOG.md` stay staged until the bump commit.
   - Natives are reproducible artifacts: `binaries/libs/ffmpeg-<ffmpeg_version>.jar` (JavaCPP API jar of the fork),
@@ -141,7 +139,7 @@ Where to look (task → section → entry point):
 
 ## 2. Code pattern (WaterMedia specific)
 
-The generic version of these rules lives in AGENTS.md → "Code pattern"; this is how they map onto this codebase.
+How the code pattern maps onto this codebase.
 - Java 17: records, sealed hierarchies (`MediaPlayer`, `GFXEngine`, `SWEngine`, `SFXEngine`, `CodecException`,
   `YtDlpPlatform`, `SvgPaint`, `M3UTool.Playlist`), arrow switches and `instanceof final` patterns.
 - Every parameter and local `final`, fields accessed through `this.`, enhanced-for written `for (final T x: xs)`
@@ -1766,8 +1764,7 @@ Key locks: `MediaPlayer.tickLock` (armed/heard/TICKING) and the `statusEvents` m
 `DECODE_PERMITS`; `ALEngine`/`JSEngine` engine monitor (`ALEngine.Sink` calls lock their engine);
 `PlatformAPI.SEARCH_LOCK`; `YouTubePlatform.botGuardLock`; `NetworkServer.Running` monitor + storage `FileLock`;
 `ExecutableBinary.class` + `.install.lock`. Atomics are limited to `AppContext.renderRequested` (CAS) and
-`ServerMediaPlayer.revision` (counter), both allowed exceptions of the AGENTS.md atomics rule; everything else is
-`volatile`.
+`ServerMediaPlayer.revision` (counter), everything else is `volatile`.
 
 Thread rules: engines are driven by one producer thread (FF lifecycle or Tx thread) and read on the render thread;
 `texture()` is render-thread only; `release()` never from playback threads or listeners; OpenAL calls need the
