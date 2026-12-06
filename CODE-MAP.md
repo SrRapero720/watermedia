@@ -84,7 +84,9 @@ Where to look (task → section → entry point):
   programs, libraries and license names (_WATERMeDIA: Binaries_, _FFmpeg_, _libplacebo_, _yt-dlp_, _Sodium_,
   _TLauncher_), while OSes, graphics/audio APIs, loaders, platforms and formats stay plain. The product is WATERMeDIA
   in prose and `WaterMedia` only in code. ⚠ No em or en dashes, code comments included: use a colon, comma or
-  parentheses.
+  parentheses. ⚠ Never name a specific spatial sound or reverb mod in the docs, the wiki, a changelog, Javadoc or a
+  comment (owner 2026-11-05, no publicity for one mod): `SpatialAudio.Environment` is described as the generic door for
+  all of them (environment processor, reverb, occlusion) and gets no adapter for a single mod.
 - **Special rules of this project**
   - Two Gradle builds in one tree: the root build `watermedia` and the included build `binaries/` (which includes the
     root back). Binaries sources (`binaries/src/main/java`) compile inside the core build but ship only in the Binaries
@@ -97,6 +99,8 @@ Where to look (task → section → entry point):
     runtime. `gradle javadocInventory` must report zero candidates.
   - Ledgers: `PENDING.md` (gitignored, Spanish, ids `H*`, one line deleted per resolved item) and `TODO.md` (future
     3.x features).
+  - Issues: a fixed issue stays open with the label `🔧 Fixed` until a release ships it, then it gets `🚀 Released`.
+    Replies are short and natural, in the reporter's language.
   - The staged bump covers both builds: the `version`/`versiontype` lines of `gradle.properties` and
     `binaries/gradle.properties` plus `CHANGELOG.md` and `binaries/CHANGELOG.md` stay staged until the bump commit.
   - Natives are reproducible artifacts: `binaries/libs/ffmpeg-<ffmpeg_version>.jar` (JavaCPP API jar of the fork),
@@ -136,6 +140,20 @@ Where to look (task → section → entry point):
   (`src/main/java/org/watermedia/bootstrap/app/element`).
 - `org.watermedia.bootstrap` and `org.watermedia.tools` are internal: exclude them from public API documentation reviews.
 - APS (`docs/animated-picture-stream-spec.md`) is only a specification example; never implement it.
+- The version comes only from the jar manifest: `IOTool.jarVersion` reads `Implementation-Version` from the jar that
+  loaded the class, found through the class's own resource URL (a classpath-wide `META-INF/MANIFEST.MF` lookup answers
+  with the first jar, e.g. log4j's), and reports `unknown` from class folders. ⚠ Never add a version resource (the
+  rejected `watermedia/version.cfg` of v2) or a Gradle expansion for it. The `version.cfg` inside the FFmpeg zips is
+  unrelated (`FFmpegBinaries` validates a native generation with it). The `unknown` of IDE runs is deferred in
+  `TODO.md`, never fixed unasked.
+- License files (`META-INF/licenses/<dep>-LICENSE.txt`) exist only for bytes the jars ship or download: code shaded
+  into a jar (JavaCPP, XZ), bundled assets (the JetBrains Mono font), natives inside the FFmpeg zips (FFmpeg, the
+  JavaCPP JNI glue, libva/libdrm, alsa-lib, Raspberry Pi userland, the static Rockchip MPP, libatomic, winpthreads) and
+  tools downloaded and run at runtime (yt-dlp, rustypipe-botguard). Host-provided libraries (gson, log4j, LWJGL, joml)
+  and own code (WaterMedia, Binaries, `modloaders`, WaterConfig) get none. ↪ New dependency: classify it by Gradle
+  configuration (shaded or nested against provided) and authorship first, copy the license text byte for byte from
+  the artifact, and after a preset change read the `[packaged]` entries of each platform's `dependencies.txt`
+  (written by `RebuildFFmpeg.ps1`) and its static libraries.
 
 ## 2. Code pattern (WaterMedia specific)
 
@@ -1399,6 +1417,13 @@ requested, and SVG yields RGBA when RGBA is requested (everything else is conver
   JSON, audio, art galleries; E/T/M/A rating gate blocks M and A; solves the site-wide NG Guard argon2id/SHA-256
   proof-of-work under `guardLock`, which clears the IP, no cookie; pure-Java argon2id + BLAKE2b);
   `DTubePlatform`; `StreamablePlatform`; `MediaFirePlatform`; `DropboxPlatform`; `VidLiiPlatform`; `LightshotPlatform`.
+- ↪ Handler style (mirror `KickPlatform` or `TwitchPlatform`): DEBUG logs each request, the raw parsed values (ids,
+  content types, resolved URLs) and the resolved summary with its counts. WARN logs missing metadata and skipped or
+  unrecognized URLs. A failure throws `PlatformException(NAME, message[, cause])`, whose constructor prefixes
+  `NAME + ": "`: the message never repeats the platform name and says what failed, for which id or URL, the HTTP
+  status and a cause hint. Mature content throws `MatureContentException(NAME, message)`, which `MRL` turns into
+  `Status.BLOCKED`. Relative HLS variants resolve against the master URL. ⚠ `NewgroundsPlatform` is the only handler
+  that logs its resolved summaries at INFO.
 - ↪ expiry of signed CDN links: `DataTool.expiry(uri)`; default headers: `HttpHeaders.defaults(uri)`; safe URL parse:
   `DataTool.uri(String)`; query map: `NetRequest.query(URI)`.
 
@@ -1807,7 +1832,9 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
 
 ## 15. Logging, errors and hardening
 - Redaction is universal (`WaterMedia.logger` → `DataTool.redact` on message, parameters and stack traces); tests
-  `LoggerRedactionTest`. Links are never censored (owner decision 2026-11-01), only secrets inside them. Native FFmpeg
+  `LoggerRedactionTest`. Links are never censored (owner decision 2026-11-01), only secrets inside them, each by its
+  own shape. ⚠ Masking a link or logging only its origin protected nothing and made debugging harder, so it never comes
+  back. The one path mask happens at publication (`LogUploader.maskUser`, §12.1). Native FFmpeg
   logs are routed under the `FFmpeg` marker (§ CodecsAPI, `NativeLog`), redacted like any other line.
 - Error policy by layer: codecs throw `CodecException`/`UnsupportedFormatException` (279 + 16 throw sites), platforms
   `PlatformException` (112), players/engines `IllegalStateException` for lifecycle misuse and `IllegalArgumentException`
@@ -1886,6 +1913,8 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
     (the test's `RANGES` map) and is followed by `+ "Failed to`; no value belongs to two constants; every constant but
     `ERR_UNKNOWN` (asserted 0) has its site. A numeric literal, an undeclared name or a declaration the pattern cannot
     read (`4_750`) fails it.
+  - Tests assert the whole text with its prefix (`"(wm_err:0726) Failed to ..."`), and `BootstrapProbe` needs the
+    double-load message of a module to end with `is already loaded`.
 - Hardening: decoder budgets (`ImageReader.MAX_DECODED_BYTES` 512 MiB, `Limits`, per-reader caps), allocation after
   validation, bounded inflate, XXE closed, hostile corpus `src/test/resources/pentest/*` (`PentestTest`, generator
   `MaliciousImages`), bounded downloads with mandatory SHA-256 (`NetRequest.download`, provisioning), HTTPS-only
