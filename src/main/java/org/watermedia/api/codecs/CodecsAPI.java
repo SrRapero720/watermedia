@@ -38,6 +38,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.CodeSource;
 import java.util.Locale;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -554,6 +555,16 @@ public final class CodecsAPI extends WaterMedia.Module {
             LOGGER.info(IT, "• avutil:     {}", FFTool.parseVersion(avutil.avutil_version()));
             LOGGER.info(IT, "• swscale:    {}", FFTool.parseVersion(swscale.swscale_version()));
             LOGGER.info(IT, "• swresample: {}", FFTool.parseVersion(swresample.swresample_version()));
+
+            // FABRIC LOADS EVERY MOD IN ONE CLASSLOADER, SO ANOTHER MOD THAT BUNDLES org.bytedeco CAN TAKE THE PLACE OF THESE BINDINGS.
+            // JAVAC INLINED THE MAJORS BELOW FROM THE ONES WATERMEDIA WAS BUILT WITH, THE NATIVES ANSWER FOR THE ONES THAT LOADED
+            if (avformat.avformat_version() >> 16 != avformat.LIBAVFORMAT_VERSION_MAJOR || avcodec.avcodec_version() >> 16 != avcodec.LIBAVCODEC_VERSION_MAJOR
+                    || avutil.avutil_version() >> 16 != avutil.LIBAVUTIL_VERSION_MAJOR) {
+                final CodeSource origin = avformat.class.getProtectionDomain().getCodeSource();
+                throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_CODECS_FFMPEG_FOREIGN) + "Failed to start FFMPEG due to another mod replacing FFmpeg " + avutil.FFMPEG_VERSION
+                        + " with its own " + FFTool.string(avutil.av_version_info(), "unknown") + ": " + (origin == null || origin.getLocation() == null ? "unknown jar" : origin.getLocation())
+                        + ", remove that mod");
+            }
 
             // FFMPEG'S OWN LINES GO TO THE WATERMEDIA LOGGER UNDER THE FFmpeg MARKER INSTEAD OF THE PROCESS STDERR
             NativeLog.install();
