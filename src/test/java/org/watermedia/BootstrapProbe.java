@@ -8,6 +8,7 @@ import org.watermedia.api.player.MRL;
 import org.watermedia.api.player.PlayerAPI;
 import org.watermedia.api.player.ServerMediaPlayer;
 import org.watermedia.binaries.WaterMediaBinaries;
+import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.Origin;
 import org.watermedia.test.support.PlayerWait;
 
@@ -106,14 +107,15 @@ public final class BootstrapProbe {
         requireFinal(root);
     }
 
-    // THE BUNDLED FFMPEG INSTALLS INTO ITS VERIFIED GENERATION AND THE EXECUTABLES GET THEIR CACHE PATHS
+    // THE BUNDLED FFMPEG INSTALLS INTO THE FOLDER OF ITS VERSION, DATED BY THIS START, AND THE EXECUTABLES GET THEIR CACHE PATHS
     private static void nativeLoad(final Path root) {
-        WaterMedia.start("PROBE", root.resolve("temp"), root, true);
+        final Path tmp = MediaBootstrap.tmp();
+        WaterMedia.start("PROBE", tmp, root, true);
         if (!WaterMedia.loaded() || !CodecsAPI.ffmpegLoaded() || CodecsAPI.ffmpegError()) throw new AssertionError("Required FFmpeg did not load");
         final Path installed = WaterMediaBinaries.pathOf(WaterMediaBinaries.FFMPEG_ID);
-        if (installed == null || !Files.isRegularFile(installed.resolve("version.cfg")))
-            throw new AssertionError("Native module did not publish its verified installation");
-        if (!root.resolve("temp/yt-dlp").equals(WaterMediaBinaries.pathOf(WaterMediaBinaries.YTDLP_ID)))
+        if (installed == null || !tmp.resolve("ffmpeg").equals(installed.getParent()) || !Files.isRegularFile(installed.resolve("usage.date")))
+            throw new AssertionError("Native module did not publish its dated installation: " + installed);
+        if (!tmp.resolve("yt-dlp").equals(WaterMediaBinaries.pathOf(WaterMediaBinaries.YTDLP_ID)))
             throw new AssertionError("Executable paths were not published");
         requireFinal(root);
     }

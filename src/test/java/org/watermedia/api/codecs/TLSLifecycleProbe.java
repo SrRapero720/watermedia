@@ -4,6 +4,7 @@ import org.apache.logging.log4j.core.LogEvent;
 import org.bytedeco.ffmpeg.avutil.AVDictionary;
 import org.watermedia.WaterMedia;
 import org.watermedia.test.support.LogCapture;
+import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.tools.FFTool;
 
 import javax.net.ssl.TrustManagerFactory;
@@ -62,7 +63,7 @@ public final class TLSLifecycleProbe {
             System.setProperty("javax.net.ssl.trustStore", store.toString());
             final List<LogEvent> startup;
             try (final LogCapture capture = new LogCapture(WaterMedia.ID)) {
-                WaterMedia.start("TLS_TEST", root.resolve("tls"), root, true);
+                WaterMedia.start("TLS_TEST", MediaBootstrap.tmp(), root, true);
                 startup = capture.events();
             }
             final var options = new AVDictionary(null);
