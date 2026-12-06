@@ -23,12 +23,17 @@ Quick notes, pending tasks and reminders of the owner and the agents. The owner 
 - 2026-12-06: the `wm_err:0123` reports on Fabric (log `mclo.gs/4rBVJj3`) come from _Flashback_ 0.39.10, whose jar
   ships `org.bytedeco` without relocation (JavaCPP 1.5.10, FFmpeg 6.1.1 and its natives). Fabric gives its classes to
   every mod, so WaterMedia ran on FFmpeg 6.1.1 (reproduced with the stock bytedeco 6.1.1 jars ahead on a flat
-  classpath: the same 60.16.100, 60.31.102 and 58.29.100 banner). 3.0.5 only names the cause
-  (`ERR_CODECS_FFMPEG_FOREIGN`, §6.1). Options for the owner, none taken: (a) relocate `org.bytedeco` in the core jar
-  and rebuild the JNI glue under the relocated names in `RebuildFFmpeg.ps1` (the only real isolation: natives of the
-  five platforms, `RepackFFmpeg` and both verifiers follow); (b) a `breaks` entry for `flashback` in
-  `fabric.mod.json`, so the game refuses to start with both; (c) keep only the diagnostic. Flashback's master moved
-  to javacv 1.5.14 with FFmpeg 8.1.2, still not ours, so its updates keep the clash.
+  classpath: the same 60.16.100, 60.31.102 and 58.29.100 banner). 3.0.5 names the cause
+  (`ERR_CODECS_FFMPEG_FOREIGN`, §6.1) and, by the owner's choice of 2026-12-06, declares the mod incompatible: the
+  `flashback` entry of `breaks` in `fabric.mod.json`, so Fabric refuses to start with both. The option left aside
+  relocates `org.bytedeco` in the core jar and rebuilds the JNI glue under the relocated names in
+  `RebuildFFmpeg.ps1` (the only real isolation: natives of the five platforms, `RepackFFmpeg` and both verifiers
+  follow). Flashback's master moved to javacv 1.5.14 with FFmpeg 8.1.2, still not ours, so its updates keep the
+  clash.
+- 3.1.0 (owner 2026-12-06):
+  - Priority: finish `CodecsAPI`, so it leaves the experimental list of the note above.
+  - Remove the `flashback` entry of `breaks` in `fabric.mod.json`. Without the relocation of `org.bytedeco` the two
+    mods clash again (`wm_err:4021`).
 - 2026-12-06: watermedia#281 is another cause of a dead FFmpeg, not fixed: Windows Smart App Control refuses the
   unsigned `jniavformat.dll` ("An Application Control policy has blocked this file", `wm_err:4020` on NeoForge).
 
@@ -421,7 +426,7 @@ Package map (`src/main/java/org/watermedia`):
   a file at the jar root), while Binaries has no banner and falls back to `logoFile`. Forge and Fabric metadata have no
   such keys.
 - Loader metadata: `mods.toml` (Forge, `@Mod("watermedia")` scan), `neoforge.mods.toml`, `fabric.mod.json` (entry
-  `org.watermedia.bootstrap.FabricBootstrap`, `jars` = nested libs, `breaks.watermedia_binaries`), `pack.mcmeta`; the
+  `org.watermedia.bootstrap.FabricBootstrap`, `jars` = nested libs, `breaks.watermedia_binaries` and `breaks.flashback` = `*`, see the NOTEPAD), `pack.mcmeta`; the
   Binaries jar carries twin files with mod id `watermedia_binaries` requiring `watermedia`; both jars mark the companion
   dependency `side="CLIENT"`.
 
@@ -608,7 +613,9 @@ status queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. 
     natives) can win those classes for the whole game. The check compares the majors the natives answer
     (`avformat_version() >> 16`...) with `LIBAVFORMAT_VERSION_MAJOR`, `LIBAVCODEC_VERSION_MAJOR` and
     `LIBAVUTIL_VERSION_MAJOR`, which javac inlined from the bindings of the build, and names the jar of the loaded
-    `avformat` class. Before 3.0.5 that state surfaced as `ERR_FFTOOL_TLS_PATCHES` (`wm_err:0123`). FFmpeg's log goes to the WaterMedia logger under the `FFmpeg` marker
+    `avformat` class. Before 3.0.5 that state surfaced as `ERR_FFTOOL_TLS_PATCHES` (`wm_err:0123`). _Flashback_
+    itself never gets this far since 3.0.5: `fabric.mod.json` lists it under `breaks`.
+    FFmpeg's log goes to the WaterMedia logger under the `FFmpeg` marker
     (nested `NativeLog`, installed once by `startFFmpeg`): the preset's C trampoline `setLogCallback` formats each line
     and filters by `av_log_get_level` natively, so no `va_list` crosses into Java, and the callback only joins a
     thread's fragments and queues the line (`CAPACITY` 4096, then dropped and warned once). One `FFmpeg-Log` daemon
@@ -2232,6 +2239,6 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
   writes its `watermedia-ca-*.pem` into the root of the temporary directory and only `deleteOnExit` removes it, so
   a killed process leaves it there.
 - Loader notes: on Fabric another mod's unrelocated `org.bytedeco` replaces the FFmpeg bindings (§6.1 "Foreign
-  bindings", refused with `ERR_CODECS_FFMPEG_FOREIGN`); Windows Smart App Control blocks the unsigned natives
+  bindings", refused with `ERR_CODECS_FFMPEG_FOREIGN`; _Flashback_ is declared incompatible until 3.1.0); Windows Smart App Control blocks the unsigned natives
   (watermedia#281: `UnsatisfiedLinkError` "An Application Control policy has blocked this file" on
   `jniavformat.dll`).
