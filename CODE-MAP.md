@@ -20,6 +20,17 @@ Quick notes, pending tasks and reminders of the owner and the agents. The owner 
   `--disable-libcurl` with its probe) is kept as `git am` patches in `A:\dev\cpp\ffmpeg-9.1-recipe`. It misses the
   bump of the fork's root `platform/pom.xml`. `ffmpeg_source_sha256` reproduces GitHub's archive (`TZ='PST+8'`, or
   `'PDT+7'` in summer, `git -c core.autocrlf=false archive --format=zip`) and must be checked after the push.
+- 2026-12-06: the `wm_err:0123` reports on Fabric (log `mclo.gs/4rBVJj3`) come from _Flashback_ 0.39.10, whose jar
+  ships `org.bytedeco` without relocation (JavaCPP 1.5.10, FFmpeg 6.1.1 and its natives). Fabric gives its classes to
+  every mod, so WaterMedia ran on FFmpeg 6.1.1 (reproduced with the stock bytedeco 6.1.1 jars ahead on a flat
+  classpath: the same 60.16.100, 60.31.102 and 58.29.100 banner). 3.0.5 only names the cause
+  (`ERR_CODECS_FFMPEG_FOREIGN`, §6.1). Options for the owner, none taken: (a) relocate `org.bytedeco` in the core jar
+  and rebuild the JNI glue under the relocated names in `RebuildFFmpeg.ps1` (the only real isolation: natives of the
+  five platforms, `RepackFFmpeg` and both verifiers follow); (b) a `breaks` entry for `flashback` in
+  `fabric.mod.json`, so the game refuses to start with both; (c) keep only the diagnostic. Flashback's master moved
+  to javacv 1.5.14 with FFmpeg 8.1.2, still not ours, so its updates keep the clash.
+- 2026-12-06: watermedia#281 is another cause of a dead FFmpeg, not fixed: Windows Smart App Control refuses the
+  unsigned `jniavformat.dll` ("An Application Control policy has blocked this file", `wm_err:4020` on NeoForge).
 
 ## SCRAPPED IDEAS
 
@@ -144,7 +155,7 @@ Where to look (task → section → entry point):
   loaded the class, found through the class's own resource URL (a classpath-wide `META-INF/MANIFEST.MF` lookup answers
   with the first jar, e.g. log4j's), and reports `unknown` from class folders. ⚠ Never add a version resource (the
   rejected `watermedia/version.cfg` of v2) or a Gradle expansion for it. The `version.cfg` inside the FFmpeg zips is
-  unrelated (`FFmpegBinaries` validates a native generation with it). The `unknown` of IDE runs is deferred in
+  unrelated (the marker of the `install-*` layout of 3.0.4, which `FFmpegBinaries` no longer extracts). The `unknown` of IDE runs is deferred in
   `TODO.md`, never fixed unasked.
 - License files (`META-INF/licenses/<dep>-LICENSE.txt`) exist only for bytes the jars ship or download: code shaded
   into a jar (JavaCPP, XZ), bundled assets (the JetBrains Mono font), natives inside the FFmpeg zips (FFmpeg, the
@@ -179,8 +190,7 @@ How the code pattern maps onto this codebase.
     `HuffmanDecoder`) and `VP8LossyDecoder.IT` (used by `VP8BoolDecoder`).
   - Modules are the classes themselves: `WaterMediaConfig`, `WaterMediaBinaries`, `NetworkAPI`, `CodecsAPI` and
     `PlayerAPI` extend `WaterMedia.Module`, guard a public constructor with `private static final AtomicBoolean
-    LOADED` (`compareAndSet(false, true)` or a coded ISE "Failed to load X, it is already loaded"; Binaries keeps an
-    uncoded "X is already loaded") and override `protected start(...)` in their `INTERNAL API` section. Utility classes are
+    LOADED` (`compareAndSet(false, true)` or a coded ISE "Failed to load X, it is already loaded") and override `protected start(...)` in their `INTERNAL API` section. Utility classes are
     `final` with `private X() {}` (e.g. `DataTool`, `PlatformAPI`, `RenderSystem`).
 - Shared counters are guarded by the owning state monitor; read them under the lock and log outside it.
 - Logging
@@ -296,8 +306,9 @@ Package map (`src/main/java/org/watermedia`):
   `neorange=[21.1.0,21.2),...`, `neofmlrange=[4,5),[10,13)`, `javarange=[17,26)`,
   `minecraftrange=[1.18.2],[1.19.2],...` (exact), `binariesrange=[3.0.4],[3.0.5,3.1)`. Forge 66 and NeoForge 26.3.0.x
   (FML 12) are MC 26.3. The Binaries build computes `watermediarange` the same way.
-  ⚠ The Binaries `watermediaversions` minimum is 3.0.1: that version moved the base class Binaries extends
-  (`WaterMedia.Module`), so a 3.0.0 half fails to link (`NoClassDefFoundError`, watermedia#278). The core's
+  ⚠ The Binaries `watermediaversions` minimum is 3.0.2, the first core with `DataTool.errCode`, which every Binaries
+  error calls since 3.0.5 (3.0.1 moved the base class Binaries extends, `WaterMedia.Module`, so a 3.0.0 half fails to
+  link with `NoClassDefFoundError`, watermedia#278). The core's
   `binariesversions` is 3.0.4, the first Binaries with the FFmpeg 9.0.3 natives (Twitch and Kick segments, keep-alive
   credentials). Raise both whenever a release changes a member the other half links (list in §5 "Binaries module"),
   and `binariesversions` alone when a core fix needs newer natives.
@@ -518,23 +529,52 @@ Package map (`src/main/java/org/watermedia`):
   `BOTGUARD_ID="botguard"`. `start()`: dedicated server → nothing; client → registers `yt-dlp` and `botguard`
   directories under `tmp`, and unless `codecs.ffmpeg.disable` runs `FFmpegBinaries.start(<tmp>/ffmpeg)` eagerly; an
   `IOException` aborts the WaterMedia load. `pathOf(id)` → directory or null; `binaryDir(id)` throws when not started.
-- `FFmpegBinaries` (package-private): reads `/META-INF/ffmpeg-manifest.properties` (per-platform native SHA-256,
-  archive hash and size), extracts `/libs/ffmpeg-<IOTool.platformClassifier()>.zip` into a staged `install-*`
-  generation under a `.install.lock` file lock, verifies CRC/size/SHA-256 per entry, publishes with
-  `IOTool.publishGeneration` (atomic `current` pointer); a valid current generation is reused (re-hashed every start).
-  Old generations are never deleted. `windows-arm64` and unknown platforms → `IOException`.
+- `FFmpegBinaries` (package-private): `start(<tmp>/ffmpeg)` reads the SHA-256 of every native of this platform from
+  `/META-INF/ffmpeg-manifest.properties` and calls `install(directory, version, hashes, zip)` with
+  `/libs/ffmpeg-<IOTool.platformClassifier()>.zip`. `windows-arm64` and unknown platforms → `IOException`.
+  - Layout: `<tmp>/ffmpeg/<ffmpeg_version>-<platform>/` (the manifest `version` plus the zip classifier, as
+    `9.0.3-1.5.14-windows`; a safe folder name or `ERR_BIN_FFMPEG_VERSION`) holds the natives plus `usage.date`;
+    every session and every WaterMedia with that FFmpeg version shares it. The platform is there because macOS gives
+    one temporary folder to the x64 Java of Rosetta and to the arm64 one, whose natives share their file names.
+  - `install` (static synchronized, under the `.install.lock` file lock of `<tmp>/ffmpeg`), in four phases: (1) a
+    native that matches its digest stays and anything else in the folder is deleted (a file a session loaded cannot
+    be deleted on Windows → `ERR_BIN_FFMPEG_REPLACE`, natives are never replaced under a running session); (2) the
+    missing ones are read from the zip with `ZipInputStream` into `<name>.part`, verified with `IOTool.verifySha256`
+    and moved into place (the zip is not even read when nothing is missing, and entries the manifest does not name,
+    as `version.cfg`, are skipped); (3) `usage.date` gets the ISO-8601 instant of this start; (4) every other entry
+    of `<tmp>/ffmpeg` whose `usage.date` is older than `UNUSED_MS` (30 days), unreadable or missing goes through
+    `WaterMediaBinaries.sweep`, so the `install-*` generations and the `current` pointer of 3.0.4 go at once.
+  - ⚠ The digest of each native is the whole trust chain: the archive hash and size of the manifest
+    (`<platform>.archive.sha256`/`.bytes`, still written by `RepackFFmpeg`) and the CRC of the entries are no longer
+    read, since a native only takes its name after its SHA-256 matches.
+  - ⚠ A rebuild that changes native bytes under the same `ffmpeg_version` repairs the folder in place and fails with
+    `ERR_BIN_FFMPEG_REPLACE` while a session of the other build runs (owner 2026-12-06: the folder is named by the
+    version, never by a hash).
+- `WaterMediaBinaries.sweep(path)` (package-private): deletes an old install unless one of its files cannot be opened
+  for writing (measured on Windows 10: a loaded library or a running executable refuses the open and the delete,
+  while the rename of its folder is allowed), so an install in use stays whole. Never throws. ⚠ Other systems let a
+  library in use be deleted: the process keeps what it mapped and only a later lazy load of another library fails.
 - `ExecutableBinary` (sealed, permits `YtDlpBinary`, `BotGuardBinary`): `executable()` (synchronized, blocking) resolves
   a system-property override (`watermedia.ytdlp.binary`, `watermedia.botguard.binary`), else the executable it already
-  returned (re-hashed), else verifies the cached release (`installed.properties`) and always asks `latest()`: the cache
+  returned (re-hashed), else verifies the cached release (`record(generation)`: `installed.properties`) and always
+  asks `latest()`: the cache
   stays when it equals `latest()` (version, origin, archive SHA-256) or the lookup fails, otherwise it downloads
   `latest()` with `NetRequest.httpsOnly().maxBytes(512 MiB).deadline(180 s)` + `download(path, sha256)`, extracts,
-  `makeExecutable`, publishes a generation. yt-dlp: GitHub latest release + `SHA2-256SUMS`, so the first resolve of each
+  `makeExecutable`, publishes a generation (`install-*` + `current` pointer, kept here because a release changes
+  under the same folder). Every resolve then sweeps the `install-*` folders behind the current one. yt-dlp: GitHub
+  latest release + `SHA2-256SUMS`, so the first resolve of each
   resolver instance asks GitHub. BotGuard (`rustypipe-botguard`): local pin manifest
   `/META-INF/botguard-pins.properties` (fails closed, even with a cache), ZIP or `.tar.xz` extraction, `snapshot()`
   file.
+- Logs (logger `watermedia_binaries`, markers per class): INFO for an extraction, the `FFmpeg <version> ready in <ms>`
+  summary of every start, a download and a deleted install; DEBUG for a cached executable and an install kept because
+  it is in use; WARN for a failed update lookup or cleanup scan.
+- Error codes: `WaterMediaBinaries` declares its own `ERR_BIN_*` constants (9000-9999, blocks in §15); every error of
+  the module reads `DataTool.errCode(WaterMediaBinaries.ERR_BIN_X) + "Failed to ..."`.
 - ⚠ Binaries links core members that must keep their semantics: `IOTool.{platform, platformClassifier,
-  currentGeneration, publishGeneration, deleteTree, makeExecutable, sha256, requireSha256, verifySha256}`,
-  `JSONTool.parse(String, Class)`, `NetRequest` (`httpsOnly`, `maxBytes`, `deadline`, `maxRedirects`, timeouts,
+  currentGeneration, publishGeneration, deleteTree, move, makeExecutable, sha256, requireSha256, verifySha256}`,
+  `DataTool.errCode`, `JSONTool.parse(String, Class)`, `NetRequest` (`httpsOnly`, `maxBytes`, `deadline`,
+  `maxRedirects`, timeouts,
   `send`, `download`, `text`, `statusCode`, `close`), `WaterMedia`, `WaterMediaConfig`, `WaterMedia.Module`.
 
 ## 6. Codecs API (`api/codecs`)
@@ -560,8 +600,15 @@ status queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. 
   - `ffmpegLoaded()`, `ffmpegError()`, `vulkanDecode()` (FFmpeg lists a `vulkan` hwdevice AND `FFTool.vulkanBindings()`).
   - `start(...)`: server → return; no Binaries class → WARN; else `startFFmpeg()`: honours `codecs.ffmpeg.disable`,
     builds the preload path (`WaterMediaBinaries.pathOf("ffmpeg")` then `codecs.ffmpeg.customPath`), sets JavaCPP
-    properties, logs component versions, probes hwdevice types, `FFTool.startTLS()`, publishes `ffmpegLoaded`. Failure
-    → `ffmpegFailure` (boolean accessor only). FFmpeg's log goes to the WaterMedia logger under the `FFmpeg` marker
+    properties, logs component versions, refuses foreign bindings (`ERR_CODECS_FFMPEG_FOREIGN`), probes hwdevice
+    types, `FFTool.startTLS()`, publishes `ffmpegLoaded`. Failure
+    → `ffmpegFailure` (boolean accessor only). ⚠ Foreign bindings: the jar merges `org.bytedeco` (JavaCPP and the
+    FFmpeg API) without relocation, because the JNI glue binds by class name. Fabric loads every mod in one classloader,
+    so a mod that bundles its own `org.bytedeco` (_Flashback_ 0.39.10 ships JavaCPP 1.5.10 with FFmpeg 6.1.1 and its
+    natives) can win those classes for the whole game. The check compares the majors the natives answer
+    (`avformat_version() >> 16`...) with `LIBAVFORMAT_VERSION_MAJOR`, `LIBAVCODEC_VERSION_MAJOR` and
+    `LIBAVUTIL_VERSION_MAJOR`, which javac inlined from the bindings of the build, and names the jar of the loaded
+    `avformat` class. Before 3.0.5 that state surfaced as `ERR_FFTOOL_TLS_PATCHES` (`wm_err:0123`). FFmpeg's log goes to the WaterMedia logger under the `FFmpeg` marker
     (nested `NativeLog`, installed once by `startFFmpeg`): the preset's C trampoline `setLogCallback` formats each line
     and filters by `av_log_get_level` natively, so no `va_list` crosses into Java, and the callback only joins a
     thread's fragments and queues the line (`CAPACITY` 4096, then dropped and warned once). One `FFmpeg-Log` daemon
@@ -1788,7 +1835,7 @@ Key locks: `MediaPlayer.tickLock` (armed/heard/TICKING) and the `statusEvents` m
 `TxMediaPlayer` `clock` → `signals` ordering (`signals` is taken inside `clock`, never the reverse), `releaseLock`,
 `DECODE_PERMITS`; `ALEngine`/`JSEngine` engine monitor (`ALEngine.Sink` calls lock their engine);
 `PlatformAPI.SEARCH_LOCK`; `YouTubePlatform.botGuardLock`; `NetworkServer.Running` monitor + storage `FileLock`;
-`ExecutableBinary.class` + `.install.lock`. Atomics are limited to `AppContext.renderRequested` (CAS) and
+`ExecutableBinary.class` and `FFmpegBinaries.class` + `.install.lock`. Atomics are limited to `AppContext.renderRequested` (CAS) and
 `ServerMediaPlayer.revision` (counter), everything else is `volatile`.
 
 Thread rules: engines are driven by one producer thread (FF lifecycle or Tx thread) and read on the render thread;
@@ -1846,8 +1893,8 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
   unknown, no site), then one `// <PACKAGE> <first>-<last>` comment per range (`// ROOT PACKAGE 1-99`,
   `// TOOLS 100-399`, `// UTIL 400-699`, `// NETWORK 700-999`, `// PLAYER 1000-1999`, `// PLATFORM 2000-3999`,
   `// CODECS 4000-7999`, `// BOOTSTRAP AND APP 8000-8999`) holding one `// Class first-last` comment per block
-  (`// NetworkServer 720-769`) over its constants. 9000-9999 belong to Binaries and extensions (Binaries has no codes
-  yet). Each source file owns one block of its package range (nested types share it). Ranges, blocks and next free
+  (`// NetworkServer 720-769`) over its constants. 9000-9999 belong to Binaries and extensions: Binaries
+  declares its constants in `WaterMediaBinaries.java` with the prefix `ERR_BIN_` (blocks below). Each source file owns one block of its package range (nested types share it). Ranges, blocks and next free
   block:
   - Root 1-99 (next 30): `WaterMedia` 1-19, `WaterMediaConfig` 20-29.
   - `tools` 100-399 (next 180): `DataTool` 100-119, `FFTool` 120-139, `IOTool` 140-169, `M3UTool` 170-179.
@@ -1901,16 +1948,22 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
     - `app/render/vulkan`: `VulkanRenderBackend` 8160-8189.
     - `app/screen`: `SettingsModel` 8190-8199, `SettingsScreen` 8200-8209.
     - `app` (added later): `MediaDownloader` 8210-8219.
+  - Binaries 9000-9999 (in `WaterMediaBinaries.java`, next 9130): `WaterMediaBinaries` 9000-9009, `FFmpegBinaries`
+    9010-9049, `ExecutableBinary` 9050-9069, `YtDlpBinary` 9070-9089, `BotGuardBinary` 9090-9129.
   - New codes: a new site declares a new constant with the next unused value of its class block (the last constant
     under its `// Class first-last` comment) and the class prefix; a new class adds a `// Class first-last` comment
     with the next free block of its package (blocks so far hold about twice their sites, rounded up to a ten) and
     moves that package's "next" above; a folder outside these prefixes (a new `api/x`) needs a `RANGES` entry.
   - `ErrorCodeInventoryTest` parses the `public static final int ERR_X = <digits>;` declarations of `WaterMedia.java`
-    and scans `src/main/java/org/watermedia` with comments and string contents blanked: every site
+    and `WaterMediaBinaries.java` (its `REGISTRIES`) and scans `src/main/java/org/watermedia` and
+    `binaries/src/main/java/org/watermedia` (both are the `org.watermedia` package, so a Binaries file is
+    `binaries/X.java`) with comments and string contents blanked: every site
     (`new ...Exception(`, `new ...Error(`, `LOGGER.error(`, `ThreadTool.safeCall(`) carries an `errCode(` (only
     exemption: the forwarding `LOGGER.error(it, log, e)` of `safeCall`); every `errCode(...)` argument is a declared
-    constant (bare or `WaterMedia.`), used by one site only, whose value sits in the range of the package that uses it
-    (the test's `RANGES` map) and is followed by `+ "Failed to`; no value belongs to two constants; every constant but
+    constant (bare, `WaterMedia.` or `WaterMediaBinaries.`), used by one site only, whose value sits in the range of
+    the package that uses it
+    (the test's `RANGES` map) and is followed by `+ "Failed to`; no value belongs to two constants and no name is
+    declared in both registries; every constant but
     `ERR_UNKNOWN` (asserted 0) has its site. A numeric literal, an undeclared name or a declaration the pattern cannot
     read (`4_750`) fails it.
   - `BootstrapProbe` needs the double-load message of a module to end with `is already loaded` (tests that match a
@@ -1925,12 +1978,14 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
 - Layout mirrors the main packages (133 files, 17 of them support helpers). Root: `ApiGuideExampleTest` (runs the
   public-only `ApiGuideExample` and checks the sizes its `DownscaleFilter` yields),
   `BootstrapProcessTest` and `ServiceLifecycleProcessTest` (child JVMs through `MediaBootstrap.runProbe`),
-  `LoggerRedactionTest`, `ErrorCodeInventoryTest` (parses the `ERR_*` declarations of `WaterMedia.java`; every site
+  `LoggerRedactionTest`, `ErrorCodeInventoryTest` (parses the `ERR_*` declarations of `WaterMedia.java` and
+  `WaterMediaBinaries.java`; every site of the core and of Binaries
   carries a declared constant used once, inside its package range, and every constant but `ERR_UNKNOWN` has a site;
   details in §15). Probes and scenarios:
   `BootstrapProbe` (`server`, `client`, `native`, `native-failure`, `optional-failure`, `tls` via
   `TLSLifecycleProbe.run`, `tls-empty`, `config`: the files go to the folder the host set on WaterConfig, never to
-  the `cwd` of the load), `WithoutBinariesProbe` (`server-no-binaries`, `client-no-binaries`),
+  the `cwd` of the load; `native`, `tls` and `tls-empty` load in `MediaBootstrap.tmp()` so they reuse its FFmpeg
+  install, the rest in a `temp` folder of their `@TempDir`), `WithoutBinariesProbe` (`server-no-binaries`, `client-no-binaries`),
   `ServiceLifecycleProbe` (`platform`, `uploads`, `evicted`, `failed-probe`), `AppConfigProbe` (`defaults`, `shared`,
   `malformed`, `override`, launched by `AppConfigTest`), `NetworkServerTest.main` (`storage-lock`),
   `NetworkAPITest.main` (`host`: a dedicated server that starts the file server reports `serverEnabled()` at once).
@@ -2052,7 +2107,8 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
   `segment` whose timestamps skip some seconds), `rotated` (the video of a file copied into an MP4 with a display
   matrix)), `MediaProbe` (`read(file)`: length, title tag and every stream with its codec id, layout, packets, end
   and rotation, read back with libavformat; `track(type)`), `MediaBootstrap` (`client()`, `ffmpegAvailable()` one shared
-  bootstrap in a temp dir, `runProbe(type, dir, scenario, omitBindings)`, whose failures carry the log of the child,
+  bootstrap in `tmp()`, `runProbe(type, dir, scenario, omitBindings)`, which hands `tmp()` to the child through
+  `-Dwatermedia.test.tmp` and whose failures carry the log of the child,
   a probe killed at its 45 s limit included), `PlayerWait` (`awaitStatus`,
   `awaitCondition`), `LocalHttp` (loopback `HttpServer`, one context with any handler, `respond`, `respondRange`
   (announces `Connection: close` unless `persistent`), `expiresIn`, `freePort` (a loopback port nobody listens on)),
@@ -2092,8 +2148,19 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
   `FFControlContractTest.Loading.speedBeforeStart` (2x rate window,
   which failed once on the macOS Intel runner) and the rendering check of `FFHoldResumeTest.LongHold` (both cases).
   Bracketed system-clock checks (`ServerMediaPlayerTest`, `FollowerClockTest`) need none.
-- Binaries tests (`binaries/src/test/java`): `NativeProvisionTest` (checksums, generations, interrupted installs,
-  overrides, BotGuard archives), `RepackToolTest` (runs `RepackFFmpeg.java` in a child JVM).
+- Test folder (owner 2026-12-06, after the tests filled the system temporary directory with one `wm-test*` folder
+  and its 86 MiB FFmpeg per test JVM): `MediaBootstrap.ROOT` = `<java.io.tmpdir>/watermedia-test` is the one folder
+  the tests keep. `MediaBootstrap.tmp()` claims a numbered folder of it (`0`, `1`...) with a `.lock` file lock held
+  until the JVM exits, so a run alone always reuses `0` and its FFmpeg install while test JVMs running at once get
+  one each; the claim deletes the folder's `cache`, because its keys hold loopback ports that an origin of another
+  run can get again. A probe gets the folder of the JVM that started it. ⚠ Never give a test JVM a fresh
+  `Files.createTempDirectory` as its WaterMedia `tmp`: a `@TempDir` is fine only for a load that extracts nothing.
+- Binaries tests (`binaries/src/test/java`): `NativeProvisionTest` (checksums and trust pins; `Installs`: the folder
+  of the version kept without reading the archive, repairs, versions side by side, interrupted and forged archives,
+  an archive or version that fails closed, usage dates with the 30 day cleanup and the leftovers of 3.0.4, and on
+  Windows an install held with the sharing of a loaded library that stays whole and refuses a replacement;
+  overrides, the generations behind an executable, BotGuard archives), `RepackToolTest` (runs `RepackFFmpeg.java`
+  in a child JVM).
 
 ## 17. Resources and assets
 - Shaders `assets/watermedia/shaders/`: `colorimetry.glsl` (shared library, included), `opengl/convert.vert` +
@@ -2161,5 +2228,10 @@ System properties: `watermedia.engine`, `watermedia.app` (child JVM flag), `wate
   movement/selection; `TextArea` has no selection, copy, cut or undo; `HomeScreen.Action.SETTINGS` navigates only with
   DEBUG logging (`WaterMediaApp.navigateAction`); stale `config/watermedia.toml` in the repo.
 - Library notes: `NetworkCache` sweeps `.part` files once per start (no timer); `GLEngine.drainOne` clears `pending`
-  without a lock (possible lost frame, unverified); `AppBootstrap` libs dir is shared per tmpdir; FFmpeg generations are
-  never pruned.
+  without a lock (possible lost frame, unverified); `AppBootstrap` libs dir is shared per tmpdir; `FFTool.startTLS`
+  writes its `watermedia-ca-*.pem` into the root of the temporary directory and only `deleteOnExit` removes it, so
+  a killed process leaves it there.
+- Loader notes: on Fabric another mod's unrelocated `org.bytedeco` replaces the FFmpeg bindings (§6.1 "Foreign
+  bindings", refused with `ERR_CODECS_FFMPEG_FOREIGN`); Windows Smart App Control blocks the unsigned natives
+  (watermedia#281: `UnsatisfiedLinkError` "An Application Control policy has blocked this file" on
+  `jniavformat.dll`).
