@@ -28,6 +28,7 @@
     "java": $javadepends
   },
   "breaks": {
-    "watermedia_binaries": $binariesbreaks
+    "watermedia_binaries": $binariesbreaks,
+    "flashback": "*"
   }
 }
