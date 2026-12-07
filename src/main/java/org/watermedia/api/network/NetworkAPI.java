@@ -46,6 +46,7 @@ public final class NetworkAPI extends WaterMedia.Module {
             throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_NETWORK_ALREADY_LOADED) + "Failed to load NetworkAPI, it is already loaded");
     }
 
+    // PUBLIC API
     /** Returns whether the WaterMedia file server is up: true on the host that started it, and elsewhere false until {@code network.remoteUrl} answers a background request; a true answer is kept. */
     public static boolean serverEnabled() {
         if (serverUp) return true;
@@ -108,6 +109,7 @@ public final class NetworkAPI extends WaterMedia.Module {
         return base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
     }
 
+    // INTERNAL API
     @Override
     protected void start(final String name, final Path tmp, final Path cwd, final boolean clientSide) {
         uploads = Executors.newFixedThreadPool(UPLOAD_THREADS, ThreadTool.workerFactory("NetworkAPI-Upload", Thread.NORM_PRIORITY));
@@ -131,6 +133,7 @@ public final class NetworkAPI extends WaterMedia.Module {
         }
     }
 
+    // UTILITY
     private static void upload(final File file, final UploadStatus status) {
         synchronized (status) { status.worker = Thread.currentThread(); }
         if (status.failed()) return; // CANCELLED BEFORE IT STARTED: NOTHING IS SENT, NOT EVEN THE TOKEN
@@ -217,6 +220,7 @@ public final class NetworkAPI extends WaterMedia.Module {
         }
     }
 
+    // NESTED TYPES
     /** Tracks a file upload to the remote WaterMedia server; every accessor is thread-safe and can be polled from any thread. */
     public static final class UploadStatus {
         private final long totalBytes;
