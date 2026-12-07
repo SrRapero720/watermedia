@@ -17,8 +17,6 @@ Quick notes, pending tasks and reminders of the owner and the agents. The owner 
   five platforms, `RepackFFmpeg` and both verifiers follow.
 - FFmpeg stays on 9.0.3 (owner 2026-11-28: 9.1 lacks the fix of watermedia#280). The 9.1 port waits unpushed as
   `git am` patches in `A:\dev\cpp\ffmpeg-9.1-recipe` and misses the bump of the fork's root `platform/pom.xml`.
-- `binaries/LICENSE.md` is 44 lines behind the root `LICENSE.md` (no quick guide header). Found by the map audit of
-  2026-12-07, not fixed.
 
 ## SCRAPPED IDEAS
 
@@ -116,7 +114,8 @@ Where to look (task → section → entry point):
   - Natives are reproducible artifacts: `binaries/libs/ffmpeg-<ffmpeg_version>.jar` (JavaCPP API jar of the fork),
     `binaries/src/main/resources/libs/ffmpeg-<platform>.zip` and `binaries/tools/ffmpeg-manifest.properties` are
     written only by `RepackFFmpeg.java` after the `FFmpeg Rebuild` workflow. Never edit them by hand.
-  - `LICENSE.md` and `binaries/LICENSE.md` are copies of upstream `SrRapero720/licenses`, never edited here.
+  - `LICENSE.md` and `binaries/LICENSE.md` are copies of upstream `SrRapero720/licenses`, never edited here. The
+    Binaries copy carries no quick guide header, on purpose (owner 2026-12-07).
   - Documentation is `docs/DOCS-EN-US.md` (the source and the reference of every translation) plus `DOCS-ES-MX.md`,
     `DOCS-ES-AR.md` (keeps its idioms, never a reference), `DOCS-PT-BR.md`, `DOCS-RU-RU.md` and `DOCS-ZH-CN.md`,
     mirrored block for block: every doc change touches all six. ⚠ The GitHub wiki is a copy of these files and never
@@ -168,10 +167,11 @@ Only what this codebase adds to the generic code pattern.
 - Section comments are one uppercase line each, in this order: header (`IT`, constants, static state, fields,
   constructors), `PUBLIC API` (only in the `public_packages`), `INTERNAL API`, `HELPERS`, `UTILITY`, `NESTED TYPES`,
   with topics such as `DEMUX THREAD` or `HELPERS: X` inside.
-- Modules are the classes themselves, never a nested `Module`: `WaterMediaConfig`, `WaterMediaBinaries`,
-  `NetworkAPI`, `CodecsAPI` and `PlayerAPI` extend `WaterMedia.Module`, guard a public constructor with
-  `private static final AtomicBoolean LOADED` (`compareAndSet(false, true)` or a coded ISE "Failed to load X, it is
-  already loaded") and override `protected start(...)` (§5).
+- Modules are the classes themselves: `WaterMediaConfig`, `WaterMediaBinaries`, `NetworkAPI`, `CodecsAPI` and
+  `PlayerAPI` extend `WaterMedia.Module`, guard a public constructor with `private static final AtomicBoolean LOADED`
+  (`compareAndSet(false, true)` or a coded ISE "Failed to load X, it is already loaded") and override
+  `protected start(...)` (§5). Utility classes are `final` with `private X() {}` (`DataTool`, `PlatformAPI`,
+  `RenderSystem`).
 - Shared counters are guarded by the owning state monitor: read them under the lock and log outside it.
 - Logging: `api` and `tools` static-import `LOGGER` from `WaterMedia`, `bootstrap/app` uses `WaterMedia.LOGGER`
   qualified, Binaries uses `WaterMediaBinaries.LOGGER` (`WaterMedia.logger(WaterMediaBinaries.ID)`).
