@@ -17,12 +17,8 @@ Quick notes, pending tasks and reminders of the owner and the agents. The owner 
   five platforms, `RepackFFmpeg` and both verifiers follow.
 - FFmpeg stays on 9.0.3 (owner 2026-11-28: 9.1 lacks the fix of watermedia#280). The 9.1 port waits unpushed as
   `git am` patches in `A:\dev\cpp\ffmpeg-9.1-recipe` and misses the bump of the fork's root `platform/pom.xml`.
-- Found by the map audit of 2026-12-07, not fixed:
-  - `binaries/LICENSE.md` is 44 lines behind the root `LICENSE.md` (no quick guide header).
-  - `TODO.md` names FFmpeg 9.0.2 in its AV2 item, the natives are 9.0.3.
-  - `binaries/README.md` shows no Linux ARM icon, `binaries/docs/assets/linuxarm.png` exists.
-  - `src/main/java/org/watermedia/ffmpeg/package-info.java` declares a package with no classes.
-  - `NetworkAPI` carries no section comments (`PUBLIC API`, `INTERNAL API`), the other four modules do.
+- `binaries/LICENSE.md` is 44 lines behind the root `LICENSE.md` (no quick guide header). Found by the map audit of
+  2026-12-07, not fixed.
 
 ## SCRAPPED IDEAS
 
@@ -114,8 +110,7 @@ Where to look (task → section → entry point):
   - `gradle javadocInventory` is the Javadoc check of the project and must report zero candidates (§2).
   - Ledgers: `PENDING.md` (gitignored, Spanish, ids `D*`, one line deleted per resolved item) and `TODO.md` (future
     3.x features).
-  - Issues: a fixed issue stays open with the label `🔧 Fixed` until a release ships it, then it gets `🚀 Released`.
-    Replies are short and natural, in the reporter's language.
+  - Issue replies are short and natural, in the reporter's language.
   - The staged bump covers both builds: the `version`/`versiontype` lines of `gradle.properties` and
     `binaries/gradle.properties` plus `CHANGELOG.md` and `binaries/CHANGELOG.md` stay staged until the bump commit.
   - Natives are reproducible artifacts: `binaries/libs/ffmpeg-<ffmpeg_version>.jar` (JavaCPP API jar of the fork),
