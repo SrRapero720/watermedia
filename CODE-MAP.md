@@ -7,7 +7,41 @@
 
 ## NOTEPAD
 I have to write the codecs for the next formats/containers:
-My task for claude is retrieve the specs of those and store them on docs/ folder
+- Their specs are in `docs/specs/` (retrieved 2026-12-08, each entry names its files). `CodecsAPI.sniff` answers IMAGE
+  for every format below and none decodes through `CodecsAPI.reader`. Grouped by estimated size:
+  - Small:
+    - QOI: `qoi-specification.pdf`.
+    - BMP: DIB headers (core, info, V4, V5), RLE4, RLE8, bitfields. `bmp-*.md`.
+    - ICO and CUR: a directory of DIB or PNG pictures. `ico-msdn-icons.html`.
+    - Radiance HDR: RGBE with run-length rows. `radiance-hdr-filefmts.pdf`.
+  - Medium:
+    - TIFF: PackBits, LZW, Deflate, CCITT fax, JPEG in TIFF, BigTIFF. `tiff-6.0.pdf`, `tiff-photoshop-technotes.pdf`,
+      `tiff-technote2-jpeg.html`, `tiff-bigtiff.html`.
+    - PSD: the flattened composite, raw or PackBits. `psd-file-formats.html`.
+    - DDS: `BcReader` hands out the BC1, BC3 and BC7 blocks of DX10 arrays and nothing decodes them. Missing: a
+      software BC1..BC7 decoder, BC2, BC4, BC5, BC6H and legacy headers. `dds-*.md`, `bc*.md`,
+      `khronos-data-format-1.3.pdf`.
+    - KTX 1 and 2: container of GPU textures (BCn, ETC2, ASTC), KTX 2 adds BasisLZ, Zstandard and zlib
+      supercompression. `ktx-1.0.html`, `ktx-2.0.html`, `khronos-data-format-1.3.pdf`.
+    - OpenEXR: half and float pixels, RLE, ZIP, PIZ, PXR24, B44, DWA. `openexr-*.rst`.
+    - XCF: layers, tiles (RLE or zlib) and blend modes. `xcf.txt`.
+    - ICNS: RLE icons plus PNG and JPEG 2000 ones. ⚠ No official spec exists.
+    - FLIF: MANIAC entropy coding, abandoned by its authors for JPEG XL. `flif16.html`.
+  - Large, each one needs a whole still-picture codec:
+    - JPEG 2000 (JP2, J2K): wavelet and EBCOT. `jpeg2000-itu-t800.pdf` (06/2019, the 07/2024 edition needs an ITU
+      login).
+    - AVIF: AV1 intra frames in ISOBMFF. `avif.html`, `av1-isobmff.html`, `av1-bitstream.pdf`.
+    - HEIF and HEIC: HEVC intra frames in ISOBMFF. `hevc-itu-h265.pdf`. ⚠ ISO sells the container specs (ISO/IEC
+      23008-12:2025 and 14496-12:2026), not retrieved.
+    - JPEG XL: ⚠ ISO sells the standard (ISO/IEC 18181-1:2024), only the 2019 committee draft and a 2025 overview are
+      public. `jpegxl-*.pdf`.
+- Encoders missing for formats that already have a reader: JPEG (`jpeg-itu-t81.pdf`, `jpeg-jfif-1.02.pdf`), WebP
+  (`webp-rfc9649.txt`, `vp8-rfc6386.txt`) and Netpbm (`netpbm-*.html`).
+- Gaps inside the readers stay in §6.2. For the JPEG ones: `jpeg-itu-t81.pdf` (lossless, arithmetic, hierarchical,
+  12-bit) and `jpeg-adobe-5116-dct-filters.pdf` (CMYK).
+- Not recognized by `sniff` today, for the owner to pick: TGA (`tga-2.0.txt`), ANI, MNG, JPEG XR, PCX.
+- ⚠ `docs/specs/` is untracked: it holds third-party documents and some (ITU, Adobe, the JPEG XL draft) are not ours
+  to redistribute, so it waits for the owner's word before any commit.
 
 Quick notes, pending tasks and reminders of the owner and the agents. The owner manages it.
 - 3.1.0 (owner 2026-12-06):
@@ -215,7 +249,7 @@ Only what this codebase adds to the generic code pattern.
 | `binaries/` | Submodule `SrRapero720/watermedia-binaries`, included build of "WaterMedia: Binaries": `src/main/java/org/watermedia/binaries` (module, provisioning, empty loader bootstraps), `src/main/resources/libs/ffmpeg-*.zip`, `libs/ffmpeg-<ver>.jar`, `tools/` (rebuild and verification), `gradle/verification-metadata.xml`, own `settings.gradle`, `gradle.properties`, `jitpack.yml`, `CHANGELOG.md`, `README.md`, `LICENSE.md`, `.github/workflows`, `docs/assets` |
 | `modloaders/` | Compile-only stubs of the Forge/NeoForge/Fabric loader classes the bootstraps touch (annotations, enums, methods that throw "Stub!"), never shipped |
 | `gradle/common.gradle` | Shared Java/JUnit setup, loader range math, `processResources` expansion, jar manifest, `publishMods` validation, store description sync |
-| `docs/` | `DOCS-EN-US.md` (API guide) and its five translations, `animated-picture-stream-spec.md` (APS example spec), `assets/` (README icons) (§18) |
+| `docs/` | `DOCS-EN-US.md` (API guide) and its five translations, `animated-picture-stream-spec.md` (APS draft spec), `specs/` (untracked third-party format specs, see NOTEPAD), `assets/` (README icons) (§18) |
 | `scripts/ai/` | Agent check scripts (PowerShell 7, exit code 1 on failure): `check-translations.ps1`, `check-wiki.ps1`, `wrap-docs.ps1` (§0, §18) |
 | `config/`, `run/` | `config/` holds gitignored runtime files of the app. `run/` is the working directory of the IntelliJ run configuration `WaterMedia App` (main `AppBootstrap`, `--enable-native-access=ALL-UNNAMED`, GraalVM 25, shortened classpath), its `config/` and `logs/` are gitignored |
 | `documentation/` | Gitignored clone of the GitHub wiki (§18) |
