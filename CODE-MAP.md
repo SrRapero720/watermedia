@@ -6,6 +6,8 @@
 > CURRENT EXPERIMENTAL APIS: CodecsAPI
 
 ## NOTEPAD
+I have to write the codecs for the next formats/containers:
+My task for claude is retrieve the specs of those and store them on docs/ folder
 
 Quick notes, pending tasks and reminders of the owner and the agents. The owner manages it.
 - 3.1.0 (owner 2026-12-06):
@@ -31,7 +33,6 @@ Ideas that were discarded, with the reason.
 - Just-in-time audio uploads: OpenAL stayed at one buffer and underran, and its replayed queue sounded slowed.
 - An immortal pool of GL texture names: the owner wants real deletes (`GLEngine.orphanTexture`, `sweepOrphans`).
 - Host callbacks in `GLEngine`: `Env` saves and restores the GL state around the engine's work.
-- A codec registration API in `CodecsAPI`: outside code never injects codecs.
 - Lifecycle Definition and Status machinery (flags, snapshots, lazy holder, lifecycle lock): unreadable for the control
   it bought. `WaterMedia.start` walks a hardcoded module list.
 - Flag fields on `Container` to route encoders: one `switch` with `FFEncoder` as the default.
@@ -138,13 +139,15 @@ Where to look (task → section → entry point):
 - The Codecs API (`api/codecs`) implements image and animation formats house-made (PNG/APNG, GIF, WebP, JPEG, Netpbm,
   SVG), including the short audio an animation format may carry, never through external codec dependencies. Audio
   and video containers and codecs (MP4, MOV, MKV, WebM, Ogg) go through FFmpeg.
+  ⚠ FFmpeg never decodes an image, not even as a fallback for a format without a reader (owner 2026-12-08).
 - Keep the players (`api/player`) apart from the codecs: players own timing, sync, engines and controls. Codecs own
   containers, decoding and encoding, and never import `api/player`.
 - Keep the PNG and GIF chunk/block serialization APIs (`api/codecs/common/png`, `api/codecs/common/gif`) whole, even
   the parts without callers: the PNG and GIF encoders and future writers use them.
 - The standalone app (`bootstrap/app`) is a debugging utility, not API. Keep its UI vocabulary (`Element`, `Group`,
   `Parent`) and draw only through `Canvas`.
-- APS (`docs/animated-picture-stream-spec.md`) is only a specification example. Never implement it.
+- APS (`docs/animated-picture-stream-spec.md`) is a draft. Never implement it until its spec is ready, and it is not
+  (owner 2026-12-08).
 - The version comes only from the jar manifest: `IOTool.jarVersion` reads `Implementation-Version` from the jar that
   loaded the class (found through the class's own resource URL, since a classpath-wide `META-INF/MANIFEST.MF` lookup
   answers with the first jar) and reports `unknown` from class folders. ⚠ Never add a version resource or a Gradle
