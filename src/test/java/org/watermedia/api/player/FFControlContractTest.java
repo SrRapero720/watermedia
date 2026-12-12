@@ -11,7 +11,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
+import org.watermedia.api.codecs.CodecsAPI;
+import org.watermedia.api.codecs.Container;
+import org.watermedia.api.codecs.Encoder;
+import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.player.MediaPlayer.Status;
+import org.watermedia.api.util.PixelFormat;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.LogCapture;
 import org.watermedia.test.support.MediaBootstrap;
@@ -19,6 +24,7 @@ import org.watermedia.test.support.Origin;
 import org.watermedia.test.support.PlayerWait;
 
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -336,10 +342,16 @@ public class FFControlContractTest {
 
         @Test
         @DisplayName("A still image through FFmpeg stays up until displayTime ends it, ignoring repeat")
-        void stillImageDisplayTime() {
-            // A PPM IS A TRUE SINGLE-FRAME SOURCE DECODED IN SOFTWARE (THE GRAY JPEG IS REFUSED BY HARDWARE DECODERS)
+        void stillImageDisplayTime(@TempDir final Path directory) throws Exception {
+            // A ONE-FRAME VP8 WEBM IS A TRUE SINGLE-FRAME SOURCE DECODED IN SOFTWARE: THE BUNDLED FFMPEG DECODES NO PICTURE FORMAT
+            // WATERMEDIA READS ITSELF (PPM INCLUDED), AND THE GRAY JPEG IS REFUSED BY HARDWARE DECODERS
+            final Path still = directory.resolve("still.webm");
+            final Encoder.Video video = new Encoder.Video(VideoCodec.VP8, 64, 48, PixelFormat.BGRA, 30);
+            try (final Encoder encoder = CodecsAPI.encoder(Container.WEBM, still, video, null)) {
+                encoder.video(ByteBuffer.allocateDirect((int) video.frameBytes()), 0L);
+            }
             final HeadlessGFXEngine gfx = new HeadlessGFXEngine(false);
-            final FFMediaPlayer player = new FFMediaPlayer(resolve(Fixtures.fileUri(Fixtures.NETPBM_PPM)), 0, gfx, null);
+            final FFMediaPlayer player = new FFMediaPlayer(resolve(Fixtures.fileUri(still)), 0, gfx, null);
             try {
                 player.repeat(true);
                 player.displayTime(DISPLAY_MS);
