@@ -23,3 +23,5 @@ hs_err_pid*
 /run/config/
 /run/logs/
 /run/watermedia/files/.server.lock
+/token
+/token.*
