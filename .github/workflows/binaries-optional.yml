@@ -1,0 +1,70 @@
+name: Make Binaries Optional
+
+# THE CURSEFORGE APP DOWNLOADS EVERY REQUIRED RELATION, SO A RUN TURNS BINARIES INTO AN OPTIONAL RELATION ON THE LISTED
+# FILES OF ONE VERSION (#283)
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version whose CurseForge files stop requiring Binaries, pre-releases included
+        required: true
+        default: 3.0.0
+
+permissions:
+  contents: read
+
+jobs:
+  curseforge:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      # THE SITE'S PUBLIC FILE LIST SKIPS ARCHIVED AND DELETED FILES, THE UPLOAD API EDITS THE RELATIONS
+      - name: Make Binaries optional
+        shell: bash
+        env:
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+          VERSION: ${{ inputs.version }}
+          BINARIES: watermedia-binaries
+        run: |
+          if [ -z "$CURSEFORGE_TOKEN" ]; then echo "::error::Missing CURSEFORGE_TOKEN"; exit 1; fi
+          project=$(sed -n 's/^curseforgeid=//p' gradle.properties | tr -d '\r')
+          site="https://www.curseforge.com/api/v1/mods/$project/files"
+          get() { curl -sS --fail-with-body -A "$GITHUB_REPOSITORY" "$1"; }
+
+          # EVERY PAGE OF THE FILE LIST
+          files='[]'
+          page=0
+          while :; do
+            json=$(get "$site?pageIndex=$page&pageSize=50&removeAlphas=false")
+            files=$(jq -c --argjson files "$files" '$files + .data' <<< "$json")
+            jq -e '(.pagination.index + 1) * .pagination.pageSize < .pagination.totalCount' <<< "$json" > /dev/null || break
+            page=$((page + 1))
+          done
+
+          # THE FILE NAME CARRIES THE VERSION: 3.0.0 MATCHES watermedia-3.0.0.jar AND watermedia-3.0.0.23.jar
+          selected=$(jq -r --arg v "$VERSION" '.[] | (.fileName | ltrimstr("watermedia-") | rtrimstr(".jar")) as $f
+            | select($f == $v or ($f | startswith($v + "."))) | "\(.id) \(.fileName)"' <<< "$files")
+          if [ -z "$selected" ]; then echo "::error::No listed file of $VERSION"; exit 1; fi
+
+          # EVERY RELATION GOES BACK WITH THE UPLOAD API'S camelCase TYPE, SO NONE IS LOST IF IT REPLACES THE WHOLE LIST
+          while read -r id name; do
+            relations=$(get "$site/$id/dependencies")
+            if ! jq -e 'any(.data[]; .slug == env.BINARIES and .type == "RequiredDependency")' <<< "$relations" > /dev/null; then
+              echo "$name: Binaries is not required"
+              continue
+            fi
+            metadata=$(jq -c --argjson id "$id" '{fileID: $id, relations: {projects: [.data[] | {slug, projectID: (.id | tostring),
+              type: (if .slug == env.BINARIES then "optionalDependency" else (.type[:1] | ascii_downcase) + .type[1:] end)}]}}' <<< "$relations")
+            echo "$name: $metadata"
+            curl -sS --fail-with-body -A "$GITHUB_REPOSITORY" -H "X-Api-Token: $CURSEFORGE_TOKEN" --form-string "metadata=$metadata" \
+              "https://minecraft.curseforge.com/api/projects/$project/update-file"
+            echo
+            if ! get "$site/$id/dependencies" | jq -e 'any(.data[]; .slug == env.BINARIES and .type == "OptionalDependency")' > /dev/null; then
+              echo "::error::$name still requires Binaries"
+              exit 1
+            fi
+            echo "$name: Binaries is now optional"
+          done <<< "$selected"
