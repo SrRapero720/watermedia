@@ -1468,11 +1468,15 @@ public final class FFDecoder {
                 bitrate > 0 ? bitrate / 1_000 : "N/A", FFTool.string(profilePointer, profile), level, FFTool.string(fmtNamePointer, pixFmt));
 
         final boolean hwAllowed = WaterMediaConfig.codecs.ffmpeg.hardwareAccel;
+        // A COVER IS ONE STILL FRAME, NOT WORTH A DEVICE. THE JPEG ACCELERATORS (NVDEC, VA-API) TAKE BASELINE FRAMES ONLY
+        // AND FAIL A PROGRESSIVE ONE, WHICH FFMPEG STILL HANDS THEM
+        final boolean hwFit = !this.videoCover && (codecId != AV_CODEC_ID_MJPEG || profile == AV_PROFILE_MJPEG_HUFFMAN_BASELINE_DCT);
         // THE HARDWARE PATH KEEPS THE DEFAULT DECODER (THE NATIVE av1 ONE IS THE HWACCEL HOST), THE SOFTWARE PATH TAKES
         // softwareVideoDecoder. A NULL decoder SKIPS THE HARDWARE PATH, WHOSE avcodec_get_hw_config WOULD DEREFERENCE IT
         // NATIVELY AND SEGFAULT THE JVM, SO THE SOFTWARE PATH FAILS CLEANLY
-        if (!hwAllowed || decoder == null || !this.initHwDecoder(decoder, videoStream)) {
+        if (!hwAllowed || !hwFit || decoder == null || !this.initHwDecoder(decoder, videoStream)) {
             if (!hwAllowed) LOGGER.debug(IT, "Hardware acceleration disabled by config; using software decoding");
+            else if (!hwFit) LOGGER.debug(IT, "{} decodes in software", this.videoCover ? "The cover picture" : "A non-baseline JPEG stream");
 
             final AVCodec swDecoder = softwareVideoDecoder(codecId, decoder);
             if (swDecoder == null) {

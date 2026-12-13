@@ -13,6 +13,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.codecs.AudioCodec;
 import org.watermedia.api.codecs.Container;
@@ -1058,6 +1060,50 @@ public class FFDecoderTest {
                 assertTrue(out.getShort(at) > 0 && out.getShort(at + 2) > 0, "the center reaches the front pair");
                 assertEquals(0, out.getShort(at + 4), "nothing plays from the back left");
                 assertEquals(0, out.getShort(at + 6), "nothing plays from the back right");
+            } finally {
+                decoder.close();
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("JPEG pictures")
+    class JpegPictures {
+        @ParameterizedTest(name = "{displayName}: {0}")
+        @DisplayName("A cover decodes into its picture in software, never on a device")
+        @CsvSource({ "progressive, 1.jpg", "baseline, 7.jpg" })
+        void coverDecodesInSoftware(final String coding, final String name, @TempDir final Path directory) throws Exception {
+            final Path file = directory.resolve("covered.mp3");
+            Fixtures.covered(file, Fixtures.readAll(Fixtures.JPEG_DIR.resolve(name)), SECONDS);
+            final Recorder host = new Recorder(new FFDecoder.Pcm(SampleType.S16, 1));
+            final FFDecoder decoder = new FFDecoder("FFThread-Cover", file.toUri(), new HttpHeaders(), true,
+                    new AudioChoice(List.of(), AudioChoice.AUTO, -1, null), host);
+            try {
+                decoder.start();
+                assertTrue(host.opened.await(OPEN_TIMEOUT_MS, TimeUnit.MILLISECONDS), "the input must open");
+                assertNull(host.failure, "the input must open without a failure");
+                assertEquals(1, videoFrames(decoder, 1, OPEN_TIMEOUT_MS), "the " + coding + " cover must decode");
+                assertFalse(decoder.hardware(), "the cover decodes in software");
+            } finally {
+                decoder.close();
+            }
+        }
+
+        @Test
+        @DisplayName("A progressive JPEG stream decodes in software, as the JPEG accelerators fail its frames")
+        void progressiveStreamDecodesInSoftware(@TempDir final Path directory) throws Exception {
+            final byte[] picture = Fixtures.readAll(Fixtures.JPEG_GRAY);
+            final ByteBuffer stream = ByteBuffer.allocate(picture.length * 3).put(picture).put(picture).put(picture);
+            final Path file = directory.resolve("progressive.mjpeg");
+            Files.write(file, stream.array());
+            final Recorder host = new Recorder(null);
+            final FFDecoder decoder = new FFDecoder("FFThread-Mjpeg", file.toUri(), new HttpHeaders(), true, null, host);
+            try {
+                decoder.start();
+                assertTrue(host.opened.await(OPEN_TIMEOUT_MS, TimeUnit.MILLISECONDS), "the input must open");
+                assertNull(host.failure, "the input must open without a failure");
+                assertEquals(3, videoFrames(decoder, 3, OPEN_TIMEOUT_MS), "every frame must decode");
+                assertFalse(decoder.hardware(), "the stream decodes in software");
             } finally {
                 decoder.close();
             }

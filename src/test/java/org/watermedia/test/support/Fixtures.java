@@ -73,6 +73,8 @@ public final class Fixtures {
     public static final Path WEBP_LOSSLESS = WEBP_LOSSLESS_DIR.resolve("1.webp");
     /** Progressive 600x800 JPEG with one component (grayscale). */
     public static final Path JPEG_GRAY = JPEG_DIR.resolve("1.jpg");
+    /** Baseline 127x95 color JPEG. */
+    public static final Path JPEG_BASELINE = JPEG_DIR.resolve("7.jpg");
     public static final Path NETPBM_PPM = NETPBM_DIR.resolve("test.ppm");
     /** IPTV playlist of three channels with logos and groups. */
     public static final Path M3U_IPTV = RESOURCES.resolve("m3u").resolve("iptv_sample.m3u8");
@@ -142,6 +144,27 @@ public final class Fixtures {
     /** Writes a Matroska file of one untitled, untagged mono 16-bit PCM stream filled with {@code level}: an HLS segment, as HLS refuses WAV ones. */
     public static void segment(final Path file, final int rate, final int seconds, final short level) throws IOException {
         matroska(file, rate, seconds, -1, new String[1], new String[1], new short[] { level }, -1, 0);
+    }
+
+    /** Writes a silent MP3 of {@code seconds} whose ID3v2.3 tag carries {@code jpeg} as its front cover, which FFmpeg exposes as an attached picture. */
+    public static void covered(final Path file, final byte[] jpeg, final int seconds) throws IOException {
+        // APIC FRAME: LATIN-1 TEXT, THE MIME TYPE, PICTURE TYPE 3 (FRONT COVER) AND AN EMPTY DESCRIPTION BEFORE THE PICTURE
+        final byte[] mime = "image/jpeg".getBytes(StandardCharsets.US_ASCII);
+        final int picture = 1 + mime.length + 1 + 1 + 1 + jpeg.length;
+        final int tag = 10 + picture;
+        // MPEG-1 LAYER III FRAMES OF 1152 SAMPLES AT 128 KBPS, 44.1 KHZ AND MONO: 417 BYTES EACH, ZEROED SIDE INFO PLAYS SILENCE
+        final int frames = seconds * 44_100 / 1_152;
+        final ByteBuffer out = ByteBuffer.allocate(10 + tag + frames * 417);
+        // THE TAG SIZE IS SYNCHSAFE: 7 BITS PER BYTE
+        out.put("ID3".getBytes(StandardCharsets.US_ASCII)).put((byte) 3).put((byte) 0).put((byte) 0)
+                .put((byte) (tag >> 21 & 0x7F)).put((byte) (tag >> 14 & 0x7F)).put((byte) (tag >> 7 & 0x7F)).put((byte) (tag & 0x7F));
+        out.put("APIC".getBytes(StandardCharsets.US_ASCII)).putInt(picture).putShort((short) 0)
+                .put((byte) 0).put(mime).put((byte) 0).put((byte) 3).put((byte) 0).put(jpeg);
+        for (int i = 0; i < frames; i++) {
+            out.put((byte) 0xFF).put((byte) 0xFB).put((byte) 0x90).put((byte) 0xC0);
+            out.position(out.position() + 417 - 4);
+        }
+        Files.write(file, out.array());
     }
 
     /** Writes {@link #segment} with a hole: after {@code holeAt} seconds of sound its timestamps skip {@code hole} seconds, as a stream that lost a part does. */
