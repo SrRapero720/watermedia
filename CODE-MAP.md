@@ -431,14 +431,6 @@ The workflow runs only by `workflow_dispatch` (input `platform`: all or one of t
   - Jobs share `.github/actions/setup-build` (Gradle version, `SetupJava.ps1`, setup-gradle). Secrets:
     `CURSEFORGE_TOKEN`, `MODRINTH_TOKEN` (needs "Write projects"), `CURSEFORGE_SESSION` and
     `CURSEFORGE_AUTHORS_USER` (the authors site cookies, renew both together), `DISCORD_WEBHOOK` (core only).
-- `binaries-optional.yml` (`workflow_dispatch`, input `version`, default `3.0.0`, issue #283): the CurseForge app
-  downloads every required relation, so it turns `watermedia-binaries` from required into optional on the files
-  `watermedia-<version>.jar` and `watermedia-<version>.<w>.jar` (`3.0` takes the whole line).
-  - Lists the files through the site's public API (`www.curseforge.com/api/v1/mods/<curseforgeid>/files`, unofficial,
-    skips archived and deleted files) and reads each file's relations from `.../files/<id>/dependencies`.
-  - Sends them through the upload API's `update-file` (`CURSEFORGE_TOKEN`) and reads them back. ⚠ Its docs never say
-    whether `relations` replaces or merges, so every relation goes back. A file without a required Binaries is
-    skipped, so a re-run is safe.
 - Binaries CI (`binaries/.github/workflows/building-*.yml`, push/PR on `master`, `3.0.x` and tags): checks out the
   core `SrRapero720/watermedia@master` and the Binaries revision into its `binaries/` folder, then builds Binaries as
   root. `building-release.yml` mirrors the core release jobs (`-x shadowJar`) and never announces.
