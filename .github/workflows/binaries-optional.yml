@@ -62,9 +62,11 @@ jobs:
             curl -sS --fail-with-body -A "$GITHUB_REPOSITORY" -H "X-Api-Token: $CURSEFORGE_TOKEN" --form-string "metadata=$metadata" \
               "https://minecraft.curseforge.com/api/projects/$project/update-file"
             echo
-            if ! get "$site/$id/dependencies" | jq -e 'any(.data[]; .slug == env.BINARIES and .type == "OptionalDependency")' > /dev/null; then
-              echo "::error::$name still requires Binaries"
-              exit 1
-            fi
+            # THE SITE SHOWS THE CHANGE SOME SECONDS LATER
+            for try in 1 2 3 4 5 6; do
+              get "$site/$id/dependencies" | jq -e 'any(.data[]; .slug == env.BINARIES and .type == "OptionalDependency")' > /dev/null && break
+              if [ "$try" = 6 ]; then echo "::error::$name still requires Binaries"; exit 1; fi
+              sleep 10
+            done
             echo "$name: Binaries is now optional"
           done <<< "$selected"
