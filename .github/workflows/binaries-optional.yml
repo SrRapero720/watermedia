@@ -56,7 +56,7 @@ jobs:
               echo "$name: Binaries is not required"
               continue
             fi
-            metadata=$(jq -c --argjson id "$id" '{fileID: $id, relations: {projects: [.data[] | {slug, projectID: (.id | tostring),
+            metadata=$(jq -c --argjson id "$id" '{fileID: $id, relations: {projects: [.data[] | {slug, projectID: .id,
               type: (if .slug == env.BINARIES then "optionalDependency" else (.type[:1] | ascii_downcase) + .type[1:] end)}]}}' <<< "$relations")
             echo "$name: $metadata"
             curl -sS --fail-with-body -A "$GITHUB_REPOSITORY" -H "X-Api-Token: $CURSEFORGE_TOKEN" --form-string "metadata=$metadata" \
