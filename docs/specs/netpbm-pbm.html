@@ -1,0 +1,217 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 3.3//EN">
+<html>
+<head>
+<title>The PBM Format</title>
+<meta name="manual_section" content="5">
+</head>
+<body>
+<h1>pbm</h1>
+Updated: 07 November 2025
+<br>
+<a href="#index">Table Of Contents</a>
+
+<h2>NAME</h2>
+
+pbm - Netpbm bi-level image format
+
+<h2 id="description">DESCRIPTION</h2>
+
+<p>This program is part of <a href="index.html">Netpbm</a>.
+
+<p>The PBM format is a lowest common denominator monochrome file
+format.  It serves as the common language of a large family of bitmap
+image conversion filters.  Because the format pays no heed to
+efficiency, it is simple and general enough that one can easily
+develop programs to convert to and from just about any other graphics
+format, or to manipulate the image.
+
+<p>The name "PBM" is an acronym derived from "Portable Bit Map."
+
+<p>This is not a format that one would normally use to store a file
+or to transmit it to someone -- it's too expensive and not expressive
+enough for that.  It's just an intermediary format.  In it's purest
+use, it lives only in a pipe between two other programs.
+
+<h2 id="layout">THE LAYOUT</h2>
+
+<p>The format definition is as follows.
+
+<p>A PBM file consists of a sequence of one or more PBM images. There are
+no data, delimiters, or padding before, after, or between images.
+
+<p>Each PBM image consists of the following:
+
+<ul>
+
+<li>A "magic number" for identifying the file type.
+A pbm image's magic number is the two characters "P4".
+
+<li>Whitespace (blanks, TABs, CRs, LFs).
+
+<li>The width in pixels of the image, formatted as ASCII characters in decimal.
+
+<li>Whitespace.
+
+<li>The height in pixels of the image, again in ASCII decimal.
+
+<li>A single whitespace character (usually a newline).
+
+<li>A raster of Height rows, in order from top to bottom.  Each row is
+Width bits, packed 8 to a byte, with don't care bits to fill out the
+last byte in the row.  Each bit represents a pixel: 1 is black, 0 is
+white.  The order of the pixels is left to right.  The order of their
+storage within each file byte is most significant bit to least
+significant bit.  The order of the file bytes is from the beginning of
+the file toward the end of the file.
+
+
+<p>A row of an image is horizontal.  A column is vertical.  The pixels
+in the image are square and contiguous.
+
+<li>Before the whitespace character that delimits the raster, any
+characters from a "#" to but not including the next carriage return or
+newline character, or end of file, is a comment and is ignored.
+
+<p>(Before June 2024, the carriage return or line feed was specified to be
+  part of the comment and ignored, but in the 22 years that comments had
+  existed in the specification, Netpbm never implemented that).
+  
+</ul>
+
+<p>All characters referred to herein are encoded in ASCII.  "newline" refers
+to the character known in ASCII as Line Feed or LF.  A "white space" character
+is space, CR, LF, TAB, VT, or FF (I.e. what the ANSI standard C isspace()
+function calls white space).
+
+<h3 id="minimal">Minimal Subset</h3>
+
+<p>The PBM format is so simple that many programmers write programs to process
+  it directly, without using a library such as <b>libnetpbm</b>, reverse
+  engineering a subset of the format from examples rather than using the
+  specification.  Therefore, if you want to produce an image that as many
+  programs as possible can read, you should stick to the following subset.
+
+<p>The image consists of the following bytes:
+<ol>
+  <li>&quot;P4&quot; followed by newline
+  <LI>width and height separated by a space (e.g. &quot;50 100&quot;),
+    followed by newline
+    <LI>The raster
+</ol>
+
+<p>There is only one image in the file.
+
+<p>The program <b>pnmtopnm</b> produces this minimal subset, so if you have a
+  more complex PBM image, you can pass it to to a less tolerant program
+  through <b>pnmtopnm</b>.
+  
+  
+<h3 id="plainpbm">Plain PBM</h3>
+<p>
+There is actually another version of the PBM format, even more
+simplistic, more lavishly wasteful of space than PBM, called Plain
+PBM.  Plain PBM actually came first, but even its inventor couldn't
+stand its recklessly squanderous use of resources after a while and
+switched to what we now know as the regular PBM format.  But Plain PBM
+is so redundant -- so overstated -- that it's virtually impossible to
+break.  You can send it through the most liberal mail system (which
+was the original purpose of the PBM format) and it will arrive still
+readable.  You can flip a dozen random bits and easily piece back
+together the original image.  And we hardly need to define the format
+here, because you can decode it by inspection.
+
+<p>Netpbm programs generate Raw PBM format instead of Plain PBM by
+default, but the <a href="index.html#commonoptions">common option</a>
+<b>-plain</b> chooses Plain PBM.
+
+<p>The difference is:
+<ul>
+<li>
+There is exactly one image in a file.
+<li>
+The "magic number" is "P1" instead of "P4".
+<li>
+Each pixel in the raster is represented by a byte containing ASCII '1' or '0',
+representing black and white respectively.  There are no fill bits at the
+end of a row.
+<li>
+White space in the raster section is ignored.
+<li>
+You can put any junk you want after the raster, if it starts with a 
+white space character.
+<li>
+No line should be longer than 70 characters.
+</ul>
+
+Here is an example of a small image in the plain PBM format.
+<pre>
+P1
+# feep.pbm
+24 7
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 1 1 1 1 0 0 1 1 1 1 0 0 1 1 1 1 0 0 1 1 1 1 0
+0 1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 1 0
+0 1 1 1 0 0 0 1 1 1 0 0 0 1 1 1 0 0 0 1 1 1 1 0
+0 1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0
+0 1 0 0 0 0 0 1 1 1 1 0 0 1 1 1 1 0 0 1 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+</pre>
+
+<p>There is a newline character at the end of each of these lines.
+
+<p>You can generate the Plain PBM format from the regular PBM format
+(first image in the file only) with the <b>pnmtoplainpnm</b> program.
+
+<p>Programs that read this format should be as lenient as possible,
+accepting anything that looks remotely like a bitmap.
+
+
+<h2 id="internetmediatype">INTERNET MEDIA TYPE</h2>
+
+<p>No Internet Media Type (aka MIME type, content type) for PBM has been
+registered with IANA, but the value <code>image/x-portable-bitmap</code>
+is conventional.
+
+<p>Note that the PNM Internet Media Type <code>image/x-portable-anymap</code>
+also applies.
+
+
+<h2 id="filename">FILE NAME</h2>
+
+<p>There are no requirements on the name of a PBM file, but the convention is
+to use the suffix ".pbm".  "pnm" is also conventional, for
+cases where distinguishing between the particular subformats of PNM is not
+convenient.
+
+
+<h2 id="compatibility">COMPATIBILITY</h2>
+
+<p>Before July 2000, there could be at most one image in a PBM file.  As
+a result, most tools to process PBM files ignore (and don't read) any
+data after the first image.
+
+<h2 id="seealso">SEE ALSO</h2>
+
+<b><a href="libnetpbm.html">libnetpbm</a></b>,
+<b><a href="pnm.html">pnm</a></b>,
+<b><a href="pgm.html">pgm</a></b>,
+<b><a href="ppm.html">ppm</a></b>,
+<b><a href="pam.html">pam</a></b>,
+<b><a href="directory.html">programs that process PBM</a></b>
+
+<hr>
+<h2 id="index">Table Of Contents</h2>
+<ul>
+<li><a href="#description">DESCRIPTION</a>
+<li><a href="#layout">THE LAYOUT</a>
+<ul>
+  <li><a href="#minimal">Minimal Subset</a>
+  <li><a href="#plainpbm">Plain PBM</a>
+    </ul>
+<li><a href="#internetmediatype">INTERNET MEDIA TYPE</a>
+<li><a href="#filename">FILE NAME</a>
+<li><a href="#compatibility">COMPATIBILITY</a>
+<li><a href="#seealso">SEE ALSO</a>
+</ul>
+</body>
+</html>
