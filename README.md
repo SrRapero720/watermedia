@@ -136,7 +136,7 @@ your friends with all the mods listed above.
 - **¿Why do videos stutter?**
   - *Turn hardware decoding off in `config/watermedia.toml`*
 - **¿Can I use my own FFmpeg?**
-  - *Yes, FFmpeg can be turned off or swapped for your own compatible build in the settings*
+  - *Yes, put the folder of your FFmpeg 9 build (GPL ones too) in `codecs.ffmpeg.customPath`*
 - **¿Why are some videos blocked?**
   - *Mature content is blocked by default, and the site whitelist or blacklist can leave a site out; see FOR USERS*
 - **¿Why does the game stop at startup with TLauncher?**
@@ -152,7 +152,7 @@ closed, and your changes apply the next time it starts. Each name below is a `[s
 `player.cacheBudget` is `cacheBudget` under `[player]`.
 
 <h2 style="color: #EB622B;"><strong>📤 ENABLE THE FILE SERVER</strong></h2>
-This feature lets players upload their own multimedia (videos, images, audio) using your server as a file storage, shareable using ``water://remote/<id>`` across all mods that uses WATERMeDIA as a dependency.
+This feature lets players upload their own multimedia (videos, images, audio) using your server as a file storage, shareable using `water://remote/<id>` across all mods that uses WATERMeDIA as a dependency.
 
 **THIS SERVER IS DISABLED BY DEFAULT**, you must enable it on the configuration file inside your game instance folder.
 
@@ -161,9 +161,9 @@ This feature lets players upload their own multimedia (videos, images, audio) us
 On dedicated hosting like **KineticHosting** (easier on their panel) or any other hosting, you must open a port in the control panel, if your host only gives you random ports, you can change the default port of watermedia in the configuration file.
 
 <h3 style="color: #EB622B;"><strong>⚡ HOW TO ENABLE IT</strong></h3>
-On the server or your local config, set these fields in `config/watermedia.toml`, with your server's public IP or domain in
-   `remoteUrl`:
-   ```toml
+On the server or your local config, set these fields in `config/watermedia.toml`, with your server's public IP or domain in `remoteUrl`:
+   
+```toml
    [network]
        # use ALWAYS to have the server in singleplayer or OFF to disable it
      server = "DEDICATED" 

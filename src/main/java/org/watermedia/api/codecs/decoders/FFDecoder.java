@@ -17,6 +17,7 @@ import org.bytedeco.javacpp.Pointer;
 import org.bytedeco.javacpp.PointerPointer;
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
+import org.watermedia.api.network.NetworkAPI;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.SampleType;
 import org.watermedia.api.util.Track;
@@ -93,6 +94,9 @@ public final class FFDecoder {
     // YOUTUBE CDN: A REQUEST OVER 10 MiB IS SERVED AT ABOUT TWICE THE BITRATE
     private static final String YOUTUBE_CDN = "googlevideo.com";
     private static final long YOUTUBE_REQUEST_BYTES = 10L * 1_024 * 1_024;
+
+    // THE HEADERS THE NATIVE HEADER PATCH KEEPS ON THE ORIGIN OF THE INPUT (binaries/tools/ffmpeg-headers.patch)
+    private static final String[] CREDENTIAL_HEADERS = { "Authorization", "Proxy-Authorization", "Cookie", "Cookie2", NetworkAPI.X_WATERMEDIA_TOKEN, "Host" };
 
     // HW DECODE HEALTH: FALL BACK TO SOFTWARE WHEN THE GPU PATH MISBEHAVES; SOME DRIVERS (NOTABLY AMD D3D11VA) DECODE FINE
     // BUT STALL ON THE GPU→CPU FRAME TRANSFER, MAKING HW DECODE SLOWER THAN SOFTWARE
@@ -423,6 +427,10 @@ public final class FFDecoder {
         // FFMPEG EXPECTS MICROSECONDS/BYTES WHERE THE CONFIG USES MILLISECONDS/MEBIBYTES
         final String scheme = input.getScheme() == null ? "" : input.getScheme().toLowerCase(Locale.ROOT);
         final String host = input.getHost() == null ? "" : input.getHost().toLowerCase(Locale.ROOT);
+        // UNPATCHED NATIVES SEND EVERY HEADER TO ANY SERVER A REDIRECT OR AN HLS OR DASH SEGMENT POINTS AT, SO NO CREDENTIAL REACHES THEM
+        if (!FFTool.patched()) for (final String name: CREDENTIAL_HEADERS)
+            if (headers.has(name)) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_FFDECODER_CREDENTIALS) + "Failed to open the input due to its "
+                    + name + " header, which this FFmpeg could send to other servers: " + input + ", play it with the bundled FFmpeg");
         FFTool.configureTLS(options);
         // HLS AND DASH SEGMENTS ONLY TAKE protocol_opts; reconnect_streamed WOULD RESTART AN UNRANGED ONE AT BYTE 0
         av_dict_set(options, "protocol_opts", ":reconnect=1:reconnect_delay_max=5", AV_DICT_APPEND);

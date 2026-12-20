@@ -38,6 +38,7 @@ public final class FFTool {
 
     // NATIVE STATE, PUBLISHED ONCE WHEN FFMPEG STARTS AND KEPT FOR THE LIFE OF THE PROCESS
     private static volatile boolean bundled;
+    private static volatile boolean patched;
     private static volatile Certificates certificates;
 
     private FFTool() {}
@@ -189,10 +190,17 @@ public final class FFTool {
     /** Records whether the loaded natives came from WaterMedia Binaries; the FFmpeg boot calls it once. */
     public static void bundled(final boolean value) { bundled = value; }
 
+    /**
+     * Returns whether the loaded natives carry the WaterMedia network patches, which hand the TLS policy to nested HLS and
+     * DASH connections and keep credential headers on their origin; {@link #startTLS()} probes it.
+     */
+    public static boolean patched() { return patched; }
+
     // NATIVE TLS
-    /** Exports the JVM trust anchors as the PEM bundle every input verifies against, a file of the temporary directory named after its content, after checking the patched transport options. */
+    /** Exports the JVM trust anchors as the PEM bundle every input verifies against, a file of the temporary directory named after its content, after probing the patched transport options; unpatched natives must verify peers by default. */
     public static void startTLS() throws Exception {
-        // HTTP MUST RETAIN TLS OPTIONS AND CREDENTIAL ORIGINS FOR NESTED MEDIA REQUESTS.
+        // THE PATCHES ADD THESE OPTIONS: HTTP KEEPS THE TLS POLICY AND THE CREDENTIAL ORIGIN, HLS AND DASH HAND THEM TO NESTED REQUESTS
+        boolean complete = true;
         for (final String protocol: new String[] { "http", "https", "hls", "dash" }) {
             final boolean http = protocol.equals("http") || protocol.equals("https");
             final AVClass type;
@@ -204,12 +212,19 @@ public final class FFTool {
             }
             if (isNull(type)) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_FFTOOL_TLS_TRANSPORT) + "Failed to start native TLS due to unavailable transport: " + protocol);
             try (final var object = new PointerPointer<AVClass>(1).put(type)) {
-                for (final String option: http ? new String[] { "tls_verify", "ca_file", "header_origin" } : new String[] { "protocol_opts" }) {
-                    final var definition = av_opt_find(object, option, null, 0, AV_OPT_SEARCH_FAKE_OBJ);
-                    if (isNull(definition))
-                        throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_FFTOOL_TLS_PATCHES) + "Failed to start native TLS due to missing FFmpeg transport security patches, install the WaterMedia native build");
-                }
+                for (final String option: http ? new String[] { "tls_verify", "ca_file", "header_origin" } : new String[] { "protocol_opts" })
+                    complete &= !isNull(av_opt_find(object, option, null, 0, AV_OPT_SEARCH_FAKE_OBJ));
             }
+        }
+        // AN UNPATCHED BUILD (A CUSTOM ONE) LEAVES NESTED CONNECTIONS TO THE DEFAULTS OF ITS tls PROTOCOL, WHICH MUST VERIFY THE PEER
+        if (!complete) {
+            final AVClass tls = avformat.avio_protocol_get_class("tls");
+            boolean verifies = false;
+            if (!isNull(tls)) try (final var object = new PointerPointer<AVClass>(1).put(tls)) {
+                final var verify = av_opt_find(object, "tls_verify", null, 0, AV_OPT_SEARCH_FAKE_OBJ);
+                verifies = !isNull(verify) && verify.default_val_i64() == 1;
+            }
+            if (!verifies) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_FFTOOL_TLS_PATCHES) + "Failed to start native TLS due to FFmpeg natives that skip certificate checks on nested connections, use the bundled FFmpeg");
         }
 
         final TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
@@ -251,6 +266,7 @@ public final class FFTool {
             if (av_dict_set(nested, "tls_verify", "1", 0) < 0 || av_dict_set(nested, "ca_file", file, 0) < 0
                     || av_dict_get_string(nested, serialized, (byte) '=', (byte) ':') < 0)
                 throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_FFTOOL_TLS_NESTED) + "Failed to configure nested HTTPS verification");
+            patched = complete;
             certificates = new Certificates(file, serialized.getString(StandardCharsets.UTF_8));
         } finally {
             av_free(serialized);

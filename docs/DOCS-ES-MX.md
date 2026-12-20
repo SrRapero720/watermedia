@@ -192,9 +192,20 @@ _WATERMeDIA: Binaries_ carga con WATERMeDIA y prepara los nativos antes de la re
 - _yt-dlp_ y _BotGuard_ se descargan la primera vez que se usan y se verifican antes de correr. Las propiedades del
   sistema `watermedia.ytdlp.binary` y `watermedia.botguard.binary` apuntan a tus propios ejecutables en su lugar.
 
-Para tu propia compilación de _FFmpeg_, pon la carpeta con sus bibliotecas nativas (no un `ffmpeg.exe`) en
-`codecs.ffmpeg.customPath`. Cualquier licencia o versión sirve, siempre que traiga bindings JNI compatibles
-y el mismo soporte TLS que la incluida (mira [Confianza HTTPS y credenciales](#25-confianza-https-y-credenciales)).
+Para tu propia compilación de _FFmpeg_ (una _GPL_ con _x264_, por ejemplo), pon la carpeta con sus bibliotecas
+compartidas en `codecs.ffmpeg.customPath`. Necesita todas las bibliotecas que carga WATERMeDIA, de una misma
+compilación de _FFmpeg_ 9: `avutil-61`, `swresample-7`, `avcodec-63`, `avformat-63`, `swscale-10` y `avfilter-12`
+(archivos `.dll` en Windows, `libavutil.so.61` o `libavutil.61.dylib` y demás en los otros). Luego carga de una de dos
+formas:
+
+- Sólo las bibliotecas: corren con los bindings de _WATERMeDIA: Binaries_, así que no hay nada que compilar. Funciona
+  en Windows y Linux, y una compilación de Windows necesita Vulkan y cualquier otra DLL que use en el `PATH`.
+- Un conjunto nativo completo: las bibliotecas más todos los archivos `jni*` de sus bindings de JavaCPP, compilados
+  con los mismos presets que WATERMeDIA. Carga por sí solo en cualquier plataforma, incluso sin Binaries.
+
+Una carpeta a la que le falta una biblioteca o que trae sólo parte de los archivos `jni*` se ignora con un aviso, y se
+carga la compilación incluida. Las compilaciones sin los parches de red de WATERMeDIA rechazan los enlaces que piden
+cookies o un inicio de sesión (mira [Confianza HTTPS y credenciales](#25-confianza-https-y-credenciales)).
 WATERMeDIA sólo verifica la integridad de los nativos incluidos.
 
 ## 0.2 CONFIGURACIÓN
@@ -448,7 +459,9 @@ java -Djavax.net.ssl.trustStore=my-truststore.jks -Djavax.net.ssl.trustStorePass
 ```
 
 - Un truststore vacío o dañado impide que _FFmpeg_ arranque, así que el video se queda apagado hasta que lo arregles.
-- Una compilación personalizada de _FFmpeg_ necesita el mismo soporte TLS que la incluida.
+- Una compilación personalizada de _FFmpeg_ puede revisar HTTPS con sus propios certificados en lugar de los de Java
+  (una compilación con _Schannel_ confía en el almacén de Windows). Sin los parches de red de WATERMeDIA rechaza los
+  enlaces que piden cookies o un inicio de sesión, ya que podría enviarlos a otro servidor.
 - Los encabezados y cookies de inicio de sesión (`Authorization`, `Cookie`, `X-WaterMedia-Token`) nunca siguen una
   redirección hacia otro servidor, y las redirecciones sólo van a enlaces http o https.
 

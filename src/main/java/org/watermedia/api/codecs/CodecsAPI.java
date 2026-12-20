@@ -5,11 +5,13 @@ import org.apache.logging.log4j.Marker;
 import org.apache.logging.log4j.MarkerManager;
 import org.bytedeco.ffmpeg.avutil.LogCallback;
 import org.bytedeco.ffmpeg.global.avcodec;
+import org.bytedeco.ffmpeg.global.avfilter;
 import org.bytedeco.ffmpeg.global.avformat;
 import org.bytedeco.ffmpeg.global.avutil;
 import org.bytedeco.ffmpeg.global.swresample;
 import org.bytedeco.ffmpeg.global.swscale;
 import org.bytedeco.javacpp.BytePointer;
+import org.bytedeco.javacpp.Loader;
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.codecs.encoders.FFEncoder;
@@ -40,6 +42,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.CodeSource;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -181,6 +185,17 @@ public final class CodecsAPI extends WaterMedia.Module {
     // BYTES READ FROM THE STREAM FOR SNIFFING; COVERS THE MPEG-TS 188-BYTE SYNC CHECK AND MATCHES
     // THE SVG SNIFF WINDOW SO sniff ACCEPTS THE SAME PROLOG-HEAVY SVGS AS reader
     private static final int PROBE_SIZE = SVG_SNIFF_WINDOW_BYTES;
+
+    // FFMPEG LIBRARIES IN LOAD ORDER, WITH THE MAJOR AND MINOR THE BINDINGS WERE COMPILED AGAINST (INLINED BY JAVAC, NOTHING LOADS HERE)
+    private static final String[] FFMPEG_LIBRARIES = { "avutil", "swresample", "avcodec", "avformat", "swscale", "avfilter" };
+    private static final int[] FFMPEG_VERSIONS = {
+            avutil.LIBAVUTIL_VERSION_MAJOR << 16 | avutil.LIBAVUTIL_VERSION_MINOR << 8,
+            swresample.LIBSWRESAMPLE_VERSION_MAJOR << 16 | swresample.LIBSWRESAMPLE_VERSION_MINOR << 8,
+            avcodec.LIBAVCODEC_VERSION_MAJOR << 16 | avcodec.LIBAVCODEC_VERSION_MINOR << 8,
+            avformat.LIBAVFORMAT_VERSION_MAJOR << 16 | avformat.LIBAVFORMAT_VERSION_MINOR << 8,
+            swscale.LIBSWSCALE_VERSION_MAJOR << 16 | swscale.LIBSWSCALE_VERSION_MINOR << 8,
+            avfilter.LIBAVFILTER_VERSION_MAJOR << 16 | avfilter.LIBAVFILTER_VERSION_MINOR << 8
+    };
 
     // NATIVE STATE IS PUBLISHED ONCE, WHEN THE MODULE LOADS
     private static final AtomicBoolean LOADED = new AtomicBoolean(); // FLIPS ON THE FIRST CONSTRUCTION, WHEN WATERMEDIA STARTS
@@ -512,33 +527,34 @@ public final class CodecsAPI extends WaterMedia.Module {
     protected void start(final String name, final Path tmp, final Path cwd, final boolean clientSide) {
         // THE BINARIES MODULE EXTRACTS NOTHING ON A DEDICATED SERVER, SO THERE IS NOTHING TO LOAD
         if (!clientSide) return;
-        // THE NATIVES COME FROM THE BINARIES MODULE; WITHOUT ITS JAR THERE IS NOTHING TO LOAD
-        if (CodecsAPI.class.getClassLoader().getResource("org/watermedia/binaries/WaterMediaBinaries.class") == null) {
+        // THE NATIVES COME FROM THE BINARIES MODULE OR FROM A COMPLETE NATIVE SET IN codecs.ffmpeg.customPath
+        final boolean binaries = CodecsAPI.class.getClassLoader().getResource("org/watermedia/binaries/WaterMediaBinaries.class") != null;
+        final Path customPath = WaterMediaConfig.codecs.ffmpeg.customPath;
+        if (!binaries && (customPath == null || customPath.toString().isBlank())) {
             LOGGER.warn(IT, "FFmpeg is unavailable: WaterMedia Binaries is not installed");
             return;
         }
-        startFFmpeg(); // LOGS ITS OWN FAILURE AND LEAVES ffmpegError() SET
+        startFFmpeg(binaries ? WaterMediaBinaries.pathOf(WaterMediaBinaries.FFMPEG_ID) : null); // LOGS ITS OWN FAILURE AND LEAVES ffmpegError() SET
     }
 
     // UTILITY
-    // BOOTS THE BUNDLED FFMPEG NATIVES: POINTS JAVACPP AT THE EXTRACTED BINARIES, LOGS THE BUILD
+    // BOOTS THE FFMPEG NATIVES: POINTS JAVACPP AT THE CUSTOM FOLDER AND THE EXTRACTED BINARIES (NULL WITHOUT THEM), LOGS THE BUILD
     // BANNER AND PROBES HARDWARE ACCELERATION. DOES NOTHING WHEN DISABLED BY CONFIG
-    private static void startFFmpeg() {
+    private static void startFFmpeg(final Path installed) {
         LOGGER.info(IT, "Starting FFMPEG...");
         if (WaterMediaConfig.codecs.ffmpeg.disable) {
             LOGGER.warn(IT, "FFMPEG startup was cancelled, user settings disables it");
             return;
         }
 
+        final Custom custom = customFolder(WaterMediaConfig.codecs.ffmpeg.customPath);
         try {
-            final Path installed = WaterMediaBinaries.pathOf(WaterMediaBinaries.FFMPEG_ID);
-            final var customPath = WaterMediaConfig.codecs.ffmpeg.customPath;
-            final String configPath = customPath != null && !customPath.toString().isBlank() ? customPath.toAbsolutePath().toString() : null;
-            if (installed == null && configPath == null) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_CODECS_FFMPEG_BINARIES) + "Failed to start FFMPEG due to unavailable verified binaries");
-            // THE BINARIES GO FIRST ON THE PRELOAD PATH, SO A CUSTOM DIRECTORY ONLY SERVES WHAT THEY LACK
-            final String paths = installed == null ? configPath : configPath == null
-                    ? installed.toString() : installed + File.pathSeparator + configPath;
-            FFTool.bundled(installed != null);
+            if (installed == null && (custom == null || !custom.bindings()))
+                throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_CODECS_FFMPEG_BINARIES) + "Failed to start FFMPEG due to unavailable verified binaries"
+                        + ", install WaterMedia Binaries or put a complete native set in codecs.ffmpeg.customPath");
+            // THE CUSTOM FOLDER GOES FIRST. A COMPLETE SET LOADS ALONE; BARE LIBRARIES LOAD BEFORE THE BUNDLED ONES AND THE BINDINGS OF THE
+            // BINARIES LINK TO THE LIBRARY OF EACH NAME THAT IS ALREADY LOADED
+            final String paths = custom == null ? installed.toString() : custom.bindings() ? custom.folder().toString() : custom.folder() + File.pathSeparator + installed;
 
             System.setProperty("org.bytedeco.javacpp.platform.preloadpath", paths);
             System.setProperty("org.bytedeco.javacpp.pathsFirst", "true");
@@ -549,22 +565,47 @@ public final class CodecsAPI extends WaterMedia.Module {
 
             LOGGER.info(IT, "Configured JavaCPP bindings with: {}", paths);
 
+            // EACH CALL LOADS ITS LIBRARY AND ITS BINDINGS, IN THE ORDER OF FFMPEG_LIBRARIES
+            final int[] loaded = { avutil.avutil_version(), swresample.swresample_version(), avcodec.avcodec_version(),
+                    avformat.avformat_version(), swscale.swscale_version(), avfilter.avfilter_version() };
             LOGGER.info(IT, "=== FFMPEG Build Info ===");
-            LOGGER.info(IT, "• avformat:   {}", FFTool.parseVersion(avformat.avformat_version()));
-            LOGGER.info(IT, "• avcodec:    {}", FFTool.parseVersion(avcodec.avcodec_version()));
-            LOGGER.info(IT, "• avutil:     {}", FFTool.parseVersion(avutil.avutil_version()));
-            LOGGER.info(IT, "• swscale:    {}", FFTool.parseVersion(swscale.swscale_version()));
-            LOGGER.info(IT, "• swresample: {}", FFTool.parseVersion(swresample.swresample_version()));
+            for (int i = 0; i < loaded.length; i++) LOGGER.info(IT, "• {}: {}", FFMPEG_LIBRARIES[i], FFTool.parseVersion(loaded[i]));
 
-            // FABRIC LOADS EVERY MOD IN ONE CLASSLOADER, SO ANOTHER MOD THAT BUNDLES org.bytedeco CAN TAKE THE PLACE OF THESE BINDINGS.
-            // JAVAC INLINED THE MAJORS BELOW FROM THE ONES WATERMEDIA WAS BUILT WITH, THE NATIVES ANSWER FOR THE ONES THAT LOADED
-            if (avformat.avformat_version() >> 16 != avformat.LIBAVFORMAT_VERSION_MAJOR || avcodec.avcodec_version() >> 16 != avcodec.LIBAVCODEC_VERSION_MAJOR
-                    || avutil.avutil_version() >> 16 != avutil.LIBAVUTIL_VERSION_MAJOR) {
-                final CodeSource origin = avformat.class.getProtectionDomain().getCodeSource();
-                throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_CODECS_FFMPEG_FOREIGN) + "Failed to start FFMPEG due to another mod replacing FFmpeg " + avutil.FFMPEG_VERSION
-                        + " with its own " + FFTool.string(avutil.av_version_info(), "unknown") + ": " + (origin == null || origin.getLocation() == null ? "unknown jar" : origin.getLocation())
-                        + ", remove that mod");
+            // JAVACPP TAKES A LIBRARY THAT FAILS TO LOAD FROM THE NEXT FOLDER, WHICH WOULD MIX TWO BUILDS: ALL MUST SHARE ONE FOLDER.
+            // THE LOADER KEYS ARE THE PRESET NAMES (avutil-61 ON WINDOWS, avutil@.61 ELSEWHERE), A BARE VALUE CAME FROM System.loadLibrary
+            final Path[] folders = new Path[FFMPEG_LIBRARIES.length];
+            for (final Map.Entry<String, String> file: Loader.getLoadedLibraries().entrySet()) {
+                for (int i = 0; i < FFMPEG_LIBRARIES.length; i++) {
+                    if (!file.getKey().startsWith(FFMPEG_LIBRARIES[i] + "-") && !file.getKey().startsWith(FFMPEG_LIBRARIES[i] + "@")) continue;
+                    final Path parent = Path.of(file.getValue()).getParent();
+                    folders[i] = parent == null ? null : parent.toAbsolutePath().normalize();
+                }
             }
+            final Path folder = folders[0];
+            final StringBuilder origins = new StringBuilder();
+            boolean mixed = false;
+            for (int i = 0; i < folders.length; i++) {
+                mixed |= !Objects.equals(folders[i], folder);
+                origins.append(i == 0 ? "" : ", ").append(FFMPEG_LIBRARIES[i]).append(' ').append(folders[i]);
+            }
+            if (mixed) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_CODECS_FFMPEG_MIXED) + "Failed to start FFMPEG due to libraries from different folders: "
+                    + origins + ", every library of codecs.ffmpeg.customPath must load with its own dependencies");
+
+            // FABRIC LOADS EVERY MOD IN ONE CLASSLOADER, SO ANOTHER MOD THAT BUNDLES org.bytedeco CAN TAKE THE PLACE OF THESE BINDINGS, AND A
+            // CUSTOM BUILD CAN BE OLDER THAN THEIR HEADERS. ONLY THE SAME MAJOR WITH AN EQUAL OR NEWER MINOR KEEPS EVERY SYMBOL AND FIELD THEY USE
+            for (int i = 0; i < loaded.length; i++) {
+                if (loaded[i] >> 16 == FFMPEG_VERSIONS[i] >> 16 && loaded[i] >= FFMPEG_VERSIONS[i]) continue;
+                if (custom != null && custom.folder().equals(folder))
+                    throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_CODECS_FFMPEG_CUSTOM) + "Failed to start FFMPEG due to an incompatible build in " + custom.folder()
+                            + ": " + FFMPEG_LIBRARIES[i] + " " + FFTool.parseVersion(loaded[i]) + ", it needs " + (FFMPEG_VERSIONS[i] >> 16) + "." + (FFMPEG_VERSIONS[i] >> 8 & 0xFF)
+                            + " or a newer " + (FFMPEG_VERSIONS[i] >> 16) + ".x");
+                final CodeSource origin = avformat.class.getProtectionDomain().getCodeSource();
+                throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_CODECS_FFMPEG_FOREIGN) + "Failed to start FFMPEG due to another module replacing FFmpeg " + avutil.FFMPEG_VERSION
+                        + " with its own " + FFTool.string(avutil.av_version_info(), "unknown") + ": " + (origin == null || origin.getLocation() == null ? "unknown jar" : origin.getLocation())
+                        + ", remove that module/mod");
+            }
+            // ONLY THE BUNDLED BUILD IS KNOWN TO EXPORT ITS VULKAN DECODER POOLS (VKEngine.importPicture)
+            FFTool.bundled(installed != null && installed.toAbsolutePath().normalize().equals(folder));
 
             // FFMPEG'S OWN LINES GO TO THE WATERMEDIA LOGGER UNDER THE FFmpeg MARKER INSTEAD OF THE PROCESS STDERR
             NativeLog.install();
@@ -603,16 +644,53 @@ public final class CodecsAPI extends WaterMedia.Module {
             LOGGER.info(IT, "Vulkan decoding: {}", vulkanDecode ? "available to Vulkan engines whose device supports video decoding" : "unavailable in these natives");
 
             FFTool.startTLS();
+            if (!FFTool.patched()) LOGGER.warn(IT, "FFMPEG lacks the WaterMedia network patches: HLS and DASH segments check HTTPS against the certificates of the build, and sources sending cookies or login headers are refused");
             final BytePointer license = avformat.avformat_license();
             // av_version_info IS THE FFMPEG RELEASE; THE BUILD INFO ABOVE LISTS THE OWN VERSION OF EACH LIBRARY
-            LOGGER.info(IT, "FFMPEG started, running version {} under {}", FFTool.string(avutil.av_version_info(), "unknown"), FFTool.string(license, "unknown"));
+            LOGGER.info(IT, "FFMPEG started, running version {} under {} from {}", FFTool.string(avutil.av_version_info(), "unknown"), FFTool.string(license, "unknown"),
+                    FFTool.bundled() ? "WaterMedia Binaries" : folder);
             IOTool.closeQuietly(license);
             ffmpegLoaded = true;
         } catch (final Exception | LinkageError t) {
-            LOGGER.error(IT, DataTool.errCode(WaterMedia.ERR_CODECS_FFMPEG_LOG) + "Failed to load FFMPEG", t);
+            // A CUSTOM LIBRARY THAT FAILS TO LINK LACKS A DEPENDENCY OR A SYMBOL THE BUNDLED BINDINGS IMPORT (THE VULKAN ONES OF AVUTIL ON WINDOWS)
+            LOGGER.error(IT, DataTool.errCode(WaterMedia.ERR_CODECS_FFMPEG_LOG) + "Failed to load FFMPEG{}", custom != null && t instanceof LinkageError
+                    ? " from " + custom.folder() + ", its natives need every library they depend on" + (custom.bindings() ? "" : " and, on Windows, Vulkan support") : "", t);
             vulkanHwDecode = false;
             ffmpegFailure = t;
         }
+    }
+
+    // THE CUSTOM FFMPEG FOLDER, OR NULL WHEN UNSET OR UNUSABLE: EVERY LIBRARY OF FFMPEG_LIBRARIES UNDER THE COMPILED MAJOR, WITH EVERY JNI
+    // BINDING (A COMPLETE SET) OR NONE. JAVACPP WOULD TAKE A MISSING LIBRARY OR BINDING FROM THE BINARIES AND MIX TWO BUILDS
+    private static Custom customFolder(final Path path) {
+        if (path == null || path.toString().isBlank()) return null;
+        final String os = IOTool.os();
+        final Path folder = path.toAbsolutePath().normalize();
+        // THE FILE NAMES OF THE PRESETS: A LIBRARY NAMED BY ITS MAJOR (avutil-61.dll) AND ITS JNI BINDING (jniavutil.dll)
+        final String[] names = switch (String.valueOf(os)) {
+            case "windows" -> new String[] { "%s-%d.dll", "jni%s.dll" };
+            case "macos" -> new String[] { "lib%s.%d.dylib", "libjni%s.dylib" };
+            default -> new String[] { "lib%s.so.%d", "libjni%s.so" };
+        };
+        int bindings = 0;
+        for (int i = 0; i < FFMPEG_LIBRARIES.length; i++) {
+            final String library = String.format(Locale.ROOT, names[0], FFMPEG_LIBRARIES[i], FFMPEG_VERSIONS[i] >> 16);
+            if (!Files.isRegularFile(folder.resolve(library))) {
+                LOGGER.warn(IT, "Ignoring codecs.ffmpeg.customPath {} due to missing {}, it needs every shared library of an FFmpeg {} build", folder, library, avutil.FFMPEG_VERSION.split("\\.")[0]);
+                return null;
+            }
+            if (Files.isRegularFile(folder.resolve(String.format(Locale.ROOT, names[1], FFMPEG_LIBRARIES[i])))) bindings++;
+        }
+        if (bindings != 0 && bindings != FFMPEG_LIBRARIES.length) {
+            LOGGER.warn(IT, "Ignoring codecs.ffmpeg.customPath {} due to partial JNI bindings ({} of {}), it needs all of them or none", folder, bindings, FFMPEG_LIBRARIES.length);
+            return null;
+        }
+        // THE MACOS BINDINGS LOAD @loader_path/libavutil.61.dylib, THE COPY BESIDE THEM, SO BARE LIBRARIES ONLY WORK WITH BINDINGS OF THEIR OWN
+        if (bindings == 0 && "macos".equals(os)) {
+            LOGGER.warn(IT, "Ignoring codecs.ffmpeg.customPath {} on macOS without its own JNI bindings, the bundled ones only link the FFmpeg beside them", folder);
+            return null;
+        }
+        return new Custom(folder, bindings != 0);
     }
 
     // CLASSIFIES AN ISO-BMFF MAJOR BRAND. STILL-IMAGE (HEIF/AVIF) AND AUDIO-ONLY BRANDS ARE
@@ -682,6 +760,9 @@ public final class CodecsAPI extends WaterMedia.Module {
     }
 
     // NESTED TYPES
+    // A USABLE codecs.ffmpeg.customPath: ITS FOLDER AND WHETHER IT BRINGS ITS OWN JNI BINDINGS (A COMPLETE SET THAT LOADS ALONE)
+    private record Custom(Path folder, boolean bindings) {}
+
     // OPENS THE FILE ON THE FIRST WRITE, SO AN ENCODER THAT REFUSES ITS TRACKS OR GETS NO FRAMES LEAVES IT UNTOUCHED
     private static final class LazyFile extends OutputStream {
         private final Path file;

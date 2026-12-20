@@ -960,11 +960,13 @@ public final class FFTranscoder {
             try { url = Path.of(uri).toString(); }
             catch (final RuntimeException e) { url = uri.getPath(); }
         }
-        final AVFormatContext context = avformat.avformat_alloc_context();
-        context.interrupt_callback().callback(FFDecoder.INTERRUPT).opaque(abort);
         final AVDictionary options = new AVDictionary();
+        final AVFormatContext context;
         try {
+            // THE POLICY MAY REFUSE THE INPUT, SO IT COMES BEFORE THE CONTEXT ANYTHING WOULD HAVE TO FREE
             FFDecoder.inputOptions(options, uri, headers);
+            context = avformat.avformat_alloc_context();
+            context.interrupt_callback().callback(FFDecoder.INTERRUPT).opaque(abort);
             // FFMPEG FREES THE CONTEXT WHEN THE OPEN FAILS
             final int opened = avformat.avformat_open_input(context, url, null, options);
             if (opened < 0) throw new IOException(DataTool.errCode(WaterMedia.ERR_FFTRANSCODER_OPEN_INPUT) + "Failed to open the media (" + FFTool.error(opened) + "): " + url);

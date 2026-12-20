@@ -546,6 +546,8 @@ public final class WaterMedia {
     public static final int ERR_CODECS_FFMPEG_BINARIES = 4019;
     public static final int ERR_CODECS_FFMPEG_LOG = 4020;
     public static final int ERR_CODECS_FFMPEG_FOREIGN = 4021;
+    public static final int ERR_CODECS_FFMPEG_MIXED = 4022;
+    public static final int ERR_CODECS_FFMPEG_CUSTOM = 4023;
     // DownscaleFilter 4040-4049
     public static final int ERR_DOWNSCALE_SCALE = 4040;
     public static final int ERR_DOWNSCALE_TARGET_SIZE = 4041;
@@ -788,6 +790,7 @@ public final class WaterMedia {
     public static final int ERR_FFDECODER_SWR_ALLOC = 4579;
     public static final int ERR_FFDECODER_SWR_INIT = 4580;
     public static final int ERR_FFDECODER_READ_EXCEPTION = 4581;
+    public static final int ERR_FFDECODER_CREDENTIALS = 4582;
     // FrameQueue 4620-4629
     public static final int ERR_FRAMEQUEUE_CAPACITY = 4620;
     public static final int ERR_FRAMEQUEUE_PUSH_FULL = 4621;

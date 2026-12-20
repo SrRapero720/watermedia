@@ -166,9 +166,19 @@ _WATERMeDIA: Binaries_ 随 WATERMeDIA 一起加载，并在网络、编解码器
 - _yt-dlp_ 和 _BotGuard_ 会在首次使用时下载，并在运行前完成校验。系统属性 `watermedia.ytdlp.binary` 和
   `watermedia.botguard.binary` 可以改为指向你自己的可执行文件。
 
-使用自定义 _FFmpeg_ 构建时，把存放其原生库的文件夹（而不是 `ffmpeg.exe`）填到 `codecs.ffmpeg.customPath`
-中。任何许可证或版本都可以，只要它带有兼容的 JNI 绑定，以及与内置构建相同的 TLS 支持（见
-[HTTPS 信任与凭据](#25-https-信任与凭据)）。WATERMeDIA 只校验内置原生库的完整性。
+使用自己的 _FFmpeg_ 构建（例如带 _x264_ 的 _GPL_ 构建）时，把存放其共享库的文件夹填到
+`codecs.ffmpeg.customPath`。它必须包含 WATERMeDIA 加载的全部库，且来自同一个 _FFmpeg_ 9 构建：
+`avutil-61`、`swresample-7`、`avcodec-63`、`avformat-63`、`swscale-10` 和 `avfilter-12`（Windows 上是 `.dll`
+文件，其他系统上是 `libavutil.so.61` 或 `libavutil.61.dylib` 等）。之后它会以以下两种方式之一加载：
+
+- 只有库：它们使用 _WATERMeDIA: Binaries_ 的绑定运行，所以无需编译任何东西。仅适用于 Windows 和 Linux，Windows
+  构建需要支持 Vulkan，并且它用到的其他 DLL 必须位于 `PATH` 中。
+- 完整的原生集：这些库加上其 JavaCPP 绑定的全部 `jni*` 文件，并且用与 WATERMeDIA 相同的 presets
+  构建。它可以在任何平台上单独加载，即使没有 Binaries。
+
+缺少某个库或只有部分 `jni*` 文件的文件夹会被忽略并给出警告，然后加载内置构建。没有 WATERMeDIA
+网络补丁的构建会拒绝需要 Cookie 或登录的链接（见 [HTTPS 信任与凭据](#25-https-信任与凭据)）。WATERMeDIA
+只校验内置原生库的完整性。
 
 ## 0.2 配置
 > [!NOTE]
@@ -402,7 +412,8 @@ java -Djavax.net.ssl.trustStore=my-truststore.jks -Djavax.net.ssl.trustStorePass
 ```
 
 - 空的或损坏的信任库会导致 _FFmpeg_ 无法启动，所以在修复之前视频都不可用。
-- 自定义的 _FFmpeg_ 构建需要与内置构建相同的 TLS 支持。
+- 自定义的 _FFmpeg_ 构建可能用它自己的证书而不是 Java 的证书来校验 HTTPS（_Schannel_ 构建信任 Windows
+  证书存储）。没有 WATERMeDIA 网络补丁时，它会拒绝需要 Cookie 或登录的链接，因为它可能把这些信息发给其他服务器。
 - 登录用的请求头和
   Cookie（`Authorization`、`Cookie`、`X-WaterMedia-Token`）绝不会跟随重定向发给其他服务器，而且重定向只会指向 http 或
   https 链接。

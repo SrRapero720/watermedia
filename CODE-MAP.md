@@ -51,6 +51,13 @@ Quick notes, pending tasks and reminders of the owner and the agents. The owner 
 - Relocation of `org.bytedeco`, left aside on 2026-12-06 (the only real isolation from a mod that bundles it): relocate
   it in the core jar and rebuild the JNI glue under the relocated names in `RebuildFFmpeg.ps1`. The natives of the
   five platforms, `RepackFFmpeg` and both verifiers follow.
+- FFmpeg `mjpegdec` patch needed (owner 2026-12-12): FFmpeg hands progressive and lossless JPEG frames to NVDEC and
+  VA-API, which decode baseline only and fail them. Done in the fork as `ffmpeg/ffmpeg-mjpeg-hwaccel.patch` (40f32e7):
+  the hwaccel formats are offered only to sequential frames, and the cached negotiation remembers that choice, so a
+  stream mixing codings switches per frame. Checked on an RTX 5060 with a minimal MSVC build of 9.0.3: unpatched,
+  progressive frames gave 0 of 5 and a mixed stream 3 of 5, patched all decode. Pending: the Binaries pin (local
+  5efa119) with a rebuild of the five platforms, and the upstream PR. Until the natives carry it,
+  `FFDecoder.initVideo` routes around it (§6.4), and a stream that switches to progressive frames midway still fails.
 - FFmpeg stays on 9.0.3 (owner 2026-11-28: 9.1 lacks the fix of watermedia#280). The 9.1 port waits unpushed as
   `git am` patches in `A:\dev\cpp\ffmpeg-9.1-recipe` and misses the bump of the fork's root `platform/pom.xml`.
 
@@ -147,7 +154,7 @@ Where to look (task → section → entry point):
   - The staged bump covers both builds: the `version`/`versiontype` lines of `gradle.properties` and
     `binaries/gradle.properties` plus `CHANGELOG.md` and `binaries/CHANGELOG.md` stay staged until the bump commit.
   - Natives are reproducible artifacts: `binaries/libs/ffmpeg-<ffmpeg_version>.jar` (JavaCPP API jar of the fork),
-    `binaries/src/main/resources/libs/ffmpeg-<platform>.zip` and `binaries/tools/ffmpeg-manifest.properties` are
+    `binaries/src/main/resources/libs/ffmpeg-<platform>.zip.xz` and `binaries/tools/ffmpeg-manifest.properties` are
     written only by `RepackFFmpeg.java` after the `FFmpeg Rebuild` workflow. Never edit them by hand.
   - `LICENSE.md` and `binaries/LICENSE.md` are copies of upstream `SrRapero720/licenses`, never edited here. The
     Binaries copy carries no quick guide header, on purpose (owner 2026-12-07).
@@ -186,10 +193,10 @@ Where to look (task → section → entry point):
   loaded the class (found through the class's own resource URL, since a classpath-wide `META-INF/MANIFEST.MF` lookup
   answers with the first jar) and reports `unknown` from class folders. ⚠ Never add a version resource or a Gradle
   expansion for it. The `unknown` of IDE runs waits in `TODO.md`, never fixed unasked. The `version.cfg` inside the
-  FFmpeg zips is unrelated and never extracted.
+  FFmpeg archives is unrelated and never extracted.
 - License files (`META-INF/licenses/<dep>-LICENSE.txt`) exist only for bytes the jars ship or download: code shaded
-  into a jar (JavaCPP, XZ), bundled assets (the JetBrains Mono font), natives inside the FFmpeg zips (FFmpeg, the
-  JavaCPP JNI glue, libva/libdrm, alsa-lib, Raspberry Pi userland, the static Rockchip MPP, libatomic, winpthreads)
+  into a jar (JavaCPP, XZ), bundled assets (the JetBrains Mono font), natives inside the FFmpeg archives (FFmpeg,
+  the JavaCPP JNI glue, libva/libdrm, the static Rockchip MPP and dav1d, libatomic, winpthreads)
   and tools downloaded and run at runtime (yt-dlp, rustypipe-botguard). Host-provided libraries (gson, log4j, LWJGL,
   joml) and own code (WaterMedia, Binaries, `modloaders`, WaterConfig) get none.
   ↪ New dependency: classify it by Gradle configuration (shaded or nested against provided) and authorship first,
@@ -246,7 +253,7 @@ Only what this codebase adds to the generic code pattern.
 | `src/main/java/org/watermedia/` | `WaterMedia` (entry), `WaterMediaConfig` (TOML spec), `api/` (public API), `bootstrap/` (loader entry points, launcher, app), `tools/` (internal utilities) |
 | `src/main/resources/` | `META-INF/mods.toml`, `META-INF/neoforge.mods.toml`, `fabric.mod.json`, `pack.mcmeta`, `icon.png` (window icon), `pack.png` (on-screen logo), `assets/watermedia/{shaders,font,textures,sounds,catalog}`, `META-INF/licenses/` (§17) |
 | `src/test/` | Tests mirroring the main packages, child-JVM probes, `test/support` helpers, `resources` fixtures, `tools/` reference generators (§16) |
-| `binaries/` | Submodule `SrRapero720/watermedia-binaries`, included build of "WaterMedia: Binaries": `src/main/java/org/watermedia/binaries` (module, provisioning, empty loader bootstraps), `src/main/resources/libs/ffmpeg-*.zip`, `libs/ffmpeg-<ver>.jar`, `tools/` (rebuild and verification), `gradle/verification-metadata.xml`, own `settings.gradle`, `gradle.properties`, `jitpack.yml`, `CHANGELOG.md`, `README.md`, `LICENSE.md`, `.github/workflows`, `docs/assets` |
+| `binaries/` | Submodule `SrRapero720/watermedia-binaries`, included build of "WaterMedia: Binaries": `src/main/java/org/watermedia/binaries` (module, provisioning, empty loader bootstraps), `src/main/resources/libs/ffmpeg-*.zip.xz`, `libs/ffmpeg-<ver>.jar`, `tools/` (rebuild and verification), `gradle/verification-metadata.xml`, own `settings.gradle`, `gradle.properties`, `jitpack.yml`, `CHANGELOG.md`, `README.md`, `LICENSE.md`, `.github/workflows`, `docs/assets` |
 | `modloaders/` | Compile-only stubs of the Forge/NeoForge/Fabric loader classes the bootstraps touch (annotations, enums, methods that throw "Stub!"), never shipped |
 | `gradle/common.gradle` | Shared Java/JUnit setup, loader range math, `processResources` expansion, jar manifest, `publishMods` validation, store description sync |
 | `docs/` | `DOCS-EN-US.md` (API guide) and its five translations, `animated-picture-stream-spec.md` (APS draft spec), `specs/` (untracked third-party format specs, see NOTEPAD), `assets/` (README icons) (§18) |
@@ -364,8 +371,9 @@ Package map (`src/main/java/org/watermedia`):
   `META-INF`. Publication `binaries`: the `shadowJar` alone, artifactId `slug` (`watermedia-binaries`).
 - `binaries/gradle.properties`: id `watermedia_binaries`, `watermediaversions`, `openranges`, FFmpeg provenance
   (`ffmpeg_version` `9.0.3-1.5.14`, `ffmpeg_variant=lgpl`, `ffmpeg_source_*` of the fork `SrRapero720/javacpp-presets`
-  branch `ffmpeg-watermedia-custom`, SHA pins of FFmpeg, libxml2, OpenSSL, Vulkan headers, JavaCPP, both patches,
-  Maven, CMake, Meson and the Microsoft JDK per platform).
+  branch `ffmpeg-watermedia-custom`, SHA pins of FFmpeg, libxml2, OpenSSL, Vulkan headers, dav1d, JavaCPP, both
+  patches, Maven, CMake, Meson, the Microsoft JDK per platform and `xz_sha256` of the XZ for Java jar the repack job
+  downloads).
 - ⚠ The Binaries build reads the versions of its own artifacts from `binaries/gradle.properties`, never from
   `../gradle.properties`: CI's core can lag behind a Binaries pin, and `files()` of a missing jar empties the
   classpath without an error.
@@ -377,17 +385,28 @@ Package map (`src/main/java/org/watermedia`):
 ### Native rebuild pipeline (`binaries/tools`, workflow `binaries/.github/workflows/ffmpeg-rebuild.yml`)
 The workflow runs only by `workflow_dispatch` (input `platform`: all or one of the five) and repacks only a run of all.
 1. `SetupJava.ps1 -Platform <p>` (pinned Microsoft JDK of `java_test_version`), `SetupNativeTools.ps1` (Maven,
-   CMake, Meson on Linux), `SetupLinuxNative.ps1` (Raspberry Pi userland, linux-arm64).
+   CMake, Meson on Linux).
 2. `RebuildFFmpeg.ps1 -Platform <p> [-PrepareOnly|-VerifyOnly]`: downloads and verifies the sources into `build/nr`,
    patches the recipe (`cppbuild.sh`/`pom.xml`: LGPL/GPL switch, no OpenCL), applies the fork's `ffmpeg-tls.patch`,
-   then `ffmpeg-headers.patch`, then `ffmpeg-http-keepalive.patch`, runs `mvn package` of the preset, the
-   import-closure check, a smoke DASH fixture, `VerifyFFmpeg.java` (versions, Vulkan bindings, `libplacebo`,
-   `libkvazaar`, licenses) and `VerifyTLS.java` (HTTPS/HLS/DASH trust and header isolation) in clean JVMs →
+   then `ffmpeg-headers.patch`, then `ffmpeg-http-keepalive.patch`, then the fork's `ffmpeg-mjpeg-hwaccel.patch`
+   (all four checked as a round trip of the compiled sources), runs `mvn package` of the preset, takes libavdevice
+   and ALSA out of the candidate, runs the import-closure check, a smoke DASH fixture, `VerifyFFmpeg.java` (versions,
+   Vulkan bindings, `libplacebo`, `libkvazaar`, `libdav1d`, the codecs `FFDecoder`/`FFEncoder` pick by name, the
+   trimmed components absent, no OpenSSL inside libavutil, licenses) and `VerifyTLS.java` (HTTPS/HLS/DASH trust and header isolation) in clean JVMs →
    `build/rebuilt/<platform>/` (classifier jar, wrapper jar, `build.properties`, `dependencies.txt`).
    ⚠ On CI Windows it builds from a copy of the checkout in `D:\w` (Python resolves a `subst` drive back and Meson
    mixes both roots) and refuses a source prefix past 53 characters (MAX_PATH of MinGW `ar`).
-3. Job `repack`: `java tools/RepackFFmpeg.java . build/rebuilt` verifies the five candidates and writes the zips, the
-   wrapper jar and `ffmpeg-manifest.properties` (DEFLATE 9, SHA-256 per native).
+3. Job `repack`: `java -cp build/xz.jar tools/RepackFFmpeg.java . build/rebuilt` (XZ for Java pinned by `xz_sha256`)
+   verifies the five candidates, refuses libavdevice or ALSA, and writes `ffmpeg-<platform>.zip.xz` (a ZIP of stored
+   natives in one XZ stream: BCJ filter of the CPU, LZMA2 preset 9, 32 MiB dictionary), the wrapper jar and
+   `ffmpeg-manifest.properties` (`compression=XZ`, SHA-256 per native). It deletes the former `ffmpeg-<platform>.zip`.
+- Recipe trims of the fork (commits a7574f7..91437f7, 2026-12-12): the desktop builds decode AV1
+  with dav1d 1.5.5 (no libaom), drop speex, OpenCORE AMR, VisualOn AMR-WB, libwebp, FreeType, HarfBuzz and zimg, and
+  disable the PNG, APNG, GIF, JPEG, WebP and Netpbm components WaterMedia replaces plus the libvpx, OpenH264 and Opus
+  decoders the native ones shadow. `random_seed.c` loses its OpenSSL fallback, so libcrypto lives only in libavformat.
+  linux-arm64 builds no Raspberry Pi userland or ALSA. The other platforms of the recipe keep libaom and the dropped
+  libraries. ⚠ The `png` and `mjpeg` decoders stay: video streams, cover art (`FFDecoder.videoCover`) and the
+  decoders that select mjpeg (tiff, jpegls, mjpegb, thp...).
 - `ffmpeg-headers.patch` (option `header_origin`): libavformat sends `Authorization`, `Proxy-Authorization`,
   `Cookie`, `Cookie2`, `X-WaterMedia-Token` and a custom `Host` only to the original origin across redirects and
   nested HLS/DASH reads.
@@ -571,15 +590,16 @@ The workflow runs only by `workflow_dispatch` (input `platform`: all or one of t
     and on a server).
 - `FFmpegBinaries` (package-private): `start(dir)` reads the SHA-256 of every native of this platform from
   `/META-INF/ffmpeg-manifest.properties` and calls `install(directory, version, hashes, zip)` with
-  `/libs/ffmpeg-<IOTool.platformClassifier()>.zip`. `windows-arm64` and unknown platforms → `IOException`.
+  `/libs/ffmpeg-<IOTool.platformClassifier()>.zip.xz`. `windows-arm64` and unknown platforms → `IOException`.
   - Layout: `<tmp>/ffmpeg/<ffmpeg_version>-<platform>/` (as `9.0.3-1.5.14-windows`) holds the natives plus
     `usage.date`. Every session and every WaterMedia with that FFmpeg version shares it. The platform is in the name
     because macOS gives one temporary folder to the x64 Java of Rosetta and to the arm64 one.
   - `install` (static synchronized, under the `.install.lock` file lock of `<tmp>/ffmpeg`), in four phases:
     1. A native that matches its digest stays, anything else in the folder but `usage.date` is deleted. A file a
        session loaded cannot be deleted on Windows → `ERR_BIN_FFMPEG_REPLACE`.
-    2. The missing ones are read from the zip into `<name>.part`, verified with `IOTool.verifySha256` and moved into
-       place. The zip is not read when nothing is missing.
+    2. The missing ones are read from the archive (a ZIP inside one XZ stream, decoded under a 64 MiB memory ceiling)
+       into `<name>.part`, verified with `IOTool.verifySha256` and moved into place. The archive is not opened when
+       nothing is missing.
     3. `usage.date` gets the ISO-8601 instant of this start.
     4. Every other entry of `<tmp>/ffmpeg` whose `usage.date` is older than `UNUSED_MS` (30 days), unreadable or
        missing goes through `WaterMediaBinaries.sweep`.
@@ -632,14 +652,41 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
     `FFTool.vulkanBindings()` answers).
   - Metadata keys: `METAKEY_ICC_PROFILE/EXIF/XMP/ORIENTATION/LOOP_COUNT`, 15 `PNG_METAKEY_*`,
     `GIF_METAKEY_APPLICATION_EXTENSION` (values are JDK types only).
-  - `start(...)`: nothing on a server, WARN without the Binaries class, else `startFFmpeg()`: honours
-    `codecs.ffmpeg.disable`, preloads from `WaterMediaBinaries.pathOf("ffmpeg")` then `codecs.ffmpeg.customPath`,
-    refuses foreign bindings, probes the hwdevice types, runs `FFTool.startTLS()`, publishes `ffmpegLoaded`.
+  - `start(...)`: nothing on a server, WARN without the Binaries class and without `codecs.ffmpeg.customPath`, else
+    `startFFmpeg(installed)` (null without Binaries): honours `codecs.ffmpeg.disable`, sets the preload path from
+    `customFolder`, loads the six `FFMPEG_LIBRARIES` (avfilter included), refuses a mixed set, foreign bindings and
+    incompatible custom builds, records `FFTool.bundled`, probes the hwdevice types, runs `FFTool.startTLS()` (WARN
+    when not `FFTool.patched()`), logs the folder it loaded from, publishes `ffmpegLoaded`.
+- Custom FFmpeg (`codecs.ffmpeg.customPath`, owner goal 2026-12-16: users bring their own FFmpeg, GPL or not, without
+  rebuilding the JNI glue, so WATERMeDIA never ships GPL code). `customFolder` returns the record `Custom(folder,
+  bindings)` only with all six libraries under the compiled majors (`avutil-61.dll`, `libavutil.so.61`,
+  `libavutil.61.dylib`) and every `jni*` binding of them or none. A missing library or partial bindings → WARN and the
+  bundled build loads. Two kinds:
+  - Bare libraries (no `jni*`, Binaries required): the folder goes first on the preload path, then Binaries, and the
+    bundled glue links to the library of each name already loaded (Windows by module name, Linux by soname
+    `libavutil.so.61`). Proven with the stock BtbN `n9.0.2` GPL shared build (2026-12-16): its exports cover every
+    import of the glue. ⚠ macOS ignores this kind: the glue loads `@loader_path/libavutil.61.dylib`, the copy beside
+    it, whatever is loaded (fix in §19).
+  - Complete native set (all six `jni*` too, the contract of the docs before 3.0.5): the preload path is the folder
+    alone, with or without Binaries, on every platform. Its glue must come from the same JavaCPP presets as the API
+    jar. ⚠ Without the Binaries jar it is the only FFmpeg a client gets (windows-arm64, unknown platforms). With an
+    installed Binaries on those platforms the Binaries module still fails the startup.
+  - ⚠ JavaCPP takes a library that fails to load from the next folder of the path, mixing two builds: every library
+    must come from one folder (`Loader.getLoadedLibraries()`, `ERR_CODECS_FFMPEG_MIXED`). Versions need the same major
+    and a minor at least the compiled one (`ERR_CODECS_FFMPEG_CUSTOM` for the custom folder).
+  - ⚠ `jniavutil` imports `av_vk_frame_alloc`, `av_vk_get_optional_*_extensions` and `av_vkfmt_from_pixfmt`: on
+    Windows an avutil built without Vulkan fails the whole glue load. Linux binds lazily and only calls them when the
+    build lists the `vulkan` hwdevice.
+  - Unpatched natives (no `header_origin`, `tls_verify`/`ca_file` on http, `protocol_opts` on hls/dash): `startTLS`
+    requires their `tls` protocol to verify by default (`ERR_FFTOOL_TLS_PATCHES` otherwise), nested HLS/DASH
+    connections use the build's own store (_Schannel_ ignores `ca_file` and trusts the Windows store) and
+    `FFDecoder.inputOptions` refuses credential headers (§6.4). `VKEngine.importPicture` trusts the pool export query
+    only when `FFTool.bundled()`.
 - ⚠ Foreign bindings (`ERR_CODECS_FFMPEG_FOREIGN`): the jar merges `org.bytedeco` (JavaCPP and the FFmpeg API)
   without relocation, because the JNI glue binds by class name. Fabric loads every mod in one classloader, so a mod
   that bundles its own `org.bytedeco` (_Flashback_: JavaCPP 1.5.10, FFmpeg 6.1.1) wins those classes for the whole
-  game. The check compares the majors the natives answer with the `LIBAV*_VERSION_MAJOR` constants javac inlined
-  from the bindings of the build, and names the jar of the loaded `avformat` class.
+  game. The check compares the versions the natives answer with the `FFMPEG_VERSIONS` javac inlined from the bindings
+  of the build, and names the jar of the loaded `avformat` class.
 - FFmpeg log routing (nested `NativeLog`): FFmpeg's log goes to the WaterMedia logger under the `FFmpeg` marker,
   redacted like any line (ERROR and worse as ERROR, WARNING as WARN, INFO as DEBUG, since INFO names every URL it
   opens). The preset's C trampoline formats and filters each line natively, the callback only joins a thread's
@@ -786,6 +833,11 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   ⚠ Every stream nobody decodes gets `AVDISCARD_ALL`, so an HLS master stops fetching the other renditions.
 - Input options (`inputOptions(options, input, headers)`, shared by the main input, the separate audio track and
   `FFTranscoder`):
+  - ⚠ Unpatched natives (`!FFTool.patched()`, a custom build) send every header to any server a redirect or a segment
+    points at, so a source carrying one of `CREDENTIAL_HEADERS` (`Authorization`, `Proxy-Authorization`, `Cookie`,
+    `Cookie2`, `X-WaterMedia-Token`, `Host`, the list of the header patch) throws `ERR_FFDECODER_CREDENTIALS` (TikTok
+    and a BiliBili with `biliBiliCookie` stop playing there). `FFTranscoder.open` asks for the options before it
+    allocates its context.
   - `FFTool.configureTLS`, `analyzeduration`/`probesize` from config, `reconnect`, `reconnect_streamed`,
     `reconnect_delay_max=5`, `rtsp_transport=tcp`, `buffer_size` (32 MiB, only `udp` and `rtp` read it), `headers`
     only when the source has any (an empty value makes FFmpeg end the request head early).
@@ -819,8 +871,11 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   engine's `Pcm` (quad order for 4 channels, as OpenAL expects) and passes through when it already matches.
 - Codec selection: hardware order Vulkan on the engine's device or twin (only when `Device.filters()` or the format
   is YUV420P/YUVJ420P/YUV420P10LE), then CUDA, QSV, AMF, OHCODEC, D3D11VA, D3D12VA, VIDEOTOOLBOX, VAAPI, VDPAU, DRM,
-  MEDIACODEC, VULKAN (own device, downloads), then software (`libdav1d` > `libaom-av1` for AV1). A hwaccel that
+  MEDIACODEC, VULKAN (own device, downloads), then software (`libdav1d` > `libaom-av1` for AV1, the bundled natives carry only dav1d). A hwaccel that
   fails its GPU→RAM transfers or runs too slow falls back to software (`codecs.ffmpeg.hardwareAccel` turns it off).
+  ⚠ Covers (`videoCover`) and MJPEG streams whose profile is not baseline always decode in software: NVDEC and
+  VA-API take baseline JPEG only, yet FFmpeg hands them progressive frames, which fail with AVERROR_EXTERNAL. The
+  `mjpegdec` patch of the NOTEPAD is the real fix.
 - `FrameQueue(capacity)`: pre-allocated ring of `Slot`s, single writer (`peekWritable()` blocks while full, `push()`),
   single reader (`peek()`, `peekNext()`, `next()`). ⚠ A slot is invalid after `next()`.
 - `PacketQueue` (package-private): `put` takes the packet's reference and never waits, `get()` blocks while empty,
@@ -1354,8 +1409,10 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
     stay. ⚠ A new secret shape goes into `redact` only: the loggers and the app's log upload both mask through it.
 - `FFTool`: `Pixels(format, bits)` record + `BGRA`, `pixels(avPixFmt)`, `avPixelFormat(PixelFormat)`,
   `sampleType(av)`, `avSampleFormat(SampleType)`, `error(code)`, `failure(op, code)` → `IOException`, `isNull`,
-  `string`, `parseVersion`, `vulkanBindings()`, `bundled()` (natives from Binaries).
-  - TLS: `startTLS()` verifies the patched `tls_verify`/`ca_file`/`header_origin`/`protocol_opts` options and exports
+  `string`, `parseVersion`, `vulkanBindings()`, `bundled()` (the six libraries loaded from Binaries), `patched()`.
+  - TLS: `startTLS()` requires the http, https, hls and dash transports, probes the patched
+    `tls_verify`/`ca_file`/`header_origin`/`protocol_opts` options into `patched()` (natives without them must verify
+    peers by default in their `tls` protocol, §6.1 "Custom FFmpeg") and exports
     the JVM trust anchors to `<tmp>/watermedia-ca-<hash>.pem` (hash = first 16 hex digits of the SHA-256 of its
     bytes, so every start with one truststore shares one file). A file that matches byte by byte is reused, anything
     else is rewritten in place without truncating first, so a bundle in use by another process never shrinks.
@@ -1571,7 +1628,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 | `codecs.png.failOnCorruptedData` / `useBKGDChunk` | true / false | `PngReader` |
 | `codecs.svg.maxSize` | 512 px (1..8192) | `SvgReader` |
 | `codecs.vp8.brokenTokens` | false | `VP8LossyDecoder` |
-| `codecs.ffmpeg.disable` / `customPath` | false / "" | `CodecsAPI.startFFmpeg` (startup only) |
+| `codecs.ffmpeg.disable` / `customPath` (folder of a user FFmpeg 9, bare libraries or a complete native set, §6.1) | false / "" | `CodecsAPI.start` / `startFFmpeg` (startup only) |
 | `codecs.ffmpeg.hardwareAccel` | true | `FFDecoder.initVideo` |
 | `codecs.ffmpeg.trackPacketReads` | 3 (1..12) | Nothing, kept so config files load |
 | `codecs.ffmpeg.cache` / `cacheMaxResponse` | true / 10 MB | `FFMediaPlayer.Callbacks.cached` |
@@ -1649,9 +1706,18 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   `PROBE_OK <scenario>`, is killed at 45 s, and its failures carry its log.
 - Probes and scenarios (child JVMs):
   - `BootstrapProbe`: `server`, `client`, `native`, `native-failure`, `optional-failure`, `tls` (via
-    `TLSLifecycleProbe.run`), `tls-empty`, `config`. `native`, `tls` and `tls-empty` load in `MediaBootstrap.tmp()`
-    so they reuse its FFmpeg install, the rest in a `temp` folder of their `@TempDir`.
-  - `WithoutBinariesProbe`: `server-no-binaries`, `client-no-binaries`.
+    `TLSLifecycleProbe.run`), `tls-empty`, `config`, `custom` (bare libraries), `custom-complete` (complete set
+    with Binaries), `custom-incomplete`, `custom-bindings` (partial glue), `custom-broken`, `custom-stock`. `native`,
+    `tls`, `tls-empty` and the `custom*` ones load in `MediaBootstrap.tmp()` so they reuse its FFmpeg install, the
+    rest in a `temp` folder of their `@TempDir`.
+  - Custom FFmpeg scenarios: `BootstrapProcessTest.natives(kind, keep, broken)` fills
+    `MediaBootstrap.tmp()/custom/<kind>` (`libraries`, `complete`, `incomplete`, `partial`, `broken`) with hard links
+    to the bundled install (a copy only where links fail), so they cost no space, and replaces an entry whose size or
+    date no longer matches its source. ⚠ Never put links to the install in a `@TempDir`: Windows refuses to delete a
+    link of a DLL the test JVM has loaded. `custom-stock` runs only when the environment variable
+    `WATERMEDIA_TEST_CUSTOM_FFMPEG` names a folder with a stock FFmpeg 9 shared build.
+  - `WithoutBinariesProbe`: `server-no-binaries`, `client-no-binaries`, `client-custom-set` (the `complete` kind as
+    the only FFmpeg of a client without Binaries).
   - `ServiceLifecycleProbe`: `platform`, `uploads`, `evicted`, `failed-probe`.
   - `AppConfigProbe`: `defaults`, `shared`, `malformed`, `override` (launched by `AppConfigTest`).
   - `NetworkServerTest.main` (`storage-lock`), `NetworkAPITest.main` (`host`), `FFmpegLogRoutingTest.main` (`exit`).
@@ -1723,8 +1789,8 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 - `font/jetbrainsmono-{semibold,extrabold}.ttf`, `textures/banner.png`, `textures/duck/00..07.png`,
   `sounds/duck.ogg`, `catalog/uris.json` (groups of `{name, uris[]}`), `catalog/iptv.json` (`{generatedAt,
   channels[]}`), `META-INF/licenses/javacpp-LICENSE.txt` and `jetbrainsmono-LICENSE.txt` (SIL OFL 1.1).
-- Binaries resources: `libs/ffmpeg-{windows,linux,linux-arm64,macos,macos-arm64}.zip`,
-  `META-INF/botguard-pins.properties`, `META-INF/ffmpeg-manifest.properties` (from `tools/`), 11 license texts under
+- Binaries resources: `libs/ffmpeg-{windows,linux,linux-arm64,macos,macos-arm64}.zip.xz`,
+  `META-INF/botguard-pins.properties`, `META-INF/ffmpeg-manifest.properties` (from `tools/`), 10 license texts under
   `META-INF/licenses/`, loader metadata.
 
 ## 18. Documentation map
@@ -1774,7 +1840,9 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 - Library notes: `GLEngine.drainOne` clears `pending` without a lock (possible lost frame, unverified).
   `FFTool.startTLS` never deletes a `watermedia-ca-*.pem`, so a truststore that changes (a JVM update) leaves its
   previous bundle in `tmp`. `codecs.ffmpeg.trackPacketReads` is a dead key. A segment connection cut in the middle
-  of playback loses its rest (PENDING D15).
+  of playback loses its rest (PENDING D15). Bare libraries in `codecs.ffmpeg.customPath` are ignored on macOS (a
+  complete set works): a fix copies the glue into a folder beside links to the user's dylibs, so `@loader_path`
+  resolves to them (untested without a Mac).
 - Loader notes: on Fabric another mod's unrelocated `org.bytedeco` replaces the FFmpeg bindings (§6.1 "Foreign
   bindings"). Windows Smart App Control blocks the unsigned natives (watermedia#281: `UnsatisfiedLinkError` "An
   Application Control policy has blocked this file" on `jniavformat.dll`, `wm_err:4020`).

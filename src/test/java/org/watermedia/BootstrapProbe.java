@@ -1,16 +1,25 @@
 package org.watermedia;
 
 import me.srrapero720.waterconfig.WaterConfig;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.core.LogEvent;
+import org.bytedeco.ffmpeg.avutil.AVDictionary;
+import org.bytedeco.javacpp.Loader;
 import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.TLSLifecycleProbe;
+import org.watermedia.api.codecs.decoders.FFDecoder;
 import org.watermedia.api.network.NetworkAPI;
 import org.watermedia.api.player.MRL;
 import org.watermedia.api.player.PlayerAPI;
 import org.watermedia.api.player.ServerMediaPlayer;
+import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.binaries.WaterMediaBinaries;
+import org.watermedia.test.support.LogCapture;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.Origin;
 import org.watermedia.test.support.PlayerWait;
+import org.watermedia.tools.FFTool;
+import org.watermedia.tools.IOTool;
 
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -18,10 +27,19 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
+
+import static org.bytedeco.ffmpeg.global.avutil.av_dict_free;
 
 /** Exercises one WaterMedia load per process: the load is final, so every scenario gets its own JVM. */
 public final class BootstrapProbe {
+    /** Folder of the kept test folder whose subfolders link the bundled natives as one kind of custom build each. */
+    public static final String CUSTOM = "custom";
+    /** Environment variable naming a folder with a stock FFmpeg build, the only way to reach natives without the WaterMedia patches. */
+    public static final String CUSTOM_STOCK = "WATERMEDIA_TEST_CUSTOM_FFMPEG";
+    private static final String[] LIBRARIES = { "avutil", "swresample", "avcodec", "avformat", "swscale", "avfilter" };
+
     private BootstrapProbe() {}
 
     // INTERNAL API
@@ -31,10 +49,16 @@ public final class BootstrapProbe {
         WaterConfig.setPath(root.resolve("config"));
         WaterMediaConfig.network.server = WaterMediaConfig.Network.Server.OFF;
         WaterMediaConfig.network.timeout = 1_000;
-        WaterMediaConfig.codecs.ffmpeg.disable = !scenario.equals("native") && !scenario.equals("native-failure") && !scenario.startsWith("tls");
+        WaterMediaConfig.codecs.ffmpeg.disable = !scenario.equals("native") && !scenario.equals("native-failure") && !scenario.startsWith("tls") && !scenario.startsWith("custom");
         switch (scenario) {
             case "tls" -> TLSLifecycleProbe.run(root, false);
             case "tls-empty" -> TLSLifecycleProbe.run(root, true);
+            case "custom" -> custom(root, custom("libraries"), "macos".equals(IOTool.os()) ? "on macOS" : null);
+            case "custom-complete" -> customComplete(root, custom("complete"));
+            case "custom-incomplete" -> custom(root, custom("incomplete"), "due to missing");
+            case "custom-bindings" -> custom(root, custom("partial"), "due to partial JNI bindings");
+            case "custom-broken" -> customBroken(root, custom("broken"));
+            case "custom-stock" -> customStock(root, Path.of(System.getenv(CUSTOM_STOCK)));
             case "native-failure" -> nativeFailure(root);
             case "optional-failure" -> optionalFailure(root);
             case "server" -> server(root);
@@ -159,6 +183,113 @@ public final class BootstrapProbe {
         if (!Files.isRegularFile(folder.resolve("watermedia.toml"))) throw new AssertionError("The config did not go to the folder the host set");
         if (Files.exists(root.resolve("config")) || Files.exists(root.resolve("data/config"))) throw new AssertionError("The config was written outside the folder the host set");
         requireFinal(root);
+    }
+
+    // THE SUBFOLDER OF THE KEPT TEST FOLDER WHERE BootstrapProcessTest LINKED ONE KIND OF CUSTOM BUILD
+    private static Path custom(final String kind) {
+        return MediaBootstrap.tmp().resolve(CUSTOM).resolve(kind).toAbsolutePath().normalize();
+    }
+
+    // BARE LIBRARIES LOAD INSTEAD OF THE BUNDLED ONES UNDER THE BUNDLED BINDINGS (refusal NULL); AN UNUSABLE FOLDER IS NAMED IN A
+    // WARNING WITH ITS refusal AND THE BUNDLED BUILD LOADS
+    private static void custom(final Path root, final Path folder, final String refusal) {
+        WaterMediaConfig.codecs.ffmpeg.customPath = folder;
+        final List<LogEvent> startup;
+        try (final LogCapture capture = new LogCapture(WaterMedia.ID)) {
+            WaterMedia.start("PROBE", MediaBootstrap.tmp(), root, true);
+            startup = capture.events();
+        }
+        if (!CodecsAPI.ffmpegLoaded()) throw new AssertionError("FFmpeg did not load");
+        final boolean used = refusal == null;
+        final Path installed = WaterMediaBinaries.pathOf(WaterMediaBinaries.FFMPEG_ID).toAbsolutePath().normalize();
+        requireOrigins(used ? folder : installed, installed);
+        if (FFTool.bundled() == used) throw new AssertionError("The natives were recorded as " + (used ? "bundled" : "custom"));
+        if (!used) {
+            boolean warned = false;
+            for (final LogEvent event: startup) {
+                final String text = event.getMessage().getFormattedMessage();
+                warned |= event.getLevel() == Level.WARN && text.startsWith("Ignoring codecs.ffmpeg.customPath") && text.contains(refusal);
+            }
+            if (!warned) throw new AssertionError("No warning named why the custom folder was ignored: " + refusal);
+        }
+        requireFinal(root);
+    }
+
+    // A COMPLETE NATIVE SET (EVERY LIBRARY AND EVERY JNI BINDING) LOADS ALONE: JAVACPP NEVER LOOKS INTO THE BINARIES
+    private static void customComplete(final Path root, final Path folder) {
+        WaterMediaConfig.codecs.ffmpeg.customPath = folder;
+        WaterMedia.start("PROBE", MediaBootstrap.tmp(), root, true);
+        if (!CodecsAPI.ffmpegLoaded()) throw new AssertionError("The complete native set did not load");
+        requireOrigins(folder, folder);
+        if (FFTool.bundled()) throw new AssertionError("A custom native set was recorded as bundled");
+        if (!folder.toString().equals(System.getProperty("org.bytedeco.javacpp.platform.preloadpath")))
+            throw new AssertionError("The complete set shared the preload path: " + System.getProperty("org.bytedeco.javacpp.platform.preloadpath"));
+        requireFinal(root);
+    }
+
+    // A LIBRARY OF THE FOLDER THAT FAILS TO LOAD MAKES JAVACPP TAKE THE BUNDLED ONE: TWO BUILDS NEVER RUN TOGETHER, FFMPEG STAYS OFF
+    private static void customBroken(final Path root, final Path folder) {
+        if ("macos".equals(IOTool.os())) {
+            custom(root, folder, "on macOS");
+            return;
+        }
+        WaterMediaConfig.codecs.ffmpeg.customPath = folder;
+        final List<LogEvent> startup;
+        try (final LogCapture capture = new LogCapture(WaterMedia.ID)) {
+            WaterMedia.start("PROBE", MediaBootstrap.tmp(), root, true);
+            startup = capture.events();
+        }
+        if (CodecsAPI.ffmpegLoaded() || !CodecsAPI.ffmpegError()) throw new AssertionError("FFmpeg started with libraries of two builds");
+        boolean mixed = false;
+        for (final LogEvent event: startup) {
+            final String text = event.getMessage().getFormattedMessage() + (event.getThrown() == null ? "" : event.getThrown().getMessage());
+            mixed |= text.startsWith("(wm_err:4020) Failed to load FFMPEG") && text.contains("(wm_err:4022) Failed to start FFMPEG due to libraries from different folders");
+        }
+        if (!mixed) throw new AssertionError("FFmpeg failed for another reason than the libraries of two builds");
+        if (!WaterMedia.loaded()) throw new AssertionError("The native failure ended the load");
+        requireFinal(root);
+    }
+
+    // A STOCK BUILD (NO WATERMEDIA PATCHES) LOADS: ITS OWN TLS VERIFIES NESTED CONNECTIONS AND CREDENTIAL HEADERS NEVER REACH IT
+    private static void customStock(final Path root, final Path folder) {
+        WaterMediaConfig.codecs.ffmpeg.customPath = folder;
+        WaterMedia.start("PROBE", MediaBootstrap.tmp(), root, true);
+        if (!CodecsAPI.ffmpegLoaded()) throw new AssertionError("The stock FFmpeg did not load");
+        requireOrigins(folder.toAbsolutePath().normalize(), WaterMediaBinaries.pathOf(WaterMediaBinaries.FFMPEG_ID).toAbsolutePath().normalize());
+        if (FFTool.bundled() || FFTool.patched()) throw new AssertionError("A stock build was recorded as bundled or patched");
+        final URI input = URI.create("https://example.org/live.m3u8");
+        final AVDictionary plain = new AVDictionary();
+        final AVDictionary credentials = new AVDictionary();
+        try {
+            FFDecoder.inputOptions(plain, input, new HttpHeaders().set("Referer", "https://example.org/"));
+            for (final String name: new String[] { "Authorization", "cookie", "X-WaterMedia-Token" }) {
+                try {
+                    FFDecoder.inputOptions(credentials, input, new HttpHeaders().set("Referer", "https://example.org/").set(name, "secret"));
+                    throw new AssertionError("A stock build accepted a " + name + " header");
+                } catch (final IllegalStateException expected) {
+                    if (!expected.getMessage().startsWith("(wm_err:4582)")) throw new AssertionError("The " + name + " header was refused for another reason", expected);
+                }
+            }
+        } finally {
+            av_dict_free(plain);
+            av_dict_free(credentials);
+        }
+        requireFinal(root);
+    }
+
+    // EVERY FFMPEG LIBRARY CAME FROM ONE FOLDER AND EVERY JNI BINDING FROM ONE FOLDER
+    private static void requireOrigins(final Path libraries, final Path bindings) {
+        int found = 0;
+        for (final Map.Entry<String, String> file: Loader.getLoadedLibraries().entrySet()) {
+            for (final String name: LIBRARIES) {
+                final boolean library = file.getKey().startsWith(name + "-") || file.getKey().startsWith(name + "@");
+                if (!library && !file.getKey().equals("jni" + name)) continue;
+                final Path parent = Path.of(file.getValue()).toAbsolutePath().getParent().normalize();
+                if (!parent.equals(library ? libraries : bindings)) throw new AssertionError(file.getKey() + " loaded from " + parent + " instead of " + (library ? libraries : bindings));
+                found++;
+            }
+        }
+        if (found != LIBRARIES.length * 2) throw new AssertionError("Only " + found + " of the FFmpeg libraries and bindings loaded: " + Loader.getLoadedLibraries().keySet());
     }
 
     // THE LOAD HAPPENS ONCE PER PROCESS, WHATEVER STATE IT LEFT

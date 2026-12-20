@@ -182,10 +182,20 @@ _WATERMeDIA: Binaries_ loads with WATERMeDIA and prepares the natives before the
 - _yt-dlp_ and _BotGuard_ download on first use and are verified before they run. The system properties
   `watermedia.ytdlp.binary` and `watermedia.botguard.binary` point at your own executables instead.
 
-For your own custom _FFmpeg_ build, put the folder with its native libraries (not an `ffmpeg.exe`) in
-`codecs.ffmpeg.customPath`. Any license or version works, as long as it brings compatible JNI bindings and the same TLS
-support as the bundled one (see [HTTPS trust and credentials](#25-https-trust-and-credentials)). WATERMeDIA only
-verifies the integrity of the bundled natives.
+For your own _FFmpeg_ build (a _GPL_ one with _x264_, for example), put the folder with its shared libraries in
+`codecs.ffmpeg.customPath`. It needs every library WATERMeDIA loads, from one _FFmpeg_ 9 build: `avutil-61`,
+`swresample-7`, `avcodec-63`, `avformat-63`, `swscale-10` and `avfilter-12` (`.dll` files on Windows, `libavutil.so.61`
+or `libavutil.61.dylib` and so on elsewhere). Then it loads in one of two ways:
+
+- Libraries alone: they run under the bindings of _WATERMeDIA: Binaries_, so nothing gets compiled. This works on
+  Windows and Linux, and a Windows build needs Vulkan and every other DLL it uses on the `PATH`.
+- A complete native set: the libraries plus every `jni*` file of their JavaCPP bindings, built from the same presets as
+  WATERMeDIA. It loads on its own on any platform, even without Binaries.
+
+A folder missing a library or holding only part of the `jni*` files is skipped with a warning, and the bundled build
+loads. Builds without the WATERMeDIA network patches refuse links that need cookies or a login (see
+[HTTPS trust and credentials](#25-https-trust-and-credentials)). WATERMeDIA only verifies the integrity of the bundled
+natives.
 
 ## 0.2 CONFIGURATION
 > [!NOTE]
@@ -428,7 +438,9 @@ java -Djavax.net.ssl.trustStore=my-truststore.jks -Djavax.net.ssl.trustStorePass
 ```
 
 - An empty or broken truststore keeps _FFmpeg_ from starting, so video stays off until it's fixed.
-- A custom _FFmpeg_ build needs the same TLS support as the bundled one.
+- A custom _FFmpeg_ build may check HTTPS with its own certificates instead of Java's (a _Schannel_ build trusts the
+  Windows store). Without the WATERMeDIA network patches it refuses links that need cookies or a login, since it could
+  send them to another server.
 - Login headers and cookies (`Authorization`, `Cookie`, `X-WaterMedia-Token`) never follow a redirect to another
   server, and redirects only go to http or https links.
 

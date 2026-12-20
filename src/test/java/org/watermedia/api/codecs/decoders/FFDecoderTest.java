@@ -28,6 +28,7 @@ import org.watermedia.test.support.IdleOrigin;
 import org.watermedia.test.support.LocalHttp;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.Origin;
+import org.watermedia.tools.FFTool;
 import org.watermedia.test.support.PlayerWait;
 
 import java.io.OutputStream;
@@ -518,6 +519,19 @@ public class FFDecoderTest {
             } finally {
                 av_dict_free(none);
                 av_dict_free(some);
+            }
+        }
+
+        @Test
+        @DisplayName("The bundled natives keep credential headers on their origin, so inputs that need them still open")
+        void bundledNativesKeepCredentials() {
+            assertTrue(FFTool.patched(), "the bundled natives carry the network patches");
+            final AVDictionary options = new AVDictionary();
+            try {
+                FFDecoder.inputOptions(options, URI.create("https://example.org/live.m3u8"), new HttpHeaders().set("Cookie", "session=1").set("Authorization", "Bearer 2"));
+                assertEquals("Cookie: session=1\r\nAuthorization: Bearer 2\r\n", av_dict_get(options, "headers", null, 0).value().getString(), "the credentials reach the patched natives");
+            } finally {
+                av_dict_free(options);
             }
         }
 
