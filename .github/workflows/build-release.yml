@@ -43,7 +43,7 @@ jobs:
       - name: Install Linux media runtime
         run: |
           sudo apt-get update
-          sudo apt-get install -y libpulse0 libxcb1 libxcb-shm0 libudev1 libasound2 libva2 libva-drm2 libdrm2
+          sudo apt-get install -y libudev1 libva2 libva-drm2 libdrm2
 
       - name: Build and test
         run: gradle build --warning-mode fail
