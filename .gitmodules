@@ -4,3 +4,5 @@
 [submodule "ISPCTextureCompressor"]
 	path = ISPCTextureCompressor
 	url = https://github.com/SrRapero720/ISPCTextureCompressor.git
+	# NO BUILD READS IT, SO CI AND FRESH CLONES SKIP IT
+	update = none
