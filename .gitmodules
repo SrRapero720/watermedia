@@ -1,3 +1,6 @@
 [submodule "binaries"]
 	path = binaries
 	url = https://github.com/SrRapero720/watermedia-binaries.git
+[submodule "ISPCTextureCompressor"]
+	path = ISPCTextureCompressor
+	url = https://github.com/SrRapero720/ISPCTextureCompressor.git
