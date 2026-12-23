@@ -55,9 +55,9 @@ Quick notes, pending tasks and reminders of the owner and the agents. The owner 
   VA-API, which decode baseline only and fail them. Done in the fork as `ffmpeg/ffmpeg-mjpeg-hwaccel.patch` (40f32e7):
   the hwaccel formats are offered only to sequential frames, and the cached negotiation remembers that choice, so a
   stream mixing codings switches per frame. Checked on an RTX 5060 with a minimal MSVC build of 9.0.3: unpatched,
-  progressive frames gave 0 of 5 and a mixed stream 3 of 5, patched all decode. Pending: the Binaries pin (local
-  5efa119) with a rebuild of the five platforms, and the upstream PR. Until the natives carry it,
-  `FFDecoder.initVideo` routes around it (§6.4), and a stream that switches to progressive frames midway still fails.
+  progressive frames gave 0 of 5 and a mixed stream 3 of 5, patched all decode. The bundled natives carry it
+  since Binaries 958998b (2026-12-23, FFmpeg Rebuild run 51308724498). Pending: the upstream PR.
+  `FFDecoder.initVideo` still routes around it (§6.4).
 - FFmpeg stays on 9.0.3 (owner 2026-11-28: 9.1 lacks the fix of watermedia#280). The 9.1 port waits unpushed as
   `git am` patches in `A:\dev\cpp\ffmpeg-9.1-recipe` and misses the bump of the fork's root `platform/pom.xml`.
 
