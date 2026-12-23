@@ -1303,10 +1303,10 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
       when the HLS renditions carry as many languages (fewer would lose dubs, so the direct ones stay). A height only
       direct formats have stays exposed to the cap.
     - HLS audio renditions report no bitrate: 234 (high) follows 233 (low) in yt-dlp's list and wins the tie. Their
-      track names come from the manifest, which names each dub in its own language: `YtDlpPlatform.single` cuts the
-      ` - dubbed` tail (`Deutsch`), gives a dub YouTube names by its code (`bn`, `pa`) the JVM's name of that
-      language in that language, keeps the mark of the original (`American English - original`) and names no sole
-      audio (`Default`).
+      track names come from the manifest, which names each track in its own language: `YtDlpPlatform.single` cuts
+      YouTube's mark after the name (` - dubbed`, ` - original`, and the ` original` of a direct format), so they read
+      `Deutsch` and `American English` (owner 2026-12-23), gives a track YouTube names by its code (`bn`, `pa`) the
+      JVM's name of that language in that language, and names no sole audio (`Default`).
     - ⚠ Without a JS runtime yt-dlp asks only its `visionos` client, which ignores the po_tokens the retry mints for
       `web`, `web_safari`, `mweb` and `tv`: the retry gets through on its fresh `visitor_data` alone.
   - `TwitchPlatform`: GQL with the public web client id, Usher HLS, clips, VOD, live. The mature classification is

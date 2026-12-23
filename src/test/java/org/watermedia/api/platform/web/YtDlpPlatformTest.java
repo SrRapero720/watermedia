@@ -20,11 +20,12 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 /**
  * Verifies how {@link YtDlpPlatform} turns yt-dlp's audio formats into a source offline: one audio track per language,
- * the original first by {@code language_preference}, named after the display name YouTube puts in {@code format_note};
- * a single best track when no format names its language; and the original language on an audio-only source. The JSON
- * mirrors yt-dlp 2026.10.26 output for a dubbed and a single-language YouTube video. On YouTube the HLS renditions
- * replace the direct audio whenever they carry as many languages and the HLS variants the direct videos of their height
- * (yt-dlp 2026.12.12 output), as YouTube refuses a suspected session everything past the first minute of a direct format.
+ * the original first by {@code language_preference}, named after the display name YouTube puts in {@code format_note}
+ * without its original or dubbed mark; a single best track when no format names its language; and the original
+ * language on an audio-only source. The JSON mirrors yt-dlp 2026.10.26 output for a dubbed and a single-language
+ * YouTube video. On YouTube the HLS renditions replace the direct audio whenever they carry as many languages and the
+ * HLS variants the direct videos of their height (yt-dlp 2026.12.12 output), as YouTube refuses a suspected session
+ * everything past the first minute of a direct format.
  */
 @DisplayName("yt-dlp audio tracks (offline)")
 public class YtDlpPlatformTest {
@@ -89,7 +90,7 @@ public class YtDlpPlatformTest {
                     audio("251-5", "fr", 5, "French (default), low", 60.0)));
             assertEquals(MediaType.VIDEO, source.type());
             assertEquals(List.of(
-                    new Track("English (US) original", "en-US", url("140-23")),
+                    new Track("English (US)", "en-US", url("140-23")),
                     new Track("French", "fr", url("251-5")),
                     new Track("Spanish", "es", url("140-9")),
                     new Track("Malayalam", "ml", url("251-0")),
@@ -143,7 +144,7 @@ public class YtDlpPlatformTest {
         }
 
         @Test
-        @DisplayName("A dubbed video takes every language from HLS, the original first and each dub under the name of its language in that language")
+        @DisplayName("A dubbed video takes every language from HLS, the original first and each one under the bare name of its language in that language")
         void dubsComeFromHls() throws PlatformException {
             final Source source = extract(String.join(",",
                     rendition("233-1", "bn", null, "bn - dubbed"), rendition("233-2", "de", null, "Deutsch - dubbed"), rendition("233-7", "it", null, "Italiano - dubbed"),
@@ -157,7 +158,7 @@ public class YtDlpPlatformTest {
             final String bangla = Locale.forLanguageTag("bn").getDisplayName(Locale.forLanguageTag("bn"));
             assertNotEquals("bn", bangla, "The test JVM has no name for the language");
             assertEquals(List.of(
-                    new Track("American English - original", "en-US", url("234-23")),
+                    new Track("American English", "en-US", url("234-23")),
                     new Track(bangla, "bn", url("234-1")),
                     new Track("Deutsch", "de", url("234-2")),
                     new Track("Italiano", "it", url("234-7"))), source.audioTracks());
@@ -172,7 +173,7 @@ public class YtDlpPlatformTest {
                     audio("140-23", "en-US", 10, "English (US) original (default), medium", 129.47),
                     variant("270", 1080), video("137", 1080)));
             assertEquals(List.of(
-                    new Track("English (US) original", "en-US", url("140-23")),
+                    new Track("English (US)", "en-US", url("140-23")),
                     new Track("Spanish", "es", url("140-9"))), source.audioTracks());
         }
 
