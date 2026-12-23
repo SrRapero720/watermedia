@@ -254,7 +254,7 @@ Only what this codebase adds to the generic code pattern.
 | `src/main/resources/` | `META-INF/mods.toml`, `META-INF/neoforge.mods.toml`, `fabric.mod.json`, `pack.mcmeta`, `icon.png` (window icon), `pack.png` (on-screen logo), `assets/watermedia/{shaders,font,textures,sounds,catalog}`, `META-INF/licenses/` (§17) |
 | `src/test/` | Tests mirroring the main packages, child-JVM probes, `test/support` helpers, `resources` fixtures, `tools/` reference generators (§16) |
 | `binaries/` | Submodule `SrRapero720/watermedia-binaries`, included build of "WaterMedia: Binaries": `src/main/java/org/watermedia/binaries` (module, provisioning, empty loader bootstraps), `src/main/resources/libs/ffmpeg-*.zip.xz`, `libs/ffmpeg-<ver>.jar`, `tools/` (rebuild and verification), `gradle/verification-metadata.xml`, own `settings.gradle`, `gradle.properties`, `jitpack.yml`, `CHANGELOG.md`, `README.md`, `LICENSE.md`, `.github/workflows`, `docs/assets` |
-| `ISPCTextureCompressor/` | Submodule `SrRapero720/ISPCTextureCompressor` (fork of `sarc-acl/ISPCTextureCompressor`, Intel's discontinued BCn, ETC1 and ASTC compressor in ISPC and C++), no build reads it |
+| `ISPCTextureCompressor/` | Submodule `SrRapero720/ISPCTextureCompressor` (fork of `sarc-acl/ISPCTextureCompressor`, Intel's discontinued BCn, ETC1 and ASTC compressor in ISPC and C++), no build reads it. `update = none` in `.gitmodules` keeps it out of CI and fresh clones, `git submodule update --init --checkout ISPCTextureCompressor` brings it |
 | `modloaders/` | Compile-only stubs of the Forge/NeoForge/Fabric loader classes the bootstraps touch (annotations, enums, methods that throw "Stub!"), never shipped |
 | `gradle/common.gradle` | Shared Java/JUnit setup, loader range math, `processResources` expansion, jar manifest, `publishMods` validation, store description sync |
 | `docs/` | `DOCS-EN-US.md` (API guide) and its five translations, `animated-picture-stream-spec.md` (APS draft spec), `specs/` (untracked third-party format specs, see NOTEPAD), `assets/` (README icons) (§18) |
@@ -432,6 +432,11 @@ The workflow runs only by `workflow_dispatch` (input `platform`: all or one of t
     `SFXEngineTest`, `SpatialAudioTest`, `api.util.NetRequestTest`, `api.codecs.FFmpegLogRoutingTest`.
   - ⚠ Every job checks out with `submodules: recursive`: a gitlink without its `.gitmodules` entry, or pinned to a
     commit missing on GitHub (an unpushed or rebased submodule), fails the checkout of all of them.
+  - The Linux media runtime step installs what the natives import from the system (`libudev1 libva2 libva-drm2
+    libdrm2`, all four on arm64, x64 packs its own VA and DRM). ALSA, PulseAudio and xcb left with libavdevice, and
+    OpenAL only tries its null driver (`ALSOFT_DRIVERS`).
+  - ⚠ A plain `git submodule update` skips `ISPCTextureCompressor` in every clone (`update = none`), a moved gitlink
+    included. `git config submodule.ISPCTextureCompressor.update checkout` makes a clone follow it again.
   - ⚠ Renaming, moving or deleting a test class means updating these filters.
   - ⚠ No filter reaches the FFmpeg cases of `ColorimetryTest` (`Tags`) and `StatusDeliveryTest` (`LockFreeRelease`):
     only the `build` job runs them, where natives are optional and a failed load skips them.
