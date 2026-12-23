@@ -35,6 +35,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -77,6 +78,7 @@ public sealed class YtDlpPlatform implements Platform permits YouTubePlatform {
     private static final Duration FALLBACK_TTL = Duration.ofHours(4);
     private static final Pattern RESOLUTION = Pattern.compile("(\\d+)p");
     private static final Pattern HEIGHT_IN_RES = Pattern.compile("\\d+x(\\d+)");
+    private static final String DUBBED = " - dubbed"; // THE TAIL OF A DUB'S NAME IN YOUTUBE'S HLS MANIFEST
 
     private final YtDlpBinary binary = new YtDlpBinary();
 
@@ -293,6 +295,10 @@ public sealed class YtDlpPlatform implements Platform permits YouTubePlatform {
                 final String note = str(audio, "format_note");
                 String name = lang == null || note == null ? "" : note.split(",", 2)[0].strip();
                 while (name.endsWith(" (default)") || name.endsWith(" (original)")) name = name.substring(0, name.lastIndexOf(" (")).strip();
+                // HLS NAMES A DUB IN ITS OWN LANGUAGE ("Deutsch - dubbed"), OR BY ITS CODE WHERE YOUTUBE HAS NO NAME ("bn - dubbed"),
+                // WHICH THE JVM THEN NAMES IN THAT LANGUAGE
+                if (name.endsWith(DUBBED)) name = name.substring(0, name.length() - DUBBED.length()).strip();
+                if (name.equalsIgnoreCase(lang)) name = Locale.forLanguageTag(lang).getDisplayName(Locale.forLanguageTag(lang));
                 if (name.isEmpty() || DataTool.equalsAnyIgnoreCase(name, "ultralow", "low", "medium", "high", "default")) name = null;
                 audioTracks.add(new Track(name, lang, url));
             }

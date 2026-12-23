@@ -13,8 +13,10 @@ import org.watermedia.tools.JSONTool;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 /**
  * Verifies how {@link YtDlpPlatform} turns yt-dlp's audio formats into a source offline: one audio track per language,
@@ -141,20 +143,24 @@ public class YtDlpPlatformTest {
         }
 
         @Test
-        @DisplayName("A dubbed video takes every language from HLS, the original first under the name its manifest gives it")
+        @DisplayName("A dubbed video takes every language from HLS, the original first and each dub under the name of its language in that language")
         void dubsComeFromHls() throws PlatformException {
             final Source source = extract(String.join(",",
-                    rendition("233-2", "de", null, "Deutsch - dubbed"), rendition("233-7", "it", null, "Italiano - dubbed"),
-                    rendition("234-2", "de", null, "Deutsch - dubbed"), rendition("234-7", "it", null, "Italiano - dubbed"),
+                    rendition("233-1", "bn", null, "bn - dubbed"), rendition("233-2", "de", null, "Deutsch - dubbed"), rendition("233-7", "it", null, "Italiano - dubbed"),
+                    rendition("234-1", "bn", null, "bn - dubbed"), rendition("234-2", "de", null, "Deutsch - dubbed"), rendition("234-7", "it", null, "Italiano - dubbed"),
                     rendition("233-23", "en-US", 10, "American English - original (original)"),
                     rendition("234-23", "en-US", 10, "American English - original (original)"),
-                    audio("140-4", "de", -1, "German, medium", 129.48), audio("140-18", "it", -1, "Italian, medium", 129.48),
-                    audio("140-23", "en-US", 10, "English (US) original (default), medium", 129.47),
+                    audio("140-12", "bn", -1, "Bangla, medium", 129.48), audio("140-4", "de", -1, "German, medium", 129.48),
+                    audio("140-18", "it", -1, "Italian, medium", 129.48), audio("140-23", "en-US", 10, "English (US) original (default), medium", 129.47),
                     variant("270", 1080), video("137", 1080)));
+            // YOUTUBE HAS NO NAME FOR SOME DUBS AND SENDS THEIR CODE, WHICH THE JVM NAMES
+            final String bangla = Locale.forLanguageTag("bn").getDisplayName(Locale.forLanguageTag("bn"));
+            assertNotEquals("bn", bangla, "The test JVM has no name for the language");
             assertEquals(List.of(
                     new Track("American English - original", "en-US", url("234-23")),
-                    new Track("Deutsch - dubbed", "de", url("234-2")),
-                    new Track("Italiano - dubbed", "it", url("234-7"))), source.audioTracks());
+                    new Track(bangla, "bn", url("234-1")),
+                    new Track("Deutsch", "de", url("234-2")),
+                    new Track("Italiano", "it", url("234-7"))), source.audioTracks());
         }
 
         @Test
