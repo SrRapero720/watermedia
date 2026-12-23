@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.watermedia.api.platform.Platform.Quality;
 import org.watermedia.api.platform.Platform.Source;
 import org.watermedia.api.platform.PlatformException;
 import org.watermedia.api.util.MediaType;
@@ -19,16 +20,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * Verifies how {@link YtDlpPlatform} turns yt-dlp's audio formats into a source offline: one audio track per language,
  * the original first by {@code language_preference}, named after the display name YouTube puts in {@code format_note};
  * a single best track when no format names its language; and the original language on an audio-only source. The JSON
- * mirrors yt-dlp 2026.10.26 output for a dubbed and a single-language YouTube video.
+ * mirrors yt-dlp 2026.10.26 output for a dubbed and a single-language YouTube video. On YouTube the HLS renditions
+ * replace the direct audio whenever they carry as many languages and the HLS variants the direct videos of their height
+ * (yt-dlp 2026.12.12 output), as YouTube refuses a suspected session everything past the first minute of a direct format.
  */
 @DisplayName("yt-dlp audio tracks (offline)")
 public class YtDlpPlatformTest {
 
     // UTILITY
 
-    private static Source extract(final String formats) throws PlatformException {
+    private static Source extract(final String formats) throws PlatformException { return extract(new YouTubePlatform(), formats); }
+
+    private static Source extract(final YtDlpPlatform platform, final String formats) throws PlatformException {
         final JsonObject info = JSONTool.parse("{\"webpage_url\":\"https://www.youtube.com/watch?v=test\",\"title\":\"Test\",\"formats\":[" + formats + "]}", JsonObject.class);
-        return new YouTubePlatform().extract(info).sources().get(0);
+        return platform.extract(info).sources().get(0);
     }
 
     // A VIDEO-ONLY FORMAT, SO THE SOURCE IS A VIDEO WHOSE AUDIO COMES FROM THE TRACKS
@@ -43,6 +48,20 @@ public class YtDlpPlatformTest {
                 + (language == null ? "" : ",\"language\":\"" + language + "\"")
                 + (preference == null ? "" : ",\"language_preference\":" + preference)
                 + ",\"format_note\":\"" + note + "\"" + (abr < 0 ? "" : ",\"abr\":" + abr + ",\"tbr\":" + abr) + "}";
+    }
+
+    // AN HLS VIDEO-ONLY VARIANT, WHICH yt-dlp LISTS BEFORE THE DIRECT FORMAT OF ITS HEIGHT
+    private static String variant(final String id, final int height) {
+        return "{\"format_id\":\"" + id + "\",\"url\":\"https://cdn.test/" + id + "\",\"protocol\":\"m3u8_native\",\"vcodec\":\"avc1\",\"acodec\":\"none\","
+                + "\"width\":" + height * 16 / 9 + ",\"height\":" + height + ",\"http_headers\":{\"User-Agent\":\"yt-dlp\"}}";
+    }
+
+    // AN HLS AUDIO RENDITION AS YOUTUBE'S MANIFEST GIVES IT: NO AUDIO CODEC AND NO BITRATE, 233 THE LOW ONE AND 234 THE HIGH ONE
+    private static String rendition(final String id, final String language, final Integer preference, final String note) {
+        return "{\"format_id\":\"" + id + "\",\"url\":\"https://cdn.test/" + id + "\",\"protocol\":\"m3u8_native\",\"vcodec\":\"none\",\"quality\":-1,\"abr\":null,\"tbr\":null"
+                + (language == null ? "" : ",\"language\":\"" + language + "\"")
+                + (preference == null ? "" : ",\"language_preference\":" + preference)
+                + ",\"format_note\":\"" + note + "\"}";
     }
 
     private static URI url(final String id) { return URI.create("https://cdn.test/" + id); }
@@ -94,6 +113,81 @@ public class YtDlpPlatformTest {
                     audio("233", null, null, "Default, low", -1),
                     audio("140", "en", -1, "English, medium", 129.80)));
             assertEquals(List.of(new Track("English", "en", url("140"))), source.audioTracks());
+        }
+    }
+
+    @Nested
+    @DisplayName("YouTube HLS renditions")
+    class Renditions {
+
+        @Test
+        @DisplayName("The high HLS rendition replaces the direct audio, unnamed as \"Default\" names nothing, beside the HLS variant of each height")
+        void replaceTheDirectAudio() throws PlatformException {
+            final Source source = extract(String.join(",",
+                    rendition("233", "en", null, "Default, low"), rendition("234", "en", null, "Default, high"),
+                    audio("140", "en", -1, "medium", 129.523), audio("251", "en", -1, "medium", 123.671),
+                    variant("232", 720), video("136", 720), variant("270", 1080), video("137", 1080)));
+            assertEquals(List.of(new Track(null, "en", url("234"))), source.audioTracks());
+            assertEquals(List.of(url("232"), url("270")), source.qualities().stream().map(Quality::uri).toList());
+        }
+
+        @Test
+        @DisplayName("A direct video stays out when HLS has its height, wherever yt-dlp lists it, and in for a height only it has")
+        void hlsVariantOfEachHeight() throws PlatformException {
+            final Source source = extract(String.join(",",
+                    rendition("234", null, null, "Default, high"),
+                    video("160", 144), variant("269", 144), variant("270", 1080), video("137", 1080), video("313", 2160)));
+            assertEquals(List.of(url("269"), url("270"), url("313")), source.qualities().stream().map(Quality::uri).toList());
+        }
+
+        @Test
+        @DisplayName("A dubbed video takes every language from HLS, the original first under the name its manifest gives it")
+        void dubsComeFromHls() throws PlatformException {
+            final Source source = extract(String.join(",",
+                    rendition("233-2", "de", null, "Deutsch - dubbed"), rendition("233-7", "it", null, "Italiano - dubbed"),
+                    rendition("234-2", "de", null, "Deutsch - dubbed"), rendition("234-7", "it", null, "Italiano - dubbed"),
+                    rendition("233-23", "en-US", 10, "American English - original (original)"),
+                    rendition("234-23", "en-US", 10, "American English - original (original)"),
+                    audio("140-4", "de", -1, "German, medium", 129.48), audio("140-18", "it", -1, "Italian, medium", 129.48),
+                    audio("140-23", "en-US", 10, "English (US) original (default), medium", 129.47),
+                    variant("270", 1080), video("137", 1080)));
+            assertEquals(List.of(
+                    new Track("American English - original", "en-US", url("234-23")),
+                    new Track("Deutsch - dubbed", "de", url("234-2")),
+                    new Track("Italiano - dubbed", "it", url("234-7"))), source.audioTracks());
+        }
+
+        @Test
+        @DisplayName("Direct dubs stay when the HLS manifest carries fewer languages, so no dub is lost")
+        void directDubsStay() throws PlatformException {
+            final Source source = extract(String.join(",",
+                    rendition("233", null, null, "Default, low"), rendition("234", null, null, "Default, high"),
+                    audio("140-9", "es", -1, "Spanish, medium", 129.48),
+                    audio("140-23", "en-US", 10, "English (US) original (default), medium", 129.47),
+                    variant("270", 1080), video("137", 1080)));
+            assertEquals(List.of(
+                    new Track("English (US) original", "en-US", url("140-23")),
+                    new Track("Spanish", "es", url("140-9"))), source.audioTracks());
+        }
+
+        @Test
+        @DisplayName("An audio-only source plays the high HLS rendition too")
+        void audioOnly() throws PlatformException {
+            final Source source = extract(String.join(",",
+                    rendition("233", null, null, "Default, low"), rendition("234", null, null, "Default, high"),
+                    audio("140", null, -1, "medium", 129.523)));
+            assertEquals(MediaType.AUDIO, source.type());
+            assertEquals(url("234"), source.qualities().get(0).uri());
+        }
+
+        @Test
+        @DisplayName("Any other yt-dlp site keeps its direct audio, picked by bitrate")
+        void otherSitesKeepDirectAudio() throws PlatformException {
+            final Source source = extract(new YtDlpPlatform(), String.join(",",
+                    rendition("233", "en", null, "Default, low"), rendition("234", "en", null, "Default, high"),
+                    audio("140", "en", -1, "medium", 129.523),
+                    variant("270", 1080), video("137", 1080)));
+            assertEquals(List.of(new Track(null, "en", url("140"))), source.audioTracks());
         }
     }
 

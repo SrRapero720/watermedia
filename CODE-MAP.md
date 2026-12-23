@@ -1289,12 +1289,24 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   - `YtDlpPlatform` (sealed base, permits `YouTubePlatform`. Hosts soundcloud, snd.sc, facebook, fb.watch,
     instagram, instagr.am): runs `yt-dlp -J` out of process (`PROCESS_TIMEOUT_SECONDS=120`), playlists skip bad
     items, age limit check, expiry `DataTool.expiry` else 4 h (live 30 min). One audio `Track` per `language`, each
-    its best bitrate, ranked by yt-dlp's `language_preference` then bitrate. Untagged formats drop once any is
-    tagged.
+    its best bitrate (a tie goes to the later format, yt-dlp lists the better last), ranked by yt-dlp's
+    `language_preference` then bitrate. Untagged formats drop once any is tagged. `formats(media)` is the protected
+    step a site leaves formats out through.
   - `YouTubePlatform` (youtube.com, youtu.be, search `ytsearchN:`): `--no-playlist` for video ids. A bot check is
     retried with a BotGuard `po_token` from `rustypipe-botguard` (under `botGuardLock`), then with `--force-ipv4`,
     which stays on (`ipv4`) while it gets links through and is not tried again once it was refused too
     (`ipv4Only`). YouTube flags whole IPv6 blocks. ⚠ FFmpeg still picks the address family of the media request.
+    - ⚠ Direct (`https`) formats are capped for a session YouTube suspects (measured 2026-12-23, yt-dlp 2026.12.12,
+      about one resolve in three, with or without a bot check before it): any request that ends past the first minute
+      of media answers 403 (a full GET, the last 64 KiB), and a `pot` parameter lifts nothing. HLS segments are never
+      refused. `formats` therefore leaves out a direct video whose height an HLS variant has, and the direct audio
+      when the HLS renditions carry as many languages (fewer would lose dubs, so the direct ones stay). A height only
+      direct formats have stays exposed to the cap.
+    - HLS audio renditions report no bitrate: 234 (high) follows 233 (low) in yt-dlp's list and wins the tie. Their
+      track names come from the manifest (`Deutsch - dubbed`, `American English - original`), and `Default` (a sole
+      audio) names none.
+    - ⚠ Without a JS runtime yt-dlp asks only its `visionos` client, which ignores the po_tokens the retry mints for
+      `web`, `web_safari`, `mweb` and `tv`: the retry gets through on its fresh `visitor_data` alone.
   - `TwitchPlatform`: GQL with the public web client id, Usher HLS, clips, VOD, live. The mature classification is
     read first and fails closed. TTL 30 min. Search keeps live channels only.
   - `KickPlatform`: live and clips on `api/v2`, VODs only on `api/v1/video/<uuid>`, search on `api/search`. Search

@@ -216,6 +216,9 @@ public sealed class YtDlpPlatform implements Platform permits YouTubePlatform {
         }
     }
 
+    /** Returns the formats of {@code media} its source is built from, worst first as yt-dlp lists them. A site leaves out here the ones it must not play. */
+    protected JsonArray formats(final JsonObject media) { return arr(media, "formats"); }
+
     // HELPERS
 
     private Result single(final JsonObject media) throws PlatformException {
@@ -223,7 +226,7 @@ public sealed class YtDlpPlatform implements Platform permits YouTubePlatform {
         if (intOr(media, "age_limit", 0) >= 18 && !WaterMediaConfig.platforms.allowMatureContent)
             throw new MatureContentException(this.name(), DataTool.errCode(WaterMedia.ERR_YTDLP_MATURE) + "Failed to resolve " + str(media, "webpage_url") + " due to age restriction");
 
-        final JsonArray formats = arr(media, "formats");
+        final JsonArray formats = this.formats(media);
         if (formats == null || formats.isEmpty()) throw new PlatformException(this.name(), DataTool.errCode(WaterMedia.ERR_YTDLP_NO_FORMATS) + "Failed to resolve " + str(media, "webpage_url") + " due to no formats");
 
         final URI sourceUri = DataTool.uri(str(media, "webpage_url"));
@@ -236,7 +239,8 @@ public sealed class YtDlpPlatform implements Platform permits YouTubePlatform {
         final List<Quality> variants = new ArrayList<>();
         final Set<Integer> seenHeights = new HashSet<>();
         JsonObject headerSource = null;
-        // THE BEST AUDIO-ONLY FORMAT PER language ("" WITHOUT ONE), SO EVERY DUB OF A VIDEO SURVIVES
+        // THE BEST AUDIO-ONLY FORMAT PER language ("" WITHOUT ONE), SO EVERY DUB OF A VIDEO SURVIVES. A TIE GOES TO THE LATER ONE:
+        // yt-dlp LISTS THE BETTER FORMAT LAST, AND HLS RENDITIONS REPORT NO BITRATE TO TELL THEM APART
         final Map<String, JsonObject> audios = new LinkedHashMap<>();
 
         // VIDEO-ONLY FIRST (BEST QUALITY, AUDIO CARRIED BY A TRACK), THEN MUXED FILLS REMAINING TIERS
@@ -251,7 +255,7 @@ public sealed class YtDlpPlatform implements Platform permits YouTubePlatform {
                 if (!hasVideo && !hasAudio) continue;
 
                 if (!hasVideo) {
-                    if (pass == 0) audios.merge(Objects.requireNonNullElse(str(f, "language"), ""), f, (kept, next) -> bitrate(next) > bitrate(kept) ? next : kept);
+                    if (pass == 0) audios.merge(Objects.requireNonNullElse(str(f, "language"), ""), f, (kept, next) -> bitrate(next) >= bitrate(kept) ? next : kept);
                     continue;
                 }
                 final boolean videoOnly = !hasAudio;
@@ -283,12 +287,13 @@ public sealed class YtDlpPlatform implements Platform permits YouTubePlatform {
                 final URI url = DataTool.uri(str(audio, "url"));
                 if (url == null) continue;
                 // YOUTUBE STARTS format_note WITH THE TRACK'S DISPLAY NAME ("English (US) original (default), medium"): IT KEEPS
-                // THAT HEAD WITHOUT yt-dlp'S FLAGS, AND NONE FOR A NOTE THAT IS ONLY A QUALITY ("medium", AS WITHOUT LANGUAGES)
+                // THAT HEAD WITHOUT yt-dlp'S FLAGS, AND NONE FOR A NOTE THAT IS ONLY A QUALITY ("medium", AS WITHOUT LANGUAGES) OR
+                // THE NAME HLS GIVES A SOLE AUDIO ("Default, high")
                 final String lang = str(audio, "language");
                 final String note = str(audio, "format_note");
                 String name = lang == null || note == null ? "" : note.split(",", 2)[0].strip();
                 while (name.endsWith(" (default)") || name.endsWith(" (original)")) name = name.substring(0, name.lastIndexOf(" (")).strip();
-                if (name.isEmpty() || DataTool.equalsAnyIgnoreCase(name, "ultralow", "low", "medium", "high")) name = null;
+                if (name.isEmpty() || DataTool.equalsAnyIgnoreCase(name, "ultralow", "low", "medium", "high", "default")) name = null;
                 audioTracks.add(new Track(name, lang, url));
             }
             final Source source = new Source(MediaType.VIDEO, thumbnail, metadata, headers, variants, audioTracks, subtitles);

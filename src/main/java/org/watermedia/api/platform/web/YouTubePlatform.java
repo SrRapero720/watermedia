@@ -19,12 +19,16 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import static org.watermedia.WaterMedia.LOGGER;
 import static org.watermedia.tools.JSONTool.arr;
+import static org.watermedia.tools.JSONTool.intOr;
 import static org.watermedia.tools.JSONTool.obj;
 import static org.watermedia.tools.JSONTool.str;
 
@@ -133,6 +137,41 @@ public final class YouTubePlatform extends YtDlpPlatform {
             if (out.size() >= limit) break;
         }
         return out;
+    }
+
+    // INTERNAL API
+
+    // YOUTUBE SERVES A SESSION IT SUSPECTS ONLY THE FIRST MINUTE OF A DIRECT FORMAT (403 PAST IT) AND EVERY HLS SEGMENT: A DIRECT
+    // VIDEO IS LEFT OUT WHEN HLS HAS ITS HEIGHT, AND THE DIRECT AUDIO WHEN HLS CARRIES AS MANY LANGUAGES, SO NO DUB IS LOST
+    @Override
+    protected JsonArray formats(final JsonObject media) {
+        final JsonArray formats = super.formats(media);
+        if (formats == null) return null;
+
+        // WHAT HLS OFFERS, AND THE LANGUAGES OF THE DIRECT AUDIO. AUDIO ONLY NAMES NO VIDEO CODEC, AN HLS RENDITION NO AUDIO CODEC EITHER
+        final Set<Integer> hlsHeights = new HashSet<>();
+        final Set<String> hlsLanguages = new HashSet<>();
+        final Set<String> directLanguages = new HashSet<>();
+        for (final JsonElement element: formats) {
+            final JsonObject format = obj(element);
+            if (format == null) continue;
+            final boolean hls = Objects.requireNonNullElse(str(format, "protocol"), "").startsWith("m3u8");
+            final boolean video = !"none".equals(str(format, "vcodec"));
+            if (video && hls) hlsHeights.add(intOr(format, "height", 0));
+            if (!video && !"none".equals(str(format, "acodec"))) (hls ? hlsLanguages : directLanguages).add(Objects.requireNonNullElse(str(format, "language"), ""));
+        }
+
+        final boolean dubs = hlsLanguages.size() < directLanguages.size();
+        final JsonArray kept = new JsonArray();
+        for (final JsonElement element: formats) {
+            final JsonObject format = obj(element);
+            if (format != null && !Objects.requireNonNullElse(str(format, "protocol"), "").startsWith("m3u8")) {
+                final boolean video = !"none".equals(str(format, "vcodec"));
+                if (video ? hlsHeights.contains(intOr(format, "height", 0)) : !dubs && !"none".equals(str(format, "acodec"))) continue;
+            }
+            kept.add(element);
+        }
+        return kept;
     }
 
     // HELPERS
