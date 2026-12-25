@@ -97,6 +97,9 @@ public final class BootstrapProbe {
 
     // A PART A MODULE CAN LIVE WITHOUT FAILS, THE MODULE LOGS IT AND THE LOAD STILL COMPLETES
     private static void optionalFailure(final Path root) throws Exception {
+        // A FILE WHERE THE INSTALL DIRECTORY MUST GO MAKES THE ISPC INSTALL FAIL (A BUILD WITHOUT ITS NATIVES HAS NOTHING TO INSTALL)
+        Files.createDirectories(root.resolve("temp"));
+        Files.writeString(root.resolve("temp/ispc"), "untrusted native base");
         // THE FILE SERVER BINDS THE LOOPBACK ADDRESS; A WILDCARD SOCKET WOULD NOT CONFLICT WITH IT ON EVERY OS
         try (final ServerSocket occupied = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))) {
             WaterMediaConfig.network.server = WaterMediaConfig.Network.Server.ALWAYS;
@@ -105,6 +108,7 @@ public final class BootstrapProbe {
         }
         if (!WaterMedia.loaded() || WaterMedia.loading() != null || WaterMedia.step() != WaterMedia.steps())
             throw new AssertionError("An occupied port did not leave the load complete: " + WaterMedia.step() + "/" + WaterMedia.steps());
+        if (WaterMediaBinaries.pathOf(WaterMediaBinaries.ISPC_ID) != null) throw new AssertionError("A failed ISPC install published a native path");
         // THE REST OF THE MODULE WORKS: AN UPLOAD IS ACCEPTED WITHOUT AN ILLEGAL STATE AND FAILS ON ITS OWN
         // (ServiceLifecycleProbe CHECKS THE MESSAGE A MISCONFIGURED REMOTE FAILS IT WITH)
         WaterMediaConfig.network.remoteUrl = "remote.invalid/upload";
@@ -118,9 +122,9 @@ public final class BootstrapProbe {
         WaterMedia.start("PROBE", root.resolve("temp"), root, false);
         if (!WaterMedia.loaded() || WaterMedia.steps() != 5 || WaterMedia.step() != 5)
             throw new AssertionError("The server did not walk every module: " + WaterMedia.step() + "/" + WaterMedia.steps());
-        if (WaterMediaBinaries.pathOf(WaterMediaBinaries.FFMPEG_ID) != null || WaterMediaBinaries.pathOf(WaterMediaBinaries.YTDLP_ID) != null)
-            throw new AssertionError("Server initialized native paths");
-        if (Files.exists(root.resolve("temp/ffmpeg"))) throw new AssertionError("Server extracted client natives");
+        for (final String id: new String[] { WaterMediaBinaries.FFMPEG_ID, WaterMediaBinaries.ISPC_ID, WaterMediaBinaries.YTDLP_ID, WaterMediaBinaries.BOTGUARD_ID })
+            if (WaterMediaBinaries.pathOf(id) != null) throw new AssertionError("Server initialized the native path of " + id);
+        if (Files.exists(root.resolve("temp/ffmpeg")) || Files.exists(root.resolve("temp/ispc"))) throw new AssertionError("Server extracted client natives");
         try {
             PlayerAPI.mrl("https://example.invalid/clip.mp4");
             throw new AssertionError("A server resolved media");
@@ -131,7 +135,8 @@ public final class BootstrapProbe {
         requireFinal(root);
     }
 
-    // THE BUNDLED FFMPEG INSTALLS INTO THE FOLDER OF ITS VERSION, DATED BY THIS START, AND THE EXECUTABLES GET THEIR CACHE PATHS
+    // THE BUNDLED FFMPEG AND THE ISPC NATIVES OF A BUILD THAT HAS THEM INSTALL INTO THE FOLDER OF THEIR VERSION, DATED BY THIS START, AND
+    // THE EXECUTABLES GET THEIR CACHE PATHS
     private static void nativeLoad(final Path root) {
         final Path tmp = MediaBootstrap.tmp();
         WaterMedia.start("PROBE", tmp, root, true);
@@ -139,6 +144,11 @@ public final class BootstrapProbe {
         final Path installed = WaterMediaBinaries.pathOf(WaterMediaBinaries.FFMPEG_ID);
         if (installed == null || !tmp.resolve("ffmpeg").equals(installed.getParent()) || !Files.isRegularFile(installed.resolve("usage.date")))
             throw new AssertionError("Native module did not publish its dated installation: " + installed);
+        final Path ispc = WaterMediaBinaries.pathOf(WaterMediaBinaries.ISPC_ID);
+        if (WaterMediaBinaries.class.getResource("/META-INF/ispc-" + IOTool.platformClassifier() + ".properties") == null) {
+            if (ispc != null) throw new AssertionError("A build without ISPC natives published " + ispc);
+        } else if (ispc == null || !tmp.resolve("ispc").equals(ispc.getParent()) || !Files.isRegularFile(ispc.resolve("usage.date")))
+            throw new AssertionError("Native module did not publish its dated ISPC installation: " + ispc);
         if (!tmp.resolve("yt-dlp").equals(WaterMediaBinaries.pathOf(WaterMediaBinaries.YTDLP_ID)))
             throw new AssertionError("Executable paths were not published");
         requireFinal(root);

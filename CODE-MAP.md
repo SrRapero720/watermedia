@@ -18,9 +18,9 @@ I have to write the codecs for the next formats/containers:
     - TIFF: PackBits, LZW, Deflate, CCITT fax, JPEG in TIFF, BigTIFF. `tiff-6.0.pdf`, `tiff-photoshop-technotes.pdf`,
       `tiff-technote2-jpeg.html`, `tiff-bigtiff.html`.
     - PSD: the flattened composite, raw or PackBits. `psd-file-formats.html`.
-    - DDS: `BcReader` hands out the BC1, BC3 and BC7 blocks of DX10 arrays and nothing decodes them. Missing: a
-      software BC1..BC7 decoder, BC2, BC4, BC5, BC6H and legacy headers. `dds-*.md`, `bc*.md`,
-      `khronos-data-format-1.3.pdf`.
+    - DDS: a direct buffer, never demuxed nor decoded, the GPU samples its blocks (owner 2026-12-25). `BcReader` hands
+      out the BC1, BC3 and BC7 ones of DX10 arrays. Missing: BC2, BC4, BC5, BC6H and legacy headers. `dds-*.md`,
+      `bc*.md`, `khronos-data-format-1.3.pdf`.
     - KTX 1 and 2: container of GPU textures (BCn, ETC2, ASTC), KTX 2 adds BasisLZ, Zstandard and zlib
       supercompression. `ktx-1.0.html`, `ktx-2.0.html`, `khronos-data-format-1.3.pdf`.
     - OpenEXR: half and float pixels, RLE, ZIP, PIZ, PXR24, B44, DWA. `openexr-*.rst`.
@@ -40,8 +40,8 @@ I have to write the codecs for the next formats/containers:
 - Gaps inside the readers stay in §6.2. For the JPEG ones: `jpeg-itu-t81.pdf` (lossless, arithmetic, hierarchical,
   12-bit) and `jpeg-adobe-5116-dct-filters.pdf` (CMYK).
 - Not recognized by `sniff` today, for the owner to pick: TGA (`tga-2.0.txt`), ANI, MNG, JPEG XR, PCX.
-- ⚠ `docs/specs/` is untracked: it holds third-party documents and some (ITU, Adobe, the JPEG XL draft) are not ours
-  to redistribute, so it waits for the owner's word before any commit.
+- ⚠ `docs/specs/` holds third-party documents and some (ITU, Adobe, the JPEG XL draft) are not ours to redistribute. The
+  owner committed them on 2026-12-20 (839896d2).
 
 Quick notes, pending tasks and reminders of the owner and the agents. The owner manages it.
 - 3.1.0 (owner 2026-12-06):
@@ -155,7 +155,8 @@ Where to look (task → section → entry point):
     `binaries/gradle.properties` plus `CHANGELOG.md` and `binaries/CHANGELOG.md` stay staged until the bump commit.
   - Natives are reproducible artifacts: `binaries/libs/ffmpeg-<ffmpeg_version>.jar` (JavaCPP API jar of the fork),
     `binaries/src/main/resources/libs/ffmpeg-<platform>.zip.xz` and `binaries/tools/ffmpeg-manifest.properties` are
-    written only by `RepackFFmpeg.java` after the `FFmpeg Rebuild` workflow. Never edit them by hand.
+    written only by `RepackFFmpeg.java` after the `FFmpeg Rebuild` workflow. Never edit them by hand. The ISPC natives
+    are the opposite: never committed, the Binaries CI compiles them before each build (§4).
   - `LICENSE.md` and `binaries/LICENSE.md` are copies of upstream `SrRapero720/licenses`, never edited here. The
     Binaries copy carries no quick guide header, on purpose (owner 2026-12-07).
   - Documentation is `docs/DOCS-EN-US.md` (the source and the reference of every translation) plus `DOCS-ES-MX.md`,
@@ -196,7 +197,8 @@ Where to look (task → section → entry point):
   FFmpeg archives is unrelated and never extracted.
 - License files (`META-INF/licenses/<dep>-LICENSE.txt`) exist only for bytes the jars ship or download: code shaded
   into a jar (JavaCPP, XZ), bundled assets (the JetBrains Mono font), natives inside the FFmpeg archives (FFmpeg,
-  the JavaCPP JNI glue, libva/libdrm, the static Rockchip MPP and dav1d, libatomic, winpthreads)
+  the JavaCPP JNI glue, libva/libdrm, the static Rockchip MPP and dav1d, libatomic, winpthreads) or the ISPC ones (the
+  ISPC Texture Compressor with its DirectXTex ports and the ISPC standard library)
   and tools downloaded and run at runtime (yt-dlp, rustypipe-botguard). Host-provided libraries (gson, log4j, LWJGL,
   joml) and own code (WaterMedia, Binaries, `modloaders`, WaterConfig) get none.
   ↪ New dependency: classify it by Gradle configuration (shaded or nested against provided) and authorship first,
@@ -250,14 +252,13 @@ Only what this codebase adds to the generic code pattern.
 
 | Path | Content |
 |---|---|
-| `src/main/java/org/watermedia/` | `WaterMedia` (entry), `WaterMediaConfig` (TOML spec), `api/` (public API), `bootstrap/` (loader entry points, launcher, app), `tools/` (internal utilities) |
+| `src/main/java/org/watermedia/` | `WaterMedia` (entry), `WaterMediaConfig` (TOML spec), `api/` (public API), `bootstrap/` (loader entry points, launcher, app), `tools/` (internal utilities), `natives/` (JavaCPP bindings written in the tree, §11) |
 | `src/main/resources/` | `META-INF/mods.toml`, `META-INF/neoforge.mods.toml`, `fabric.mod.json`, `pack.mcmeta`, `icon.png` (window icon), `pack.png` (on-screen logo), `assets/watermedia/{shaders,font,textures,sounds,catalog}`, `META-INF/licenses/` (§17) |
 | `src/test/` | Tests mirroring the main packages, child-JVM probes, `test/support` helpers, `resources` fixtures, `tools/` reference generators (§16) |
-| `binaries/` | Submodule `SrRapero720/watermedia-binaries`, included build of "WaterMedia: Binaries": `src/main/java/org/watermedia/binaries` (module, provisioning, empty loader bootstraps), `src/main/resources/libs/ffmpeg-*.zip.xz`, `libs/ffmpeg-<ver>.jar`, `tools/` (rebuild and verification), `gradle/verification-metadata.xml`, own `settings.gradle`, `gradle.properties`, `jitpack.yml`, `CHANGELOG.md`, `README.md`, `LICENSE.md`, `.github/workflows`, `docs/assets` |
-| `ISPCTextureCompressor/` | Submodule `SrRapero720/ISPCTextureCompressor` (fork of `sarc-acl/ISPCTextureCompressor`, Intel's discontinued BCn, ETC1 and ASTC compressor in ISPC and C++), no build reads it. `update = none` in `.gitmodules` keeps it out of CI and fresh clones, `git submodule update --init --checkout ISPCTextureCompressor` brings it |
+| `binaries/` | Submodule `SrRapero720/watermedia-binaries`, included build of "WaterMedia: Binaries": `src/main/java/org/watermedia/binaries` (module, provisioning, empty loader bootstraps), `src/main/resources/libs/ffmpeg-*.zip.xz`, `libs/ffmpeg-<ver>.jar`, `tools/` (rebuild and verification), its own submodule `ISPCTextureCompressor/` (§4 "ISPC natives"), `gradle/verification-metadata.xml`, own `settings.gradle`, `gradle.properties`, `jitpack.yml`, `CHANGELOG.md`, `README.md`, `LICENSE.md`, `.github/workflows`, `docs/assets` |
 | `modloaders/` | Compile-only stubs of the Forge/NeoForge/Fabric loader classes the bootstraps touch (annotations, enums, methods that throw "Stub!"), never shipped |
 | `gradle/common.gradle` | Shared Java/JUnit setup, loader range math, `processResources` expansion, jar manifest, `publishMods` validation, store description sync |
-| `docs/` | `DOCS-EN-US.md` (API guide) and its five translations, `animated-picture-stream-spec.md` (APS draft spec), `specs/` (untracked third-party format specs, see NOTEPAD), `assets/` (README icons) (§18) |
+| `docs/` | `DOCS-EN-US.md` (API guide) and its five translations, `animated-picture-stream-spec.md` (APS draft spec), `specs/` (third-party format specs, see NOTEPAD), `assets/` (README icons) (§18) |
 | `scripts/ai/` | Agent check scripts (PowerShell 7, exit code 1 on failure): `check-translations.ps1`, `check-wiki.ps1`, `wrap-docs.ps1` (§0, §18) |
 | `config/`, `run/` | `config/` holds gitignored runtime files of the app. `run/` is the working directory of the IntelliJ run configuration `WaterMedia App` (main `AppBootstrap`, `--enable-native-access=ALL-UNNAMED`, GraalVM 25, shortened classpath), its `config/` and `logs/` are gitignored |
 | `documentation/` | Gitignored clone of the GitHub wiki (§18) |
@@ -290,8 +291,9 @@ Package map (`src/main/java/org/watermedia`):
     `vulkan/VulkanRenderBackend`. `app/element` (34 widgets and containers), `app/ui` (`AppTheme`, `Gravity`,
     `Spacing`, `PixelIcon`, `TextRenderer`), `app/screen` (17 screens and shell parts) (§12).
 - `tools`: `DataTool`, `FFTool`, `IOTool`, `JSONTool`, `M3UTool`, `ThreadTool`.
-- `binaries/src/main/java/org/watermedia/binaries`: `WaterMediaBinaries`, `FFmpegBinaries`, `ExecutableBinary`,
-  `YtDlpBinary`, `BotGuardBinary`, `bootstrap/{Forge,Neo,Fabric}Bootstrap` (§5).
+- `natives`: `ispc/ISPC` (§11). `natives/ffmpeg` is an empty folder.
+- `binaries/src/main/java/org/watermedia/binaries`: `WaterMediaBinaries`, `NativeArchive`, `FFmpegBinaries`,
+  `ISPCBinaries`, `ExecutableBinary`, `YtDlpBinary`, `BotGuardBinary`, `bootstrap/{Forge,Neo,Fabric}Bootstrap` (§5).
 
 ## 4. Build system, CI and release
 
@@ -368,16 +370,17 @@ Package map (`src/main/java/org/watermedia`):
   sources), `tools.java.srcDirs = ['tools']`. Test classpath = `library` (`org.watermedia:watermedia`, substituted by
   the included build, `Usage.JAVA_API`) + `../build/classes/java/main`.
 - ⚠ `check` compiles the `tools` source set, and the core's `build` runs the Binaries `build`: a library a tool
-  imports needs its own `toolsCompileOnly` line (the FFmpeg API jar, JavaCPP, XZ for Java), `implementation` only
-  reaches `main`.
+  imports needs its own `toolsCompileOnly` line (the FFmpeg API jar, JavaCPP, XZ for Java, the core's classes for the
+  ISPC bindings), `implementation` only reaches `main`.
 - `shadowJar` (the only distributed jar): the core's `org/watermedia/binaries/**` classes + `org.tukaani:xz` relocated
   to `org.watermedia.libs.xz`. `jar` is disabled. `processResources` adds `tools/ffmpeg-manifest.properties` under
-  `META-INF`. Publication `binaries`: the `shadowJar` alone, artifactId `slug` (`watermedia-binaries`).
+  `META-INF` and the ISPC archives and manifests it finds in `build/ispc` (`-Prequire_ispc=true` fails without the five
+  platforms). Publication `binaries`: the `shadowJar` alone, artifactId `slug` (`watermedia-binaries`).
 - `binaries/gradle.properties`: id `watermedia_binaries`, `watermediaversions`, `openranges`, FFmpeg provenance
   (`ffmpeg_version` `9.0.3-1.5.14`, `ffmpeg_variant=lgpl`, `ffmpeg_source_*` of the fork `SrRapero720/javacpp-presets`
   branch `ffmpeg-watermedia-custom`, SHA pins of FFmpeg, libxml2, OpenSSL, Vulkan headers, dav1d, JavaCPP, both
-  patches, Maven, CMake, Meson, the Microsoft JDK per platform and `xz_sha256` of the XZ for Java jar the repack job
-  downloads).
+  patches, Maven, CMake, Meson, the Microsoft JDK per platform and `xz_sha256` of the XZ for Java jar the packers
+  use), the ISPC compiler (`ispc_version` and its SHA-256 per platform) and `require_ispc`.
 - ⚠ The Binaries build reads the versions of its own artifacts from `binaries/gradle.properties`, never from
   `../gradle.properties`: CI's core can lag behind a Binaries pin, and `files()` of a missing jar empties the
   classpath without an error.
@@ -421,6 +424,28 @@ The workflow runs only by `workflow_dispatch` (input `platform`: all or one of t
 - `ffmpeg_source_sha256` reproduces GitHub's archive of the fork (`TZ='PST+8'`, or `'PDT+7'` in summer,
   `git -c core.autocrlf=false archive --format=zip`). Check it after the push.
 
+### ISPC natives (`binaries/tools/BuildISPC.ps1`, workflow `binaries/.github/workflows/building-ispc.yml`)
+- `binaries/ISPCTextureCompressor`: submodule of Binaries (owner 2026-12-24, before in the core), fork of
+  `sarc-acl/ISPCTextureCompressor`, Intel's discontinued BCn, ETC1 and ASTC compressor. `update = none` in its
+  `.gitmodules` keeps its 41 MB out of fresh clones, the core CI and JitPack: `git submodule update --init --checkout
+  ISPCTextureCompressor` inside `binaries/` brings it, as the script does by itself.
+- `BuildISPC.ps1 -Platform <p>` (minutes, on the platform's own OS and CPU): downloads the pinned ISPC compiler, JavaCPP
+  and XZ for Java, compiles `ispc_texcomp` in a copy (`build/nr/ispc-<p>`) with the project file the fork keeps per
+  system (Visual Studio 2022, `Makefile.linux`, Xcode), generates the glue `jniISPC` from `natives/ispc/ISPC` of the
+  core (§11), checks that both import only each other and the system, runs `VerifyISPC.java` (no encoder writes past its
+  output, BC1 to BC5 decode back) and `PackISPC.java` → `build/ispc/ispc-<p>/ispc-<platform>.{zip.xz,properties}`.
+  - The Windows build links the static C++ runtime (`/MT`), macOS targets 11.0 and every install name is `@loader_path`.
+  - ⚠ The glue is generated from `ISPC.java`: a change of its natives needs a new Binaries, and Binaries CI reads the
+    class from the core's master, so the core goes first.
+- `building-ispc.yml` runs it on the five platforms. `building-test.yml` and `building-release.yml` call it before their
+  `build` job, which takes the archives into `build/ispc` and builds with `-Prequire_ispc=true`. By hand it only leaves
+  the artifacts.
+  - ⚠ A build or a release waits for its five runners. GitHub cancels a job no runner took in 15 minutes, which happens
+    to the arm64 macOS one (`macos-15` and `macos-26` alike on 2026-12-25): re-run the failed job.
+- ↪ A local build carries the platforms of `build/ispc`, none is fine: `gh run download <run> -p "ispc-*" -D build/ispc`
+  (inside `binaries/`) brings the five of a run.
+- ⚠ The JitPack jar of Binaries and the core CI have no ISPC natives.
+
 ### CI (`.github/workflows`)
 - `build-test.yml` (push/PR on `master`, `3.0.x`): job `build` on ubuntu-22.04 (`gradle build --warning-mode fail`
   after `SetupJava.ps1` and the Linux media runtime packages) and job `native`, a matrix (linux x64/arm64, windows,
@@ -435,8 +460,6 @@ The workflow runs only by `workflow_dispatch` (input `platform`: all or one of t
   - The Linux media runtime step installs what the natives import from the system (`libudev1 libva2 libva-drm2
     libdrm2`, all four on arm64, x64 packs its own VA and DRM). ALSA, PulseAudio and xcb left with libavdevice, and
     OpenAL only tries its null driver (`ALSOFT_DRIVERS`).
-  - ⚠ A plain `git submodule update` skips `ISPCTextureCompressor` in every clone (`update = none`), a moved gitlink
-    included. `git config submodule.ISPCTextureCompressor.update checkout` makes a clone follow it again.
   - ⚠ Renaming, moving or deleting a test class means updating these filters.
   - ⚠ No filter reaches the FFmpeg cases of `ColorimetryTest` (`Tags`) and `StatusDeliveryTest` (`LockFreeRelease`):
     only the `build` job runs them, where natives are optional and a failed load skips them.
@@ -461,9 +484,9 @@ The workflow runs only by `workflow_dispatch` (input `platform`: all or one of t
   - Jobs share `.github/actions/setup-build` (Gradle version, `SetupJava.ps1`, setup-gradle). Secrets:
     `CURSEFORGE_TOKEN`, `MODRINTH_TOKEN` (needs "Write projects"), `CURSEFORGE_SESSION` and
     `CURSEFORGE_AUTHORS_USER` (the authors site cookies, renew both together), `DISCORD_WEBHOOK` (core only).
-- Binaries CI (`binaries/.github/workflows/building-*.yml`, push/PR on `master`, `3.0.x` and tags): checks out the
-  core `SrRapero720/watermedia@master` and the Binaries revision into its `binaries/` folder, then builds Binaries as
-  root. `building-release.yml` mirrors the core release jobs (`-x shadowJar`) and never announces.
+- Binaries CI (`binaries/.github/workflows/building-*.yml`, push/PR on `master`, `3.0.x` and tags): checks out the core
+  `SrRapero720/watermedia@master` and the Binaries revision into its `binaries/` folder, compiles the ISPC natives, then
+  builds Binaries as root. `building-release.yml` mirrors the core release jobs (`-x shadowJar`) and never announces.
   - ⚠ Push order: core code, then Binaries, then the core gitlink (Binaries CI builds the core's master, core CI
     checks out the submodule). When the core needs new Binaries files (the FFmpeg API jar) and Binaries needs nothing
     new from the core, push Binaries first and put the gitlink in the same core commit.
@@ -593,31 +616,37 @@ The workflow runs only by `workflow_dispatch` (input `platform`: all or one of t
 
 ### Binaries module (`binaries/src/main/java/org/watermedia/binaries`)
 - `WaterMediaBinaries extends WaterMedia.Module`: `ID="watermedia_binaries"`, `NAME`, `LOGGER`, `FFMPEG_ID="ffmpeg"`,
-  `YTDLP_ID="yt-dlp"`, `BOTGUARD_ID="botguard"`, and the `ERR_BIN_*` constants of the module (§15).
+  `ISPC_ID="ispc"`, `YTDLP_ID="yt-dlp"`, `BOTGUARD_ID="botguard"`, and the `ERR_BIN_*` constants of the module (§15).
   - `start()`: nothing on a dedicated server. A client registers the `yt-dlp` and `botguard` directories under `tmp`
     and, unless `codecs.ffmpeg.disable`, runs `FFmpegBinaries.start(<tmp>/ffmpeg)` eagerly (an `IOException` aborts
-    the WaterMedia load).
-  - `pathOf(id)` → directory or null. `binaryDir(id)` throws for an id without a registered folder (before the load
-    and on a server).
-- `FFmpegBinaries` (package-private): `start(dir)` reads the SHA-256 of every native of this platform from
-  `/META-INF/ffmpeg-manifest.properties` and calls `install(directory, version, hashes, zip)` with
+    the WaterMedia load). Then `ISPCBinaries.start(<tmp>/ispc)`: a failure logs `ERR_BIN_ISPC_LOG` and the load goes on.
+  - `pathOf(id)` → directory or null. `pathOf(ISPC_ID)` null = no BCn encoder, and no setting changes it (owner
+    2026-12-24). `binaryDir(id)` throws for an id without a registered folder (before the load and on a server).
+- `FFmpegBinaries` (package-private): `start(dir)` checks `/META-INF/ffmpeg-manifest.properties` and installs
   `/libs/ffmpeg-<IOTool.platformClassifier()>.zip.xz`. `windows-arm64` and unknown platforms → `IOException`.
-  - Layout: `<tmp>/ffmpeg/<ffmpeg_version>-<platform>/` (as `9.0.3-1.5.14-windows`) holds the natives plus
-    `usage.date`. Every session and every WaterMedia with that FFmpeg version shares it. The platform is in the name
-    because macOS gives one temporary folder to the x64 Java of Rosetta and to the arm64 one.
-  - `install` (static synchronized, under the `.install.lock` file lock of `<tmp>/ffmpeg`), in four phases:
+- `ISPCBinaries` (package-private): `start(dir)` installs `/libs/ispc-<platform>.zip.xz` as
+  `/META-INF/ispc-<platform>.properties` describes it, or logs a WARN and returns null when the jar has none for the
+  platform.
+- `NativeArchive` (package-private): the installer of both.
+  - `install(name, dir, manifest, platform, resource)` reads the `version` and every `<platform>.native.<file>.sha256`
+    of the manifest and calls `install(name, dir, version, hashes, archive)`.
+  - Layout: `<tmp>/ffmpeg/<ffmpeg_version>-<platform>/` (as `9.0.3-1.5.14-windows`) and `<tmp>/ispc/<Binaries
+    version>-<platform>/` (as `3.0.5-windows`, each release compiles its own) hold the natives plus `usage.date`. Every
+    session with that version shares the folder. The platform is in the name because macOS gives one temporary folder to
+    the x64 Java of Rosetta and to the arm64 one.
+  - `install` (static synchronized, under the `.install.lock` file lock of `<tmp>/<id>`), in four phases:
     1. A native that matches its digest stays, anything else in the folder but `usage.date` is deleted. A file a
-       session loaded cannot be deleted on Windows → `ERR_BIN_FFMPEG_REPLACE`.
+       session loaded cannot be deleted on Windows → `ERR_BIN_ARCHIVE_REPLACE`.
     2. The missing ones are read from the archive (a ZIP inside one XZ stream, decoded under a 64 MiB memory ceiling)
        into `<name>.part`, verified with `IOTool.verifySha256` and moved into place. The archive is not opened when
        nothing is missing.
     3. `usage.date` gets the ISO-8601 instant of this start.
-    4. Every other entry of `<tmp>/ffmpeg` whose `usage.date` is older than `UNUSED_MS` (30 days), unreadable or
+    4. Every other entry of `<tmp>/<id>` whose `usage.date` is older than `UNUSED_MS` (30 days), unreadable or
        missing goes through `WaterMediaBinaries.sweep`.
   - ⚠ The digest of each native is the whole trust chain: the archive hash and size of the manifest are not read.
   - ⚠ The folder is named by the version, never by a hash (owner 2026-12-06): a rebuild that changes native bytes
-    under the same `ffmpeg_version` repairs the folder in place. On Windows that fails with
-    `ERR_BIN_FFMPEG_REPLACE` while a session of the other build runs, elsewhere the natives are replaced under it.
+    under the same version repairs the folder in place. On Windows that fails with `ERR_BIN_ARCHIVE_REPLACE` while a
+    session of the other build runs, elsewhere the natives are replaced under it.
 - `WaterMediaBinaries.sweep(path)` (package-private, never throws): deletes an old install unless one of its files
   cannot be opened for writing (Windows refuses the open of a loaded library or a running executable), so an install
   in use stays whole. ⚠ Other systems let a library in use be deleted: the process keeps what it mapped and only a
@@ -1461,6 +1490,38 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   `silentCall(SilentRunnable)` (swallows), `safeCall(SilentRunnable, Marker, log)` (logs ERROR with the given
   message).
 
+### `natives` (internal, JavaCPP bindings written in the tree)
+- `ispc/ISPC`: bindings of `binaries/ISPCTextureCompressor/ispc_texcomp/ispc_texcomp.h`, written by hand in the form the
+  JavaCPP parser gives (C names, `@Platform(include = "ispc_texcomp.h", link = "ispc_texcomp")`). The five structs are
+  nested `Pointer` classes (`rgba_surface`, `bc7_enc_settings`, `bc6h_enc_settings`, `etc_enc_settings`,
+  `astc_enc_settings`), the 13 `CompressBlocks*` encoders take the output as `BytePointer` or `ByteBuffer`, plus the
+  `GetProfile_*` fillers and `ReplicateBorders`.
+  - ⚠ No caller yet: `BcEncoder` of the codecs plan (`CODECS-PROPOSAL.md` §5.2) is its user. Binaries builds and
+    installs the natives (§4 "ISPC natives", §5).
+  - ↪ To load it: add `WaterMediaBinaries.pathOf(ISPC_ID)` to `java.library.path` (JavaCPP reads it on each load while
+    `org.bytedeco.javacpp.pathsFirst` is `true`), then `Loader.load(ISPC.class)`. Checked on Windows after the FFmpeg
+    start and with `codecs.ffmpeg.disable`. ⚠ `platform.preloadpath` is read once, by the first JavaCPP load.
+  - ⚠ `new BytePointer(ByteBuffer)` is a native of JavaCPP itself: it throws `UnsatisfiedLinkError` until one JavaCPP
+    glue is loaded (`Loader.load(ISPC.class)` or the FFmpeg start).
+  - ⚠ `rgba_surface.ptr` keeps only an address: the caller holds the pixel memory while the surface is in use.
+- What the library does (`ispc_texcomp.cpp` of the fork, pinned by the submodule):
+  - BC1, BC3, BC6H, BC7, ETC1 and ASTC call the ISPC kernels. BC2 takes its colors from BC1. BC4, BC5 and the `_SNORM`
+    ones are scalar C++ ports of DirectXTex that read 32 bit pixels (the header still says R8 and RG8).
+  - ⚠ BC1 ignores the alpha: a picture with transparent pixels needs BC3 or BC7.
+  - ⚠ `bc6h_enc_settings.is_signed(true)` picks an unfinished encoder that writes wrong blocks. The profiles turn it
+    off.
+  - Quality and speed on one thread of a Ryzen 7 2700X, 3000x480 picture decoded by the GPU (2026-12-25): BC1 43.4 dB at
+    296 Mpx/s, BC3 44.6 dB at 240, BC7 `ultrafast` 49.8 dB at 32, `alpha_ultrafast` 50.9 dB at 6, BC6H `veryfast` 48.1
+    dB at 48.
+  - The commits of the fork that made it so (2026-12-24): 1e657de (BC2 and the signed encoders were missing from every
+    build but CMake), 2c89000 (BC7 and BC6H ran a conformance test that wrote past its blocks and killed the process) and
+    9d445c8 (BC1, BC2 and BC3 had a scalar port with wrong colors, 21 dB). They undo most of `sarc-acl` d35ab81:
+    ⚠ a merge of that upstream must keep the kernels.
+  - The ISPC targets differ per build file, so the sizes do too: Visual Studio `sse2,sse4,avx,avx2`, `Makefile.linux`
+    `sse2,avx` on x64 and `neon-i32x4` on arm64, Xcode `sse2,avx` (ASTC `sse2` only) plus `neon-i32x4`.
+  - Archives as shipped (both natives, KiB unpacked and packed): windows 2205 and 594, linux 1083 and 309, linux-arm64
+    474 and 148, macos 971 and 270. macos-arm64 has only its library measured, 438 and 139.
+
 ## 12. Standalone app (`bootstrap/app`, internal)
 
 ### 12.1 Runtime
@@ -1637,7 +1698,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   reverse), `releaseLock` and `DECODE_PERMITS`, `ALEngine`/`JSEngine` engine monitor (`ALEngine.Sink` calls lock
   their engine), `PlatformAPI.SEARCH_LOCK`, `YouTubePlatform.botGuardLock`, `NewgroundsPlatform.guardLock`,
   `BiliBiliPlatform.FINGERPRINT_LOCK`, `NetworkServer.Running` monitor + the `.server.lock` file lock,
-  `ExecutableBinary.class` and `FFmpegBinaries.class` + `.install.lock`.
+  `ExecutableBinary.class` and `NativeArchive.class` + `.install.lock`.
 - Atomics: the `LOADED` guards of the five modules, `NetworkAPI.PROBING`, `CodecsAPI.NativeLog.DROPPED`,
   `ServerMediaPlayer.revision` and `AppContext.renderRequested`. The rest is `volatile` or guarded by a lock.
 - Thread rules: an engine is driven by one producer thread (FF lifecycle or Tx thread) and read on the render
@@ -1803,8 +1864,9 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   (its keys hold loopback ports another run can get again). A probe gets the folder of the JVM that started it.
   ⚠ Never give a test JVM a fresh `Files.createTempDirectory` as its WaterMedia `tmp` (86 MiB of FFmpeg each): a
   `@TempDir` is fine only for a load that extracts nothing.
-- Binaries tests (`binaries/src/test/java`): `NativeProvisionTest` (checksums, trust pins, installs, overrides,
-  generations, BotGuard archives) and `RepackToolTest` (runs `RepackFFmpeg.java` in a child JVM).
+- Binaries tests (`binaries/src/test/java`): `NativeProvisionTest` (checksums, trust pins, installs, the ISPC archives
+  of the jar, overrides, generations, BotGuard archives) and `RepackToolTest` (runs `RepackFFmpeg.java` and
+  `PackISPC.java` in a child JVM). Without ISPC natives in the build, the case that installs every archive is skipped.
 
 ## 17. Resources and assets
 - Shaders `assets/watermedia/shaders/`: `colorimetry.glsl` (shared library, included), `opengl/convert.vert` +
@@ -1815,7 +1877,8 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   `sounds/duck.ogg`, `catalog/uris.json` (groups of `{name, uris[]}`), `catalog/iptv.json` (`{generatedAt,
   channels[]}`), `META-INF/licenses/javacpp-LICENSE.txt` and `jetbrainsmono-LICENSE.txt` (SIL OFL 1.1).
 - Binaries resources: `libs/ffmpeg-{windows,linux,linux-arm64,macos,macos-arm64}.zip.xz`,
-  `META-INF/botguard-pins.properties`, `META-INF/ffmpeg-manifest.properties` (from `tools/`), 10 license texts under
+  `libs/ispc-<platform>.zip.xz` with `META-INF/ispc-<platform>.properties` (from `build/ispc`, when compiled),
+  `META-INF/botguard-pins.properties`, `META-INF/ffmpeg-manifest.properties` (from `tools/`), 11 license texts under
   `META-INF/licenses/`, loader metadata.
 
 ## 18. Documentation map
@@ -1847,7 +1910,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   `binaries/docs/assets/`. ⚠ Icons go by absolute `raw.githubusercontent.com/.../master/docs/assets/` links, since
   the stores receive the README as is: a new icon shows only after its push. ↪ A new platform adds its icon to the
   row.
-- `WATER.md`: `water://` spec. `binaries/tools/NATIVE_REBUILD.md`: native rebuild, repack, reviewed CVEs.
+- `WATER.md`: `water://` spec. `binaries/tools/NATIVE_REBUILD.md`: native rebuild, repack, ISPC build, reviewed CVEs.
   `TODO.md`: future features. `PENDING.md`: review ledger.
 
 ## 19. Known gaps and disabled code
@@ -1860,6 +1923,8 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 - Platform notes: the site lists judge only the link of an MRL, so `PlatformAPI.fetch`/`search` called directly,
   thumbnails and resolved sources are never checked. Mature checks exist only where the service exposes a flag.
   Sendvid and yt-dlp resolves can hold a loader thread for 60/120 s. Twitch persisted-query hashes rotate.
+  The FFmpeg natives of macOS declare macOS 15.0 as their minimum (`LC_BUILD_VERSION`) because their rebuild sets no
+  `MACOSX_DEPLOYMENT_TARGET`, and whether an older macOS loads them is untested. The ISPC ones declare 11.0.
 - App notes: downloads write no subtitles and try a GPU encoder only when the download starts. `TextField` has no
   caret movement or selection. The other app limits are marked ⚠ in §12.
 - Library notes: `GLEngine.drainOne` clears `pending` without a lock (possible lost frame, unverified).
