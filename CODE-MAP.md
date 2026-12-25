@@ -1520,7 +1520,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   - The ISPC targets differ per build file, so the sizes do too: Visual Studio `sse2,sse4,avx,avx2`, `Makefile.linux`
     `sse2,avx` on x64 and `neon-i32x4` on arm64, Xcode `sse2,avx` (ASTC `sse2` only) plus `neon-i32x4`.
   - Archives as shipped (both natives, KiB unpacked and packed): windows 2205 and 594, linux 1083 and 309, linux-arm64
-    474 and 148, macos 971 and 270. macos-arm64 has only its library measured, 438 and 139.
+    474 and 148, macos 971 and 269, macos-arm64 490 and 122.
 
 ## 12. Standalone app (`bootstrap/app`, internal)
 
