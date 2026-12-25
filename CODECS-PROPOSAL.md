@@ -1,8 +1,9 @@
 # CodecsAPI: propuesta de rediseño v3 (2026-12-16)
 
 Borrador para evaluar, nada está implementado. La v3 aplica tus respuestas del 2026-12-16 y ordena el documento por
-clase: árbol (§1), cómo funciona (§2) y una ficha por clase (§3). Tus observaciones y respuestas están textuales en el
-Anexo C. "(hoy X)" marca lo que cada pieza reemplaza.
+clase: árbol (§1), cómo funciona (§2) y una ficha por clase (§3). Desde el 2026-12-25 BCn se codifica solo con ISPC y un
+DDS es un búfer directo (§5.2). Tus observaciones y respuestas están textuales en el Anexo C. "(hoy X)" marca lo que
+cada pieza reemplaza.
 
 ## 0. Resumen
 
@@ -14,7 +15,8 @@ Anexo C. "(hoy X)" marca lo que cada pieza reemplaza.
   se registran por clase.
 - El tiempo va siempre en ms. Las pistas de un Muxer se declaran antes del primer dato.
 - Un frame puede vivir fuera de la RAM (`VirtualFrame`, por ejemplo una imagen de Vulkan).
-- BCn es un codec más y DDS su Muldex. PlayerAPI lo usa para mostrar directo en GPU y como caché.
+- Un DDS (BCn) no se demuxea ni se decodifica: su búfer va directo a la GPU. PlayerAPI lo usa para mostrar y como caché.
+  Codificar BCn exige los nativos ISPC, que solo da WaterMedia: Binaries.
 - Reproductores y miniaturas viven en PlayerAPI sobre estas piezas, con paridad completa con `FFDecoder`.
 
 ## 1. Árbol de clases
@@ -49,7 +51,7 @@ api/codecs/
 ├─ jpeg/               JpegDemuxer, JpegDecoder
 ├─ netpbm/             NetpbmDemuxer, NetpbmDecoder
 ├─ svg/                SvgDemuxer, SvgDecoder (parser y rasterizador como hoy)
-├─ dds/                DdsDemuxer, DdsMuxer, BcDecoder, BcEncoder (BC1, BC3, BC7)
+├─ dds/                DdsHeader, DdsMuxer y BcEncoder (BC1, BC3 y BC7 con ISPC). Sin Demuxer ni Decoder
 └─ ffmpeg/
    ├─ FFDemuxer        cualquier formato que FFmpeg abra
    ├─ FFMuxer          MP4, MOV, MKV, WEBM, OGG, MP3, M4A
@@ -71,6 +73,9 @@ fuente ─▶ Demuxer ─▶ Packet ─▶ Decoder ─▶ IFrame / Samples ─�
                        │                                                                   ▲
                        └──────── Transmuxer: copia la pista que el destino lleva ──────────┘
 ```
+
+Un DDS se salta la ruta de entrada: sus bloques BCn ya son lo que la GPU muestrea, así que `decode` entrega ese búfer
+tal cual (§5.2).
 
 | Entrada | Salida |
 |---|---|
@@ -126,6 +131,7 @@ fixtures. Los mismos casos entran a `ApiGuideExample`.
 - `openDemuxer(src)` detecta el formato con `sniff`. `openDemuxer(Muldex.WEBP, src)` lo fuerza y falla si los bytes no
   son WebP.
 - `decode` y `encode` son atajos de un tiro sobre `openDemuxer` y `openMuxer`. `decode` mantiene el tope de 512 MiB.
+- Con un DDS, `decode` devuelve su búfer sin decodificar nada y `openDemuxer` lo rechaza ("usa `decode(src)`", §5.2).
 - `sniff` recorre una tabla `{ tipo, offset, bytes }` en un loop (hoy son más de 50 `if`). Los casos con lógica (RIFF,
   ftyp, Ogg, MPEG-TS, SVG) quedan como están, y cada formato registrado suma su firma.
 - El Javadoc de clase lleva la tabla de §2, porque un modelo sencillo suele leer solo la fachada.
@@ -166,7 +172,8 @@ public final class Muldex {
 ```
 
 - `decoders()` y `encoders()` dan solo lo disponible en esta instalación (owner), así un host apaga opciones antes de
-  abrir (ReplayMod #10).
+  abrir (ReplayMod #10). `Muldex.DDS.encoders()` sale vacía sin los nativos ISPC, y `decoders()` siempre, porque un DDS
+  no se decodifica (§5.2).
 - Un Muldex lleva video si alguno de sus codecs es de imagen, y entonces exige pista de video al muxear (§3.5).
 - Donde el nombre del Muldex coincide con el de un codec (PNG, GIF, JPEG, NETPBM, SVG, MP3) va `Codec.PNG`: dentro de
   la clase, `PNG` es el campo `Muldex.PNG`.
@@ -246,7 +253,8 @@ Registro (owner):
 
 Resolución cuando un nombre tiene varias implementaciones (VP8: la de casa en WEBP, la de FFmpeg en WEBM):
 - Muldex de casa: codecs de casa y registrados. FFmpeg nunca decodifica una imagen (owner 2026-12-08), así que con
-  FFmpeg apagado o sin cargar las imágenes funcionan igual.
+  FFmpeg apagado o sin cargar las imágenes funcionan igual. BC1, BC3 y BC7 solo tienen Encoder, el único de casa con
+  nativos (ISPC, §5.2).
 - Muldex de FFmpeg: FFmpeg primero (nativo y con GPU), luego los registrados.
 
 ### 3.4 Demuxer
@@ -284,9 +292,9 @@ Cómo funciona:
   (`format()`): BGRA en color, GRAY en un JPEG gris. El audio sale en el PCM de origen intercalado.
 - `seek(t)` cae en el keyframe anterior. Después, `frame()` y `samples()` descartan lo anterior a `t`. La capa baja
   recibe desde el keyframe y descarta por su cuenta, como hoy los reproductores.
-- Los formatos de casa se parten en Demuxer y Decoder: GIF (bloques y LZW), PNG (chunks y filtros con zlib), WebP (RIFF
-  con VP8, VP8L y ALPH), DDS (cabecera y bloques BCn). JPEG, SVG y Netpbm no se separan limpio y su Demuxer entrega el
-  archivo como un solo paquete.
+- Los formatos de casa se parten en Demuxer y Decoder: GIF (bloques y LZW), PNG (chunks y filtros con zlib) y WebP (RIFF
+  con VP8, VP8L y ALPH). JPEG, SVG y Netpbm no se separan limpio y su Demuxer entrega el archivo como un solo paquete.
+  DDS no tiene ninguno de los dos (§5.2).
 
 ### 3.5 Muxer
 
@@ -437,8 +445,8 @@ public record ImageData(List<Frame> frames, int width, int height, PixelFormat f
   - `decoder.frame()` da `IFrame`: un `Frame` en RAM, o un `VirtualFrame` si el Decoder se abrió con destino de GPU (hoy
     solo PlayerAPI, con el device de su engine). `demuxer.frame()` siempre da `Frame`.
   - `muxer.frame(IFrame)` acepta los dos. Un `VirtualFrame` se descarga, hasta que haya encoders que lean de la GPU.
-- `Frame` reemplaza a `ReaderFilter.Frame` y a los arreglos paralelos de `ImageData` (`frames[]`, `delays[]`). `Packet`
-  reemplaza a `BcReader.Block`.
+- `Frame` reemplaza a `ReaderFilter.Frame`, a los arreglos paralelos de `ImageData` (`frames[]`, `delays[]`) y a
+  `BcReader.Block`: con `format()` BC1, BC3 o BC7, `pixels` son los bloques del archivo.
 
 ### 3.10 MediaInfo y MediaMetadata
 
@@ -460,7 +468,7 @@ public record MediaInfo(Muldex muldex, long durationMs, List<Track> tracks, Medi
 - Reemplaza a `ImageData.Scan`, `FFTranscoder.Info/VideoInfo/AudioInfo`, `FFDecoder.AudioStream` y a los getters de
   `ImageReader` (`width()`, `frameCount()`, `name()`...).
 - `Track.config` trae los bytes de arranque del codec (SPS/PPS, cabecera Opus), que un remux necesita.
-- `Track.alpha` dice si la imagen tiene transparencia parcial. PlayerAPI elige BC1 o BC3 con él (§5.2).
+- `Track.alpha` dice si la imagen tiene algún píxel transparente. PlayerAPI elige BC1 o BC3 con él (§5.2).
 - Se escribe `MediaInfo.Track` porque `api/util/Track` (audio aparte por `URI`) ya existe.
 - `MediaMetadata` (hoy `ImageMetadata`) sirve a audio y video con los mismos campos, y álbum, género, idioma y rotación
   entran como claves. Las 21 `METAKEY_*` de `CodecsAPI` pasan aquí. Cambia de nombre porque ya no es solo de imágenes.
@@ -507,7 +515,7 @@ Propiedad (owner): lo que recibe un stream lo cierra.
 | JPEG | archivo entero | JPEG | ✗ | ✗ |
 | NETPBM | archivo entero | NETPBM | ✗ | ✗ |
 | SVG | archivo entero | SVG (rasterizador) | no aplica | no aplica |
-| DDS | cabecera DX10 y pie `WMTC` | BC1, BC3, BC7 ✗ | BC1, BC3, BC7 ✗ | ✗ |
+| DDS | no aplica, búfer directo (§5.2) | no aplica | BC1, BC3, BC7 con ISPC ✗ | ✗ |
 | MP4, MOV, MKV, WEBM, OGG, MP3, M4A, y lo que FFmpeg abra | FFmpeg | FFmpeg y registrados | FFmpeg y registrados | FFmpeg |
 
 ✗ = no existe hoy. "Todos los codecs" (precepto 4) se cumple así: audio y video por FFmpeg, imágenes con codecs de casa.
@@ -577,7 +585,7 @@ CodecsAPI.register(CLIP, "CLP1".getBytes(StandardCharsets.US_ASCII), ClipDemuxer
   (`Decoder` → `FrameQueue` → engine), audio (`Decoder` → `Resampler` al `Pcm` del motor) y la pista de audio aparte
   con un segundo Demuxer.
 - `TxMediaPlayer` hace streaming con un Demuxer de casa y su Decoder, con frames en texturas bajo
-  `player.watertx.texturesBudget`.
+  `player.watertx.texturesBudget`. De un DDS sube el búfer directo (§5.2).
 
 | `FFDecoder` hoy | En v3 |
 |---|---|
@@ -596,26 +604,52 @@ CodecsAPI.register(CLIP, "CLP1".getBytes(StandardCharsets.US_ASCII), ClipDemuxer
 
 ### 5.2 BCn: mostrar y caché
 
-BCn es un codec más en `api/codecs`, y PlayerAPI lo usa como caché (owner).
+Un DDS es un búfer directo, sin demultiplexar ni decodificar (owner 2026-12-25). La GPU muestrea los bloques BCn como
+vienen en el archivo, y PlayerAPI lo usa como caché (owner):
+- `CodecsAPI.decode(src)` lee la cabecera y el pie, y devuelve un `ImageData` cuyos `Frame` son trozos (`slice()`) del
+  búfer de origen, con `format()` BC1, BC3 o BC7. Un `Path` se mapea. Solo un búfer del heap se copia, una vez, porque
+  la GPU pide memoria directa.
+- Abrirlo y mostrarlo nunca exige ISPC (owner 2026-12-25).
+- No hay decoder por software. Un engine sin BCn (AWT, JavaFX) rechaza la imagen, y el `Resampler` y los encoders de
+  otros formatos rechazan esos `Frame` con `UnsupportedFormatException`.
+
+Codificar BCn sí exige los nativos ISPC, que solo proporciona WaterMedia: Binaries (owner 2026-12-24):
+- Son el ISPC Texture Compressor y su pegamento JNI. Binaries los compila en su CI, los lleva en su jar y los instala al
+  iniciar un cliente. `WaterMediaBinaries.pathOf(ISPC_ID)` da su carpeta, o `null` si no hay.
+- No es configurable: ni opción en `watermedia.toml`, ni carpeta propia como `codecs.ffmpeg.customPath`, ni un encoder
+  de reemplazo en Java. `register` tampoco los suple, porque BC1, BC3 y BC7 son nombres de casa y nada se sobreescribe
+  (§3.3).
+- No dependen de FFmpeg: con `codecs.ffmpeg.disable` siguen disponibles.
+- Sin ellos (Binaries ausente, un jar compilado sin los nativos, una instalación fallida o un sistema que bloquea la
+  librería) `Muldex.DDS.encoders()` sale vacía, escribir un DDS da `UnsupportedFormatException` y PlayerAPI no guarda
+  caché BCn, así que trabaja como hoy con texturas BGRA. El log lo dice una vez.
 
 | Pieza | Qué hace | Hoy |
 |---|---|---|
-| Muldex DDS | cabecera DX10 y el pie `WMTC` con los delays de una animación | `DdsHeader` y `BcReader` |
-| Decoder BC1, BC3, BC7 | bloques → `Frame` BGRA por software | no existe. Specs en `docs/specs/bc*.md` |
-| Encoder BC1, BC3, BC7 | `Frame` → bloques | no existe |
-| Mostrar | un engine que soporta el formato sube el paquete tal cual (`glCompressedTexSubImage2D`, `VK_FORMAT_BC*`) y la GPU decodifica al muestrear. Sin soporte, el decoder por software | `GFXEngine.supports` rechaza todo BCn (`TODO.md`) |
-| Caché | primera vez: decoder de origen, se muestra, y el encoder BCn guarda un DDS con `WMTC` en segundo plano. Siguiente vez: Demuxer DDS desde la caché y paquetes directo a la GPU, sin decodificar ni reducir el GIF o WebP | no existe |
+| Leer un DDS | cabecera DX10, los bloques tal cual y el pie `WMTC` con los delays de una animación | `BcReader` y `DdsHeader`, con una copia siempre |
+| Encoder BC1, BC3, BC7 | `Frame` → bloques con ISPC. Completa los lados a múltiplos de 4 repitiendo el borde (`ReplicateBorders`) | nativos y bindings (`natives/ispc/ISPC`) listos, falta el `Encoder` |
+| Escribir un DDS | `DdsMuxer`: cabecera, bloques y `WMTC` | no existe |
+| Mostrar | un engine que soporta el formato sube el búfer tal cual (`glCompressedTexSubImage2D`, `VK_FORMAT_BC*`) | `GFXEngine.supports` rechaza todo BCn (`TODO.md`) |
+| Caché | primera vez: decoder de origen, se muestra, y el encoder BCn guarda un DDS con `WMTC` en segundo plano. Siguiente vez: el DDS se mapea y su búfer va a la GPU, sin decodificar ni reducir el GIF o WebP. Solo con un engine que soporta BCn | no existe |
 
 - El más óptimo primero (owner: menor espacio y rápido). BC1 ocupa medio byte por píxel y es el más rápido de
-  codificar, con alfa de un bit. BC3 ocupa un byte, es rápido y lleva alfa completo. BC7 ocupa lo mismo que BC3 con
-  mejor calidad, pero es el más lento.
-- PlayerAPI elige por fuente: BC1 sin transparencia parcial (`Track.alpha` falso: GIF, JPEG, PNG o WebP sin alfa), BC3
-  con ella. BC7 queda para quien lo pida.
+  codificar, pero el de ISPC ignora el alfa. BC3 ocupa un byte, es rápido y lleva alfa completo. BC7 ocupa lo mismo que
+  BC3 con mejor calidad, pero es el más lento.
+- PlayerAPI elige por fuente: BC1 sin píxeles transparentes (`Track.alpha` falso), BC3 con ellos. Un GIF con fondo
+  transparente va en BC3, porque el BC1 de ISPC no escribe el alfa de un bit. BC7 queda para quien lo pida.
+- Medido el 2026-12-25 en un hilo (Ryzen 7 2700X) con `textures/banner.png` de 3000x480, decodificado por la GPU:
+
+  | Codec | Calidad | Velocidad | Un frame 1080p |
+  |---|--:|--:|--:|
+  | BC1 | 43.4 dB | 296 Mpx/s | 7 ms |
+  | BC3 | 44.6 dB | 240 Mpx/s | 9 ms |
+  | BC7 `ultrafast` (sin alfa) | 49.8 dB | 32 Mpx/s | 65 ms |
+  | BC7 `alpha_ultrafast` | 50.9 dB | 6 Mpx/s | 346 ms |
 - VRAM: contra 4 bytes de BGRA, bajo `player.watertx.texturesBudget` caben 8 veces más frames con BC1 y 4 veces más con
   BC3.
 - La clave de la caché lleva fuente, tamaño de salida y codec (owner). Un cambio de LOD en caliente cambia el tamaño y
   falla la caché.
-- Sale `BcReader` como clase especial, y `CodecsAPI.reader` y `TxMediaPlayer` dejan de ignorar DDS.
+- Sale `BcReader` como clase especial, y `CodecsAPI` y `TxMediaPlayer` dejan de ignorar DDS.
 
 ### 5.3 Miniaturas
 
@@ -659,7 +693,7 @@ Con v3:
 | `ImageData.Scan`, `FFTranscoder.Info/VideoInfo/AudioInfo`, `FFDecoder.AudioStream` | `MediaInfo` |
 | `ImageMetadata`, `CodecsAPI.METAKEY_*` | `MediaMetadata` y sus constantes |
 | `ReaderFilter`, `DownscaleFilter`, `ReaderFilter.Frame` | `Resampler`, `Frame` |
-| `BcReader`, `BcReader.Block`, `common/dds` | `dds/`: Muldex DDS, Decoder BC1, BC3 y BC7, `Packet` |
+| `BcReader`, `BcReader.Block`, `common/dds` | `CodecsAPI.decode(...)`, `Frame` en BC1, BC3 o BC7, y `dds/` |
 | `CodecsAPI.encoder(...)`, `Encoder`, `FFEncoder` | `CodecsAPI.openMuxer(...)`, `ffmpeg/FFMuxer` y un `Encoder` por pista |
 | `Encoder.Video`, `Encoder.Audio` | `muxer.video(...)`, `muxer.audio(...)` y `Encoding` |
 | `Encoder.video(frame, ptsUs)` | `muxer.frame(IFrame)` |
@@ -680,9 +714,10 @@ de `AVVkFrame`), `MRL.sniffType`, `MediaDownloader` y `DownloadDialog` de la app
 1. Nombres y portadores: `Codec`, `Muldex`, `Packet`, `IFrame`, `Frame`, `VirtualFrame`, `Samples`, `MediaInfo`,
    `MediaMetadata`, `Encoding`.
 2. Fuentes: capa de fuente y AVIO propio (`FFSource`).
-3. Demux y decode: formatos de casa partidos en Demuxer y Decoder, Decoder BCn, `FFDemuxer` y `FFDecoder`, `probe`.
-4. Mux y encode: Muxer PNG, GIF y DDS (Encoder BCn), `FFMuxer` con pistas declaradas, `Encoding` y `abort()`,
-   `Transmuxer`.
+3. Demux y decode: formatos de casa partidos en Demuxer y Decoder, DDS como búfer directo, `FFDemuxer` y `FFDecoder`,
+   `probe`.
+4. Mux y encode: Muxer PNG, GIF y DDS (Encoder BCn sobre los nativos ISPC), `FFMuxer` con pistas declaradas,
+   `Encoding` y `abort()`, `Transmuxer`.
 5. `Resampler` de casa y de FFmpeg.
 6. Registro de codecs y de formatos.
 7. Reproductores sobre las piezas nuevas con paridad completa: `FFMediaPlayer`, `TxMediaPlayer`, `VirtualFrame` en
@@ -707,7 +742,7 @@ compilar JNI. Lo lleva un agente.
 - Codecs de video con alfa o sin pérdida: FFV1 en MKV, ProRes 4444, VP9 `yuva420p`.
 - Secuencias de imágenes: `encode` por frame a una carpeta. EXR y un `PixelFormat` float esperan su codec (NOTEPAD).
 - JPEG a 1/2, 1/4 y 1/8 de tamaño desde la DCT, para miniaturas sin decodificar completo.
-- KTX 2 como segundo Muldex de BCn (está en el NOTEPAD).
+- KTX 2 como segundo formato de búfer directo (está en el NOTEPAD).
 
 ## 9. Preguntas
 
@@ -757,9 +792,13 @@ compilar JNI. Lo lleva un agente.
 | 2026-12-16 | Layout | Óptimo por defecto | §3.4 |
 | 2026-12-16 | Propiedad | Cerrar algo cierra su dato de entrada, y los búferes solo se sueltan | §3.11 |
 | 2026-12-16 | Agnóstico | WATERMeDIA no depende de Minecraft, las soluciones son para cualquier host | §5.4 |
+| 2026-12-24 | BCn | Codificar exige los binarios ISPC. Solo los da WaterMedia: Binaries, no es configurable | §5.2 |
+| 2026-12-25 | DDS | Abrirlo no exige ISPC. Formato sin demultiplexar ni decodificar: búfer directo | §5.2 |
 
 Interpretaciones mías, a confirmar:
-- "El más óptimo" en BCn: BC1 sin transparencia parcial, BC3 con ella, BC7 solo a pedido.
+- "El más óptimo" en BCn: BC1 sin transparencia, BC3 con ella, BC7 solo a pedido.
+- "Búfer directo" en DDS: `decode` devuelve los bloques sin copiarlos, `openDemuxer` lo rechaza, y sin decoder por
+  software un engine que no soporta BCn no lo muestra.
 - "Paridad con los niveles disponibles": los 10 nombres de x264, repartidos en la escala de cada encoder.
 - "Layout óptimo": el que el decoder entrega sin convertir, BGRA en color y GRAY en un JPEG gris (como hoy).
 - "Cerrarlo cierra su dato": también en los verbos de un tiro, `sniff` incluido.
@@ -833,7 +872,7 @@ y las piezas de chunks PNG y bloques GIF quedan completas.
 |---|---|---|
 | Todas las imágenes | `ImageData(frames[], format, width, height, delays[], duration, repeat)` | `ImageData` hecho de `Frame` |
 | Una imagen | `ByteBuffer` de `ImageReader.next()` (reutilizado) + `delay()`, copia parcial con `copyTo(dst, since)` | `Frame` propio del llamador |
-| Bloques comprimidos | `BcReader.Block(blocks, delayMs)`: BC1, BC3, BC7 | `Packet` de BC1, BC3 o BC7, y `Frame` BGRA con su decoder (§5.2) |
+| Bloques comprimidos | `BcReader.Block(blocks, delayMs)`: BC1, BC3, BC7 | `Frame` en BC1, BC3 o BC7 sobre el búfer de origen (§5.2) |
 | Video | `AVFrame` en `FrameQueue.Slot` (interno). Vulkan: el frame queda en GPU | `Frame` en BGRA, RGBA, RGB, GRAY, o `VirtualFrame` |
 | Audio | PCM convertido al `Pcm(type, channels)` del motor (interno) | `Samples` |
 | Paquetes | `AVPacket` en `PacketQueue` (interno) | `Packet` |
@@ -1011,3 +1050,13 @@ Pregunta resumida, y tu respuesta tal cual.
 - Sobre los nativos LGPL:
   > Esto hay que corregirlo en una sesion nueva o que lo haga un agente, watermedia debe permitir que los usuarios puedan meter sus
   > paths de ffmpeg propios (gpl o no) y sin necesidad de compilar el pegamento con JNI de JavaCPP, asi evitamos tocar GPL
+
+### 2026-12-24, sobre BCn
+
+> En el plan de la codecsapi adapta la parte de los BCn mencionando que solo esta disponible si hay binarios ISPC y que solo los proporciona WaterMedia binaries (no configurable)
+
+### 2026-12-25, sobre DDS
+
+- ¿Abrir un `.dds` también debe exigir ISPC?
+  > por supuesto que no, es una pregunta redundante que claramente la respuesra es no.
+  > Pero hay que contemplarlo como un formato sin decodificación o demultiplexacion (buffer directo)
