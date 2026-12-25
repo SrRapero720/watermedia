@@ -21,15 +21,19 @@ import org.watermedia.test.support.PlayerWait;
 import org.watermedia.tools.FFTool;
 import org.watermedia.tools.IOTool;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.function.Supplier;
 
+import static org.bytedeco.ffmpeg.global.avutil.LIBAVUTIL_VERSION_MAJOR;
 import static org.bytedeco.ffmpeg.global.avutil.av_dict_free;
 
 /** Exercises one WaterMedia load per process: the load is final, so every scenario gets its own JVM. */
@@ -49,7 +53,7 @@ public final class BootstrapProbe {
         WaterConfig.setPath(root.resolve("config"));
         WaterMediaConfig.network.server = WaterMediaConfig.Network.Server.OFF;
         WaterMediaConfig.network.timeout = 1_000;
-        WaterMediaConfig.codecs.ffmpeg.disable = !scenario.equals("native") && !scenario.equals("native-failure") && !scenario.startsWith("tls") && !scenario.startsWith("custom");
+        WaterMediaConfig.codecs.ffmpeg.disable = !scenario.startsWith("native") && !scenario.startsWith("tls") && !scenario.startsWith("custom");
         switch (scenario) {
             case "tls" -> TLSLifecycleProbe.run(root, false);
             case "tls-empty" -> TLSLifecycleProbe.run(root, true);
@@ -60,6 +64,7 @@ public final class BootstrapProbe {
             case "custom-broken" -> customBroken(root, custom("broken"));
             case "custom-stock" -> customStock(root, Path.of(System.getenv(CUSTOM_STOCK)));
             case "native-failure" -> nativeFailure(root);
+            case "native-libva" -> nativeLibva(root);
             case "optional-failure" -> optionalFailure(root);
             case "server" -> server(root);
             case "native" -> nativeLoad(root);
@@ -151,6 +156,24 @@ public final class BootstrapProbe {
             throw new AssertionError("Native module did not publish its dated ISPC installation: " + ispc);
         if (!tmp.resolve("yt-dlp").equals(WaterMediaBinaries.pathOf(WaterMediaBinaries.YTDLP_ID)))
             throw new AssertionError("Executable paths were not published");
+        requireFinal(root);
+    }
+
+    // THE GPU DRIVERS OF LINUX ONLY LOAD IN THE LIBVA OF THE SYSTEM: ITS LIBVA AND LIBDRM ARE THE ONLY ONES IN THE PROCESS, AND THE BUNDLED
+    // COPIES THE ONLY ONES WHERE IT LACKS ANY OF THEM
+    private static void nativeLibva(final Path root) throws IOException {
+        WaterMedia.start("PROBE", MediaBootstrap.tmp(), root, true);
+        if (!CodecsAPI.ffmpegLoaded()) throw new AssertionError("Required FFmpeg did not load");
+        final Path installed = WaterMediaBinaries.pathOf(WaterMediaBinaries.FFMPEG_ID).toRealPath();
+        // ldd ASKS THE LINKER THAT LOADS LIBAVUTIL WHETHER THE SYSTEM HAS EVERYTHING IT NEEDS
+        final Process linker = new ProcessBuilder("ldd", installed.resolve("libavutil.so." + LIBAVUTIL_VERSION_MAJOR).toString()).redirectErrorStream(true).start();
+        final boolean system = !new String(linker.getInputStream().readAllBytes(), StandardCharsets.UTF_8).contains("not found");
+        final TreeSet<Path> loaded = new TreeSet<>();
+        for (final String line: Files.readAllLines(Path.of("/proc/self/maps")))
+            if (line.matches(".*/lib(?:va|va-drm|drm)\\.so\\S*")) loaded.add(Path.of(line.substring(line.indexOf('/'))));
+        if (loaded.size() != 3) throw new AssertionError("The process holds more or less than one libva, one libva-drm and one libdrm: " + loaded);
+        for (final Path file: loaded)
+            if (file.startsWith(installed) == system) throw new AssertionError("The system " + (system ? "has" : "lacks") + " its own libva and libdrm, yet the process holds " + loaded);
         requireFinal(root);
     }
 

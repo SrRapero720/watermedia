@@ -36,6 +36,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -564,6 +565,18 @@ public final class CodecsAPI extends WaterMedia.Module {
             else if (!currentLibPath.contains(paths)) System.setProperty("java.library.path", paths + File.pathSeparator + currentLibPath);
 
             LOGGER.info(IT, "Configured JavaCPP bindings with: {}", paths);
+
+            // THE GPU DRIVERS OF LINUX ONLY LOAD IN THE LIBVA OF THE SYSTEM, WHICH KNOWS THEIR FOLDER AND VERSION. LIBAVUTIL LOADS FIRST TO LINK THAT
+            // LIBVA AND ITS LIBDRM, AND JAVACPP TAKES THE THREE NAMES AS LOADED, SO THE BUNDLED COPIES ONLY SERVE A SYSTEM THAT LACKS ANY OF THEM
+            if ("linux".equals(IOTool.os())) {
+                final Path library = (custom == null ? installed : custom.folder()).toAbsolutePath().resolve("libavutil.so." + (FFMPEG_VERSIONS[0] >> 16));
+                try {
+                    System.load(library.toString());
+                    for (final String name: new String[] { "va@.2", "drm@.2", "va-drm@.2" }) Loader.loadLibrary(CodecsAPI.class, new URL[] { library.toUri().toURL() }, name);
+                } catch (final UnsatisfiedLinkError e) {
+                    LOGGER.warn(IT, "Using the bundled libva and libdrm, VA-API decoding needs the ones of the system", e);
+                }
+            }
 
             // EACH CALL LOADS ITS LIBRARY AND ITS BINDINGS, IN THE ORDER OF FFMPEG_LIBRARIES
             final int[] loaded = { avutil.avutil_version(), swresample.swresample_version(), avcodec.avcodec_version(),
