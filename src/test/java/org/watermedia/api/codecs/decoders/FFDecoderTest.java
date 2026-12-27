@@ -32,6 +32,7 @@ import org.watermedia.test.support.Origin;
 import org.watermedia.tools.FFTool;
 import org.watermedia.test.support.PlayerWait;
 
+import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
@@ -1206,6 +1207,75 @@ public class FFDecoderTest {
                 workers.shutdownNow();
             }
         }
+    }
+
+    @Nested
+    @DisplayName("Segments of a slow server")
+    class Segments {
+        private static final int WHOLE = SEGMENTS * SECONDS * FPS;
+
+        @Test
+        @DisplayName("A server that takes long to answer the next segment does not hold the current one back")
+        void slowNextSegment(@TempDir final Path directory) throws Exception {
+            final Map<String, byte[]> bodies = this.media(directory);
+            final CountDownLatch release = new CountDownLatch(1);
+            this.play("/media.m3u8", exchange -> {
+                final String path = exchange.getRequestURI().getPath();
+                try { if (path.equals("/segment1.ts")) release.await(); }
+                catch (final InterruptedException e) { throw new IOException(e); }
+                LocalHttp.respond(exchange, path.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t", bodies.get(path), 0);
+            }, decoder -> {
+                try {
+                    // THE DECODER AND THE PARSER KEEP THE LAST FRAMES UNTIL THE NEXT SEGMENT COMES
+                    final int early = SECONDS * FPS / 2;
+                    assertEquals(early, videoFrames(decoder, early, OPEN_TIMEOUT_MS), "the first segment must play while the second one is awaited");
+                } finally {
+                    release.countDown();
+                }
+                assertEquals(WHOLE - SECONDS * FPS / 2, videoFrames(decoder, WHOLE, OPEN_TIMEOUT_MS), "the rest must decode once it answers");
+            });
+        }
+
+        // THE SAME TRANSPORT STREAM SEGMENTS BEHIND AN HLS PLAYLIST AND A DASH MANIFEST
+        private Map<String, byte[]> media(final Path directory) throws Exception {
+            final Map<String, byte[]> bodies = new HashMap<>();
+            final StringBuilder playlist = new StringBuilder("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:" + SECONDS + "\n#EXT-X-MEDIA-SEQUENCE:0\n");
+            final StringBuilder list = new StringBuilder();
+            final List<Path> segments = Fixtures.transportSegments(directory, 64, 40, FPS, SECONDS, SEGMENTS, 8);
+            for (int i = 0; i < SEGMENTS; i++) {
+                bodies.put("/segment" + i + ".ts", Files.readAllBytes(segments.get(i)));
+                playlist.append("#EXTINF:").append(SECONDS).append(".0,\nsegment").append(i).append(".ts\n");
+                list.append("<SegmentURL media=\"segment").append(i).append(".ts\"/>");
+            }
+            bodies.put("/media.m3u8", playlist.append("#EXT-X-ENDLIST\n").toString().getBytes(StandardCharsets.UTF_8));
+            bodies.put("/media.mpd", ("""
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT%dS" minBufferTime="PT1S" profiles="urn:mpeg:dash:profile:mp2t-main:2011">
+                    <Period><AdaptationSet contentType="video" mimeType="video/mp2t"><Representation id="0" bandwidth="400000" width="64" height="40">
+                    <SegmentList duration="%d">%s</SegmentList></Representation></AdaptationSet></Period></MPD>
+                    """).formatted(SEGMENTS * SECONDS, SECONDS, list).getBytes(StandardCharsets.UTF_8));
+            return bodies;
+        }
+
+        private void play(final String path, final HttpHandler handler, final Check check) throws Exception {
+            final ExecutorService workers = Executors.newCachedThreadPool();
+            try (final LocalHttp origin = LocalHttp.start("/", handler, workers)) {
+                final Recorder host = new Recorder(new FFDecoder.Pcm(SampleType.S16, 1));
+                final FFDecoder decoder = new FFDecoder("FFThread-Segments", origin.uri(path), new HttpHeaders(), true, null, host);
+                try {
+                    decoder.start();
+                    assertTrue(host.opened.await(OPEN_TIMEOUT_MS, TimeUnit.MILLISECONDS), "the input must open");
+                    assertNull(host.failure, "the input must open without a failure");
+                    check.run(decoder);
+                } finally {
+                    decoder.close();
+                }
+            } finally {
+                workers.shutdownNow();
+            }
+        }
+
+        private interface Check { void run(FFDecoder decoder) throws Exception; }
     }
 
     @Nested

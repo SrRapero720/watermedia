@@ -959,6 +959,8 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
     watermedia#280 (n9.0.3), pinned by `FFDecoderTest$SegmentRetries`.
   - HLS requests share kept connections. `FFDecoderTest$KeptConnections` pins what `ffmpeg-http-keepalive.patch` resets
     between two of them: the end of a byte range and the rest of a playlist that failed.
+  - `http_multiple=0`: `hls.c` waits for the reply of the next segment before it reads the current one, so a slow server
+    stopped the demux with data at hand. Asking ahead saves no wait, the requests queue either way.
   - `seg_max_retry=2`: an HLS segment that fails to open is asked for twice more before the demuxer skips it.
   - `request_size` = `YOUTUBE_REQUEST_BYTES` (10 MiB) with `multiple_requests=1`, only when the host is `YOUTUBE_CDN`
     (`googlevideo.com`): YouTube paces a longer or open-ended range to about twice the bitrate (waterframes#313).

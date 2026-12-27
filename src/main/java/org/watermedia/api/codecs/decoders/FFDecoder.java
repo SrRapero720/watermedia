@@ -456,6 +456,8 @@ public final class FFDecoder {
         av_dict_set(options, "rw_timeout", "10000000", 0);
         // AN HLS SEGMENT THAT FAILS TO OPEN IS ASKED FOR AGAIN BEFORE IT IS SKIPPED
         av_dict_set(options, "seg_max_retry", "2", 0);
+        // hls.c WAITS FOR THE REPLY OF THE NEXT SEGMENT BEFORE IT READS THE CURRENT ONE, SO ASKING AHEAD ONLY STARVES THE PLAYBACK
+        av_dict_set(options, "http_multiple", "0", 0);
         av_dict_set(options, "rtsp_transport", "tcp", 0);
     }
 
