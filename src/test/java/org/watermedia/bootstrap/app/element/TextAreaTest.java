@@ -27,7 +27,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 import static org.lwjgl.glfw.GLFW.GLFW_REPEAT;
 
 /**
- * Verifies how a {@link TextArea} edits at its caret, hands CTRL+ENTER, TAB and ESC to the screen, normalizes inserted
+ * Verifies how a {@link TextArea} edits at its caret, hands TAB and ESC to the screen, normalizes inserted
  * text, keeps a single-line box to one paragraph, moves the caret, wraps its rows, takes clicks and scrolls to the caret.
  */
 @DisplayName("TextArea")
@@ -37,9 +37,10 @@ public class TextAreaTest {
 
     // A FOCUSED 120x76 BOX: THE PADDING LEAVES 100x60 INSIDE, SO WITH A 10 PX ADVANCE AND 20 PX ROWS IT HOLDS 10
     // CHARACTERS PER ROW AND SHOWS 3 ROWS; THE CARET STARTS AT THE END OF THE VALUE
-    private static TextArea area(final String value) {
-        final TextArea area = new TextArea().value(value).size(120, 76).focused(true);
-        area.metrics = new TextArea.Metrics(text -> text.length() * 10, 20);
+    private static TextArea area(final String value) { return area(value, new ScrollState()); }
+
+    private static TextArea area(final String value, final ScrollState scroll) {
+        final TextArea area = new TextArea(new TextArea.Metrics(text -> text.length() * 10, 20), scroll).value(value).size(120, 76).focused(true);
         relayout(area);
         return area;
     }
@@ -192,25 +193,6 @@ public class TextAreaTest {
     @Nested
     @DisplayName("Screen keys")
     class ScreenKeys {
-
-        @Test
-        @DisplayName("CTRL+ENTER reaches the screen, and the press decides for the release whichever way CTRL moves in between")
-        void ctrlEnterSubmits() {
-            final AppContext ctx = new AppContext();
-            final TextArea area = area("ab");
-            area.attach(ctx);
-            ctx.ctrlDown = true;
-            assertFalse(area.dispatchKey(GLFW_KEY_ENTER, GLFW_PRESS), "CTRL+ENTER goes to the screen");
-            assertFalse(area.dispatchKey(GLFW_KEY_ENTER, GLFW_REPEAT), "and so does its repeat");
-            ctx.ctrlDown = false;
-            assertFalse(area.dispatchKey(GLFW_KEY_ENTER, GLFW_RELEASE), "CTRL lifted before ENTER still submits");
-            assertEquals("ab", area.value());
-
-            assertTrue(area.dispatchKey(GLFW_KEY_ENTER, GLFW_PRESS), "a plain ENTER breaks the line");
-            ctx.ctrlDown = true;
-            assertTrue(area.dispatchKey(GLFW_KEY_ENTER, GLFW_RELEASE), "a plain press keeps its release");
-            assertEquals("ab\n", area.value());
-        }
 
         @Test
         @DisplayName("TAB and ESC are never consumed")
@@ -492,56 +474,59 @@ public class TextAreaTest {
         @DisplayName("every edit and move scrolls the least that shows the caret row")
         void followsCaret() {
             final AppContext ctx = new AppContext();
-            final TextArea area = area("1\n2\n3\n4\n5\n6");
+            final ScrollState scroll = new ScrollState();
+            final TextArea area = area("1\n2\n3\n4\n5\n6", scroll);
             area.attach(ctx);
-            assertEquals(60, area.scrollOffset(), "six rows of 20 px in a 60 px view, caret on the last");
+            assertEquals(60, scroll.offset, "six rows of 20 px in a 60 px view, caret on the last");
             ctrlTap(area, ctx, GLFW_KEY_HOME);
             relayout(area);
-            assertEquals(0, area.scrollOffset());
+            assertEquals(0, scroll.offset);
             for (int i = 0; i < 3; i++) tap(area, GLFW_KEY_DOWN);
             relayout(area);
-            assertEquals(20, area.scrollOffset(), "row 3 lands at the bottom of the view");
+            assertEquals(20, scroll.offset, "row 3 lands at the bottom of the view");
             tap(area, GLFW_KEY_UP);
             relayout(area);
-            assertEquals(20, area.scrollOffset(), "row 2 is already visible");
+            assertEquals(20, scroll.offset, "row 2 is already visible");
             ctrlTap(area, ctx, GLFW_KEY_END);
             tap(area, GLFW_KEY_ENTER);
             relayout(area);
-            assertEquals(80, area.scrollOffset(), "the new seventh row comes into view");
+            assertEquals(80, scroll.offset, "the new seventh row comes into view");
         }
 
         @Test
         @DisplayName("a box that gets shorter or taller shows the caret row again")
         void followsCaretOnResize() {
             final AppContext ctx = new AppContext();
-            final TextArea area = area("1\n2\n3\n4\n5\n6");
+            final ScrollState scroll = new ScrollState();
+            final TextArea area = area("1\n2\n3\n4\n5\n6", scroll);
             area.attach(ctx);
             ctrlTap(area, ctx, GLFW_KEY_HOME);
             relayout(area);
             for (int i = 0; i < 4; i++) tap(area, GLFW_KEY_DOWN);
             relayout(area);
-            assertEquals(40, area.scrollOffset(), "the third to fifth rows show, the caret on the last of them");
+            assertEquals(40, scroll.offset, "the third to fifth rows show, the caret on the last of them");
 
             area.size(120, 36);
             relayout(area);
-            assertEquals(80, area.scrollOffset(), "the one row left is the caret row, not the old top row");
+            assertEquals(80, scroll.offset, "the one row left is the caret row, not the old top row");
 
             area.size(120, 116);
             relayout(area);
-            assertEquals(20, area.scrollOffset(), "five rows fit: the offset only follows its new range, the caret row stays in view");
+            assertEquals(20, scroll.offset, "five rows fit: the offset only follows its new range, the caret row stays in view");
         }
 
         @Test
         @DisplayName("a box that gets narrower rewraps and shows the caret row again")
         void followsCaretOnRewrap() {
-            final TextArea area = area("hello world again");
+            final ScrollState scroll = new ScrollState();
+            final TextArea area = area("hello world again", scroll);
             area.size(220, 36);
             relayout(area);
-            assertEquals(0, area.scrollOffset(), "one row of 20 characters");
+            assertEquals(0, scroll.offset, "one row of 20 characters");
 
             area.size(120, 36);
             relayout(area);
-            assertEquals(40, area.scrollOffset(), "three rows now, and the caret is at the end of the last one");
+            assertEquals(40, scroll.offset, "three rows now, and the caret is at the end of the last one");
         }
 
         @Test

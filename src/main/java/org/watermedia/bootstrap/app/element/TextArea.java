@@ -23,14 +23,13 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_V;
-import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 
 /**
  * A multi-line text box that soft wraps its value to the box width, edits at a caret placed by click or keys and
  * scrolls to keep that caret in view, reporting every edit through {@code onChange}. ENTER breaks the line, CTRL+V
- * pastes, and CTRL+ENTER, TAB and ESC reach the screen. It has no selection, copy, cut or undo. As a
- * {@link #singleLine} box it holds one paragraph and hands every ENTER to the screen.
+ * pastes, and TAB and ESC reach the screen, which takes CTRL+ENTER before the box sees it. It has no selection, copy,
+ * cut or undo. As a {@link #singleLine} box it holds one paragraph and takes no ENTER.
  */
 public final class TextArea extends Element<TextArea> {
     private static final long BLINK_MS = 500L;
@@ -58,9 +57,7 @@ public final class TextArea extends Element<TextArea> {
     // INNER SIZE OF THE LAST LAYOUT (-1 = NONE YET); A BOX THAT CHANGES IT SHOWS THE CARET ROW AGAIN
     private int viewWidth = -1;
     private int viewport = -1;
-    // A CTRL+ENTER PRESS WENT TO THE SCREEN, SO ITS REPEATS AND RELEASE GO THERE TOO, EVEN WHEN CTRL LIFTS FIRST
-    private boolean submitting;
-    private final ScrollState scroll = new ScrollState();
+    private final ScrollState scroll;
     // WRAPPED ROWS, REBUILT ONLY WHEN THE VALUE, THE WIDTH, THE TEXT SCALE OR THE UI SCALE (WHICH SHIFTS THE GLYPH
     // ADVANCES) CHANGE
     private final List<Row> rows = new ArrayList<>();
@@ -68,10 +65,14 @@ public final class TextArea extends Element<TextArea> {
     private int wrapWidth = -1;
     private float wrapScale;
     private float wrapUi;
-    // TEXT METRICS: NULL MEASURES THROUGH ctx.text; HEADLESS TESTS (NO GLYPH ATLAS) PLUG FIXED ONES
-    Metrics metrics;
+    private final Metrics metrics; // NULL MEASURES THROUGH ctx.text
 
-    public TextArea() {
+    public TextArea() { this(null, new ScrollState()); }
+
+    // TEST SEAM: FIXED TEXT METRICS FOR HEADLESS TESTS (NO GLYPH ATLAS) AND THE SCROLL THEY READ
+    TextArea(final Metrics metrics, final ScrollState scroll) {
+        this.metrics = metrics;
+        this.scroll = scroll;
         this.width = MAX_PARENT;
         this.padding = Spacing.hv(10, 8);
     }
@@ -96,7 +97,7 @@ public final class TextArea extends Element<TextArea> {
         return this;
     }
 
-    /** Keeps the text to one paragraph: every line break set, pasted or already held becomes a space and ENTER reaches the screen. */
+    /** Keeps the text to one paragraph: every line break set, pasted or already held becomes a space and ENTER is not taken. */
     public TextArea singleLine(final boolean single) {
         this.singleLine = single;
         return this.value(this.value);
@@ -184,11 +185,8 @@ public final class TextArea extends Element<TextArea> {
         final boolean act = action != GLFW_RELEASE;
         switch (key) {
             case GLFW_KEY_ENTER, GLFW_KEY_KP_ENTER -> {
-                // A SINGLE-LINE BOX HAS NO LINE TO BREAK; ELSE CTRL+ENTER SUBMITS THE SCREEN, AND THE PRESS DECIDES FOR
-                // THE WHOLE KEYSTROKE
+                // A SINGLE-LINE BOX HAS NO LINE TO BREAK
                 if (this.singleLine) return false;
-                if (action == GLFW_PRESS) this.submitting = ctrl;
-                if (this.submitting) return false;
                 if (act && this.value.length() < this.maxLength) this.replace(this.caret, this.caret, "\n");
             }
             case GLFW_KEY_LEFT -> {
@@ -240,8 +238,6 @@ public final class TextArea extends Element<TextArea> {
     }
 
     // INTERNAL API
-
-    int scrollOffset() { return this.scroll.offset; }
 
     @Override
     protected void onUpdate() {

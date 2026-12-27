@@ -1905,8 +1905,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   - `NetworkServerTest.main` (`storage-lock`), `NetworkAPITest.main` (`host`), `FFmpegLogRoutingTest.main` (`exit`).
   - `PlatformSmokeTest` is a manual network harness with a `main`, not a JUnit test.
 - Test seams in main code (`// TEST SEAM:` package-private constructors): `OdyseePlatform`, `YouTubePlatform`,
-  `MediaDownloader(Executor, Path)`. ⚠ `TextArea.metrics`, `TextArea.Metrics` and `TextArea.scrollOffset()` are older
-  hooks that only `TextAreaTest` uses.
+  `MediaDownloader(Executor, Path)`, `TextArea(Metrics, ScrollState)`.
 - ⚠ Reflection by name: many tests read or reset private state through `getDeclaredField`/`getDeclaredMethod`
   (`NetworkAPI`, `NetworkServer`, `PlatformAPI`, `MRL`, `FFDecoder`, `FFMediaPlayer`, `TxMediaPlayer`, `ALEngine`,
   `GLEngine`, `VKEngine`, `RenderSystem`, `AppBootstrap`, `WaterMediaBinaries`), so a rename compiles and fails at
