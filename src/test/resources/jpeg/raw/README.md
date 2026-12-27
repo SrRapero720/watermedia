@@ -13,4 +13,4 @@ java src/test/tools/GenerateJpegReference.java src/test/resources/jpeg/7.jpg src
 | `7.jpg` | `c208d38fd565fac35f75684616ea90b8eacff7f5d6771ac4ad13cf1d03a36623` |
 | `7.pam` | `7f20cfef17914646a9fa44d94c1bb32a4a8a8d65a601b58e4d4752558155ef96` |
 
-`1.jpg` to `6.jpg` and their references predate this work; their original generator and version were not recorded. All six are progressive (SOF2), and `5.jpg` and `5.pam` are byte copies of `4.jpg` and `4.pam`.
+`1.jpg` to `4.jpg`, `6.jpg` and their references predate this work; their original generator and version were not recorded. All five are progressive (SOF2).

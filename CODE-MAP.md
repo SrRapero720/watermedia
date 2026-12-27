@@ -1934,7 +1934,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
     `connections`), `RtspOrigin` (RTSP camera that closes a silent session), `Origin` (one body under every path: ranges, an endless feed, `hold`/`release` to park requests).
   - Pixels and bytes: `YuvFrames`, `ImageBytes` (PNG/RIFF builders, bit writer), `PamImage`, `PixelDiff`,
     `FrameReplay`, `DdsFixture`, `Vp8BoolEncoder`, `RecordingBackend` (GPU-less `RenderBackend` that records calls).
-- Fixtures (`src/test/resources`): `gif/`, `jpeg/` (`1.jpg` to `6.jpg` progressive, `7.jpg` baseline 4:2:0,
+- Fixtures (`src/test/resources`): `gif/`, `jpeg/` (`1.jpg` to `4.jpg` and `6.jpg` progressive, `7.jpg` baseline 4:2:0,
   `raw/*.pam` references), `png/` (+`raw/`), `webp/{lossless,lossy,animated}`, `netpbm/`, `svg/` (+`png/` renders),
   `mp4/fibonaccisongh264.mp4`, `m3u/iptv_sample.m3u8`, `pentest/{dds,gif,jpeg,netpbm,png,svg,webp}`, `log4j2.xml`.
   `src/test/tools/GeneratePngReference.java` and `GenerateJpegReference.java` write the references (Java source

@@ -56,7 +56,6 @@ public class JpegTest {
             new Fixture(2, "progressive 4:2:0 EXIF", PixelFormat.BGRA),
             new Fixture(3, "progressive 4:2:2", PixelFormat.BGRA),
             new Fixture(4, "progressive 4:4:4", PixelFormat.BGRA),
-            new Fixture(5, "progressive 4:4:4, byte copy of 4", PixelFormat.BGRA),
             new Fixture(6, "progressive 4:2:0, partial MCUs", PixelFormat.BGRA),
             BASELINE);
 
