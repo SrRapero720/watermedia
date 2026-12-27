@@ -358,8 +358,9 @@ tasks.register('announceDiscord') {
     }
 }
 
+// The FFmpeg bindings carry the Javadoc the JavaCPP parser takes from the FFmpeg headers.
 def inventorySources = files(['src', 'binaries/src', 'binaries/tools', 'modloaders/src'].collect {
-    fileTree(dir: it, include: '**/*.java')
+    fileTree(dir: it, include: '**/*.java', exclude: '**/natives/ffmpeg/**')
 })
 def inventoryRoot = layout.projectDirectory.asFile.toPath()
 def inventoryPackages = public_packages.split(',')*.trim() as Set
