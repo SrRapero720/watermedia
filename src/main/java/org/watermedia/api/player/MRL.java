@@ -203,7 +203,7 @@ public final class MRL {
         synchronized (current) {
             return current.loaded.compute(uri, (key, existing) -> {
                 if (existing != null) {
-                    if (existing.status() == Status.EXPIRED) existing.reload();
+                    if (existing.status() == Status.EXPIRED || existing.unblocked()) existing.reload();
                     return existing;
                 }
                 final MRL mrl = new MRL(key, current);
@@ -242,6 +242,18 @@ public final class MRL {
             this.status = Status.BLOCKED;
         }
         LOGGER.warn(IT, "Blocked {}: {}", this.uri, refusal.getMessage());
+    }
+
+    // WHETHER THE SETTING THAT BLOCKED THIS LINK LETS IT THROUGH NOW
+    private boolean unblocked() {
+        if (this.status != Status.BLOCKED) return false;
+        if (this.exception instanceof MatureContentException) return WaterMediaConfig.platforms.allowMatureContent;
+        try {
+            MediaPlayer.checkSite(this.uri);
+            return true;
+        } catch (final BlacklistException | WhitelistException refusal) {
+            return false;
+        }
     }
 
     // RELABELS THE UNKNOWN QUALITY OF SOURCE sourceIndex AS to ONCE A PLAYER DECODED THE REAL SIZE OF uri; TRUE ALSO WHEN AN EARLIER

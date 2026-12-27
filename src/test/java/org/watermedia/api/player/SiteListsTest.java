@@ -11,10 +11,12 @@ import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.function.Executable;
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
+import org.watermedia.api.platform.MatureContentException;
 import org.watermedia.api.platform.Platform;
 import org.watermedia.api.platform.Platform.Quality;
 import org.watermedia.api.platform.Platform.Source;
 import org.watermedia.api.platform.PlatformAPI;
+import org.watermedia.api.platform.PlatformException;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.MediaType;
 import org.watermedia.test.support.Fixtures;
@@ -1018,6 +1020,53 @@ public class SiteListsTest {
                 final MediaPlayer player = PlayerAPI.player(mrl, PlayerAPI::headlessEngine, () -> null);
                 assertNotNull(player, "the reloaded MRL gets its player");
                 player.release();
+            }
+        }
+
+        @Test
+        @DisplayName("A blocked link loads by itself the next time it is asked for once the lists let it through, and not before")
+        void blockedLinkComesBackByItself() {
+            final AtomicInteger requests = new AtomicInteger();
+            try (final LocalHttp origin = picture(requests)) {
+                final URI link = origin.uri("/site-lists/unblocked.png");
+                blacklist(link.getHost());
+                final MRL mrl = settled(link);
+                assertSame(MRL.Status.BLOCKED, mrl.status());
+                assertSame(MRL.Status.BLOCKED, settled(link).status(), "the list still forbids it");
+                assertEquals(0, requests.get(), "no request reached the origin");
+
+                WaterMediaConfig.player.blacklist.enable = false;
+                assertSame(mrl, loaded(link));
+            }
+        }
+
+        @Test
+        @DisplayName("A link blocked as mature content loads by itself once the host allows it")
+        void matureLinkComesBackByItself() {
+            final boolean allowed = WaterMediaConfig.platforms.allowMatureContent;
+            final URI link = URI.create("watertest://mature/" + System.nanoTime());
+            final Platform platform = new Platform() {
+                @Override
+                public String name() { return "Site Lists Mature Test"; }
+
+                @Override
+                public Resolution resolve(final URI uri) throws PlatformException {
+                    if (!link.equals(uri)) return null;
+                    if (!WaterMediaConfig.platforms.allowMatureContent) throw new MatureContentException("Site Lists Mature Test", "blocked");
+                    return new Resolution(null, List.of(image(Fixtures.fileUri(Fixtures.PNG_STATIC))));
+                }
+            };
+            PlatformAPI.register(platform);
+            try {
+                WaterMediaConfig.platforms.allowMatureContent = false;
+                final MRL mrl = settled(link);
+                assertSame(MRL.Status.BLOCKED, mrl.status());
+                assertSame(MRL.Status.BLOCKED, settled(link).status());
+                WaterMediaConfig.platforms.allowMatureContent = true;
+                assertSame(mrl, loaded(link));
+            } finally {
+                WaterMediaConfig.platforms.allowMatureContent = allowed;
+                PlatformAPI.unregister(platform);
             }
         }
 

@@ -1070,7 +1070,8 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   `player.whitelist` by the host it was written with, never by the hosts a platform, playlist or redirect leads to.
   - Callers: `MRL.doLoad` before `PlatformAPI.fetch` (no request reaches a refused site) and the player constructor
     again (the config can change after an MRL resolved), where a refusal calls `MRL.block` and throws
-    (`ERR_PLAYER_SITE_BLOCKED`), so `PlayerAPI.player` returns null.
+    (`ERR_PLAYER_SITE_BLOCKED`). `PlayerAPI.player` asks first (`refuse(mrl)`) and returns null before it makes engines.
+  - `MRL.get` reloads a BLOCKED MRL once the list (or `allowMatureContent`) that blocked it lets it through.
   - The blacklist wins: `BlacklistException` (`ERR_PLAYER_SITE_FORBIDDEN`), then `WhitelistException`
     (`ERR_PLAYER_SITE_NOT_ALLOWED`), both `IOException`s. A list is on with `enable` and something to judge by.
   - `water://global` always passes. `trustLocal` covers the rest of `water://`, `file:` without a host, `localhost`,
