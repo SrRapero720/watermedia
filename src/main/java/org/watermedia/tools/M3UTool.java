@@ -5,6 +5,7 @@ import org.apache.logging.log4j.MarkerManager;
 import org.watermedia.WaterMedia;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.NetRequest;
+import org.watermedia.api.util.Track;
 
 import java.io.IOException;
 import java.net.URI;
@@ -17,8 +18,8 @@ import static org.watermedia.WaterMedia.LOGGER;
 /**
  * Parser of the M3U family: {@link #parse(String, URI)} classifies a body as an HLS {@link Master} (variant ladder), an
  * HLS {@link Media} playlist (segments, live or VOD) or a flat {@link Iptv} catalog, in that order of precedence.
- * {@link #parse} and {@link #fetch} throw {@link IOException} naming the source and the defect; {@link #qualities}
- * never throws and falls back to the raw URL. Entry URLs come back absolute; malformed ones and local files or
+ * {@link #parse} and {@link #fetch} throw {@link IOException} naming the source and the defect; {@link #master}
+ * never throws and answers null instead. Entry URLs come back absolute; malformed ones and local files or
  * archives named by a remote playlist are skipped.
  */
 public final class M3UTool {
@@ -72,21 +73,21 @@ public final class M3UTool {
                 + " due to unknown shape, it has #EXTM3U but none of #EXT-X-STREAM-INF (master), #EXT-X-* (media) or #EXTINF (iptv)");
     }
 
-    /** Returns the variants of an HLS master fetched with the stream's {@code headers}, or one variant of {@code source} itself for a media playlist or any failure; never throws. */
-    public static List<Variant> qualities(final URI source, final HttpHeaders headers) {
+    /** Returns the HLS master at {@code source}, fetched with the stream's {@code headers}, or null for a media playlist or any failure; never throws. */
+    public static Master master(final URI source, final HttpHeaders headers) {
         try {
             final Playlist playlist = fetch(source, headers);
             if (playlist instanceof final Master master && !master.variants().isEmpty()) {
                 LOGGER.debug(IT, "Successfully resolved {} HLS rendition(s) from master {}", master.variants().size(), source);
-                return master.variants();
+                return master;
             }
             if (playlist instanceof Iptv)
                 LOGGER.warn(IT, "Expected an HLS stream but {} is an IPTV playlist; falling back to the raw URL", source);
             // MEDIA PLAYLIST, OR MASTER WITH NO USABLE VARIANTS: THE URL ITSELF IS THE ONLY QUALITY
-            return List.of(Variant.self(source));
+            return null;
         } catch (final IOException e) {
             LOGGER.warn(IT, "Failed to resolve HLS qualities for {}; falling back to the raw URL", source, e);
-            return List.of(Variant.self(source));
+            return null;
         }
     }
 
@@ -321,6 +322,30 @@ public final class M3UTool {
     /** HLS master playlist: a quality ladder ({@code variants}) plus alternate {@code renditions}. */
     public record Master(URI source, int version, List<Variant> variants, List<Rendition> renditions) implements Playlist {
         @Override public String kind() { return "master"; }
+
+        /** Returns the variants with a resolution, which leaves out audio-only and untagged ones. */
+        public List<Variant> ladder() {
+            return this.variants.stream().filter(v -> v.width() > 0 || v.height() > 0).toList();
+        }
+
+        /** Returns the separate audio of the {@link #ladder()}, the default one first; empty when the variants carry the sound themselves. */
+        public List<Track> audioTracks() {
+            // EACH GROUP HOLDS THE SAME LANGUAGES AT ANOTHER BITRATE: THE ONE OF THE BEST VARIANT SERVES THEM ALL
+            Variant best = null;
+            for (final Variant v: this.ladder())
+                if (v.audioGroup() != null && (best == null || v.bandwidth() > best.bandwidth())) best = v;
+            if (best == null) return List.of();
+            final List<Track> tracks = new ArrayList<>();
+            for (final Rendition r: this.renditions) {
+                if (!"AUDIO".equalsIgnoreCase(r.type()) || !best.audioGroup().equals(r.groupId())) continue;
+                // A RENDITION WITHOUT A URL IS THE SOUND INSIDE THE VARIANTS, WHICH ONLY PLAYS WHILE NO SEPARATE TRACK TAKES ITS PLACE
+                if (r.uri() == null) return List.of();
+                final Track track = new Track(r.name().isBlank() ? null : r.name(), r.language(), r.uri());
+                if (r.preferred()) tracks.add(0, track);
+                else tracks.add(track);
+            }
+            return tracks;
+        }
     }
 
     /** HLS media playlist: ordered {@code segments} plus live/VOD timing metadata. */
@@ -337,12 +362,7 @@ public final class M3UTool {
     // NESTED TYPES: DATA RECORDS
     /** One rendition of a {@link Master}'s quality ladder. URL is absolute. */
     public record Variant(URI uri, long bandwidth, int width, int height, double fps,
-                          String codecs, String videoGroup, String audioGroup, String name) {
-        /** A metadata-less variant that just points at a stream URL (media playlist / fallback). */
-        public static Variant self(final URI uri) {
-            return new Variant(uri, 0L, 0, 0, 0d, null, null, null, null);
-        }
-    }
+                          String codecs, String videoGroup, String audioGroup, String name) {}
 
     /** One segment of a {@link Media} playlist. URL is absolute. */
     public record Segment(URI uri, double duration, String title, long sequence, String dateTime) {}

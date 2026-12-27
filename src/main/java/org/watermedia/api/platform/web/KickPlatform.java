@@ -83,7 +83,7 @@ public final class KickPlatform implements Platform {
                 LOGGER.warn(IT, "Kick channel '{}' is live but reports no session_title", slug);
 
             final HttpHeaders headers = HttpHeaders.defaults(uri);
-            final List<Quality> variants = WebRequests.hls(playback, headers);
+            final WebRequests.Ladder ladder = WebRequests.hls(playback, headers);
 
             // THE STREAM TITLE IS THE CONTENT; THE STREAMER IS ITS AUTHOR
             final Metadata metadata = new Metadata(
@@ -93,11 +93,11 @@ public final class KickPlatform implements Platform {
                     0,
                     username);
 
-            LOGGER.debug(IT, "Kick resolved live channel '{}' with {} variant(s)", slug, variants.size());
+            LOGGER.debug(IT, "Kick resolved live channel '{}' with {} variant(s)", slug, ladder.qualities().size());
             final var entry = new Source(MediaType.VIDEO, channel.user != null ? DataTool.uri(channel.user.profilePic) : null, metadata,
                     headers,
-                    variants,
-                    null, null);
+                    ladder.qualities(),
+                    ladder.audioTracks(), null);
             return new Resolution(Instant.now().plus(PLAYLIST_TTL), entry);
         }
 
@@ -125,7 +125,7 @@ public final class KickPlatform implements Platform {
 
         // THE LADDER COMES FROM THE VOD'S PLAYBACK URL, NOT THE PAGE URI
         final HttpHeaders headers = HttpHeaders.defaults(uri);
-        final List<Quality> vodVariants = WebRequests.hls(playback, headers);
+        final WebRequests.Ladder vodLadder = WebRequests.hls(playback, headers);
 
         // KICK REPORTS THE VOD duration IN MILLISECONDS ALREADY
         final Metadata vodMetadata = new Metadata(
@@ -135,13 +135,13 @@ public final class KickPlatform implements Platform {
                 Math.max(0L, video.livestream.duration),
                 username);
 
-        LOGGER.debug(IT, "Kick resolved VOD '{}' with {} variant(s)", id, vodVariants.size());
+        LOGGER.debug(IT, "Kick resolved VOD '{}' with {} variant(s)", id, vodLadder.qualities().size());
         final var entry = new Source(MediaType.VIDEO,
                 user != null ? DataTool.uri(user.profilePic) : null,
                 vodMetadata,
                 headers,
-                vodVariants,
-                null, null);
+                vodLadder.qualities(),
+                vodLadder.audioTracks(), null);
         return new Resolution(Instant.now().plus(PLAYLIST_TTL), entry);
     }
 
@@ -193,13 +193,13 @@ public final class KickPlatform implements Platform {
 
         // CLIP URL MAY BE A DIRECT FILE (mp4/webm) OR AN M3U8 PLAYLIST
         final HttpHeaders headers = HttpHeaders.defaults(uri);
-        final List<Quality> variants;
+        final WebRequests.Ladder ladder;
         final String clipPath = clipUrl.getPath();
         if (clipPath != null && clipPath.toLowerCase(Locale.ROOT).endsWith(".m3u8")) {
-            variants = WebRequests.hls(clipUrl, headers);
+            ladder = WebRequests.hls(clipUrl, headers);
         } else {
             LOGGER.debug(IT, "Kick clip '{}' is a direct file: {}", clipId, clipUrl);
-            variants = List.of(new Quality(clipUrl, 0, 0));
+            ladder = WebRequests.ladder(clipUrl, null);
         }
 
         final Metadata metadata = new Metadata(
@@ -209,11 +209,11 @@ public final class KickPlatform implements Platform {
                 (long) Math.max(0f, clip.duration * 1_000f),
                 clip.creator != null ? clip.creator.username : null);
 
-        LOGGER.debug(IT, "Kick resolved clip '{}' with {} variant(s)", clipId, variants.size());
+        LOGGER.debug(IT, "Kick resolved clip '{}' with {} variant(s)", clipId, ladder.qualities().size());
         final var entry = new Source(MediaType.VIDEO, DataTool.uri(clip.thumbnail), metadata,
                 headers,
-                variants,
-                null, null);
+                ladder.qualities(),
+                ladder.audioTracks(), null);
         // A CLIP FILE IS SERVED FROM THE CDN; ONLY A SIGNED URL CARRIES AN EXPIRY
         return new Resolution(DataTool.expiry(clipUrl), entry);
     }

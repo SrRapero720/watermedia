@@ -166,8 +166,9 @@ public final class BlueskyPlatform implements Platform {
             }
         }
 
+        final WebRequests.Ladder ladder = WebRequests.hls(playlistUri, headers);
         entries.add(new Source(MediaType.VIDEO, DataTool.uri(str(embedView, "thumbnail")), metadata(postCtx, "Bluesky video #" + postId),
-                headers, WebRequests.hls(playlistUri, headers), null, subtitleTracks.isEmpty() ? null : subtitleTracks));
+                headers, ladder.qualities(), ladder.audioTracks(), subtitleTracks.isEmpty() ? null : subtitleTracks));
     }
 
     private static void extractImages(final List<Source> entries, final JsonObject postCtx, final JsonObject embedView,

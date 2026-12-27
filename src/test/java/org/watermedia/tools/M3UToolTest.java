@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.watermedia.WaterMedia;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.NetRequest;
+import org.watermedia.api.util.Track;
 import org.watermedia.test.support.LocalHttp;
 import org.watermedia.test.support.LogCapture;
 import org.watermedia.tools.M3UTool.Channel;
@@ -463,6 +464,40 @@ public class M3UToolTest {
                 stream.m3u8
                 """;
             assertEquals("stereo", assertInstanceOf(Master.class, M3UTool.parse(content, URI.create(BASE + "test.m3u8"))).variants().get(0).audioGroup());
+        }
+
+        @Test
+        @DisplayName("The separate audio of a master is the group of its best variant, the default first, and the ladder leaves audio-only variants out")
+        void separateAudio() throws IOException {
+            final String content = """
+                #EXTM3U
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="low",NAME="English",LANGUAGE="en",DEFAULT=YES,URI="low_en.m3u8"
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="high",NAME="Spanish",LANGUAGE="es",DEFAULT=NO,URI="high_es.m3u8"
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="high",NAME="English",LANGUAGE="en",DEFAULT=YES,URI="high_en.m3u8"
+                #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="high",NAME="English",LANGUAGE="en",URI="subs.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360,AUDIO="low"
+                360p.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,AUDIO="high"
+                1080p.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=128000,AUDIO="high"
+                audio.m3u8
+                """;
+            final Master master = assertInstanceOf(Master.class, M3UTool.parse(content, URI.create(BASE + "test.m3u8")));
+            assertEquals(List.of(360, 1080), master.ladder().stream().map(Variant::height).toList());
+            assertEquals(List.of(new Track("English", "en", URI.create(BASE + "high_en.m3u8")), new Track("Spanish", "es", URI.create(BASE + "high_es.m3u8"))), master.audioTracks());
+        }
+
+        @Test
+        @DisplayName("A group with a rendition inside its variants has no separate audio, as the variants play it themselves")
+        void audioInsideTheVariants() throws IOException {
+            final String content = """
+                #EXTM3U
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",LANGUAGE="en",DEFAULT=YES
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Commentary",LANGUAGE="en",URI="commentary.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360,AUDIO="a"
+                360p.m3u8
+                """;
+            assertEquals(List.of(), assertInstanceOf(Master.class, M3UTool.parse(content, URI.create(BASE + "test.m3u8"))).audioTracks());
         }
 
         @Test

@@ -5,6 +5,7 @@ import org.watermedia.api.platform.Platform.Quality;
 import org.watermedia.api.platform.PlatformException;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.NetRequest;
+import org.watermedia.api.util.Track;
 import org.watermedia.tools.DataTool;
 import org.watermedia.tools.M3UTool;
 
@@ -62,17 +63,20 @@ final class WebRequests {
     }
 
     // BEST-EFFORT HLS LADDER OF playlist, FETCHED WITH THE HEADERS ITS SOURCE CARRIES; NEVER THROWS
-    static List<Quality> hls(final URI playlist, final HttpHeaders headers) {
-        return qualities(playlist, M3UTool.qualities(playlist, headers));
+    static Ladder hls(final URI playlist, final HttpHeaders headers) {
+        return ladder(playlist, M3UTool.master(playlist, headers));
     }
 
     // RENDITIONS WITHOUT A RESOLUTION (AUDIO-ONLY OR UNTAGGED) ARE DROPPED; A LADDER LEFT EMPTY FALLS BACK TO THE
-    // PLAYLIST ITSELF SO FFmpeg PICKS THE VARIANT
-    static List<Quality> qualities(final URI playlist, final List<M3UTool.Variant> variants) {
-        final List<Quality> out = new ArrayList<>(variants.size());
-        for (final M3UTool.Variant v: variants)
-            if (v.width() > 0 || v.height() > 0) out.add(new Quality(v.uri(), v.width(), v.height(), (float) v.fps()));
-        if (out.isEmpty()) out.add(new Quality(playlist, 0, 0));
-        return out;
+    // PLAYLIST ITSELF SO FFmpeg PICKS THE VARIANT AND ITS SOUND
+    static Ladder ladder(final URI playlist, final M3UTool.Master master) {
+        final List<Quality> out = new ArrayList<>();
+        if (master != null)
+            for (final M3UTool.Variant v: master.ladder()) out.add(new Quality(v.uri(), v.width(), v.height(), (float) v.fps()));
+        return out.isEmpty() ? new Ladder(List.of(new Quality(playlist, 0, 0)), List.of()) : new Ladder(out, master.audioTracks());
     }
+
+    // NESTED TYPES
+    // WHAT A SOURCE TAKES FROM AN HLS PLAYLIST: ITS QUALITIES AND THE AUDIO THE MASTER KEEPS APART FROM THEM
+    record Ladder(List<Quality> qualities, List<Track> audioTracks) {}
 }

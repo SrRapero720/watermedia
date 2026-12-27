@@ -115,10 +115,10 @@ public final class OdyseePlatform implements Platform {
                 try { postedAt = Instant.parse(start); }
                 catch (final DateTimeParseException e) { LOGGER.warn(IT, "Odysee unparseable live start '{}' for {}", start, claimUri, e); }
             }
-            final List<Quality> variants = WebRequests.hls(playlist, headers);
-            LOGGER.debug(IT, "Odysee resolved live {} with {} variant(s)", claimUri, variants.size());
+            final WebRequests.Ladder ladder = WebRequests.hls(playlist, headers);
+            LOGGER.debug(IT, "Odysee resolved live {} with {} variant(s)", claimUri, ladder.qualities().size());
             final Metadata metadata = new Metadata(title, str(value, "description"), postedAt, 0, author);
-            return new Resolution(Instant.now().plus(LIVE_TTL), new Source(MediaType.VIDEO, thumbnail, metadata, headers, variants, null, null));
+            return new Resolution(Instant.now().plus(LIVE_TTL), new Source(MediaType.VIDEO, thumbnail, metadata, headers, ladder.qualities(), ladder.audioTracks(), null));
         }
 
         final String streamType = str(value, "stream_type");

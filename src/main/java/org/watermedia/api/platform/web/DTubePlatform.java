@@ -15,7 +15,6 @@ import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
-import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -75,10 +74,10 @@ public final class DTubePlatform implements Platform {
             final long duration = DataTool.parseLong(extract(html, DURATION), 0L) * 1_000L;
             final Metadata metadata = new Metadata(title, description, publishedAt, duration, extract(html, USERNAME));
             // THE CDN CHECKS THE PLAYLIST REQUEST WITH THE SAME BROWSER HEADERS AS THE MEDIA ONE
-            final List<Quality> variants = WebRequests.hls(hlsUri, headers);
+            final WebRequests.Ladder ladder = WebRequests.hls(hlsUri, headers);
 
-            LOGGER.debug(IT, "D.tube resolved '{}' with {} variant(s) for {}", title, variants.size(), uri);
-            final var entry = new Source(MediaType.VIDEO, thumbnail, metadata, headers, variants, null, null);
+            LOGGER.debug(IT, "D.tube resolved '{}' with {} variant(s) for {}", title, ladder.qualities().size(), uri);
+            final var entry = new Source(MediaType.VIDEO, thumbnail, metadata, headers, ladder.qualities(), ladder.audioTracks(), null);
             return new Resolution(Instant.now().plus(TTL), entry);
         } catch (final PlatformException e) {
             throw e;

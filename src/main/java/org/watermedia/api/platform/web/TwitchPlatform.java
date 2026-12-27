@@ -215,12 +215,12 @@ public final class TwitchPlatform implements Platform {
         if (apiAnswered && !mwt.online()) throw new PlatformException(NAME, DataTool.errCode(WaterMedia.ERR_TWITCH_OFFLINE) + "Failed to resolve streamer '" + channel + "', it is offline");
 
         final HttpHeaders headers = HttpHeaders.defaults(URI.create(SITE));
-        final List<Quality> variants = WebRequests.hls(playlist(channel, false), headers);
+        final WebRequests.Ladder ladder = WebRequests.hls(playlist(channel, false), headers);
 
-        LOGGER.debug(IT, "Twitch resolved stream '{}' with {} variant(s)", channel, variants.size());
+        LOGGER.debug(IT, "Twitch resolved stream '{}' with {} variant(s)", channel, ladder.qualities().size());
         return new Resolution(Instant.now().plus(TTL),
                 new Source(MediaType.VIDEO, mwt != null ? mwt.thumbnail() : null, mwt != null ? mwt.metadata() : null,
-                        headers, variants, null, null));
+                        headers, ladder.qualities(), ladder.audioTracks(), null));
     }
 
     private Resolution resolveVod(final String vodId) throws IOException {
@@ -230,7 +230,7 @@ public final class TwitchPlatform implements Platform {
         final HttpHeaders headers = HttpHeaders.defaults(URI.create(SITE));
         final URI master = playlist(vodId, true);
         final M3UTool.Playlist playlist = M3UTool.fetch(master, headers);
-        final List<Quality> variants = WebRequests.qualities(master, playlist instanceof final M3UTool.Master m ? m.variants() : List.of());
+        final WebRequests.Ladder ladder = WebRequests.ladder(master, playlist instanceof final M3UTool.Master m ? m : null);
 
         MetadataWithThumbnail mwt = null;
         try {
@@ -240,10 +240,10 @@ public final class TwitchPlatform implements Platform {
             LOGGER.warn(IT, "Twitch failed to fetch VOD metadata for '{}'; resolving without it", vodId, e);
         }
 
-        LOGGER.debug(IT, "Twitch resolved VOD '{}' with {} variant(s)", vodId, variants.size());
+        LOGGER.debug(IT, "Twitch resolved VOD '{}' with {} variant(s)", vodId, ladder.qualities().size());
         return new Resolution(Instant.now().plus(TTL),
                 new Source(MediaType.VIDEO, mwt != null ? mwt.thumbnail() : null, mwt != null ? mwt.metadata() : null,
-                        headers, variants, null, null));
+                        headers, ladder.qualities(), ladder.audioTracks(), null));
     }
 
     private Resolution resolveClip(final String slug) throws IOException {

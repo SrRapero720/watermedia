@@ -8,6 +8,7 @@ import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.Metadata;
 import org.watermedia.api.util.NetRequest;
 import org.watermedia.api.util.HttpHeaders;
+import org.watermedia.api.util.Track;
 import org.watermedia.tools.DataTool;
 
 import java.net.URI;
@@ -56,8 +57,10 @@ public final class MedalPlatform implements Platform {
         // FALLS BACK TO THE MASTER URL ITSELF SO FFmpeg CAN STILL PROBE IT
         final HttpHeaders headers = HttpHeaders.defaults(uri);
         final URI hls = DataTool.uri(content.contentUrlHls);
-        final List<Quality> variants = hls == null ? new ArrayList<>() : new ArrayList<>(WebRequests.hls(hls, headers));
+        final WebRequests.Ladder ladder = hls == null ? null : WebRequests.hls(hls, headers);
+        final List<Quality> variants = ladder == null ? new ArrayList<>() : new ArrayList<>(ladder.qualities());
         variants.removeIf(q -> privacyProtected(q.uri()));
+        final List<Track> audioTracks = variants.isEmpty() ? null : ladder.audioTracks();
         // FALLBACK: A PROGRESSIVE SOURCE MP4 FOR CLIPS MEDAL NEVER PACKAGED AS HLS (CARRIES REAL SOURCE DIMENSIONS)
         if (variants.isEmpty()) {
             final URI progressive = DataTool.uri(content.contentUrl);
@@ -92,7 +95,7 @@ public final class MedalPlatform implements Platform {
         final var entry = new Source(MediaType.VIDEO, thumbnail, metadata,
                 headers,
                 variants,
-                null, null);
+                audioTracks, null);
         return new Resolution(expires, entry);
     }
 

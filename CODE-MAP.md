@@ -132,7 +132,7 @@ Where to look (task → section → entry point):
 | Restrict which sites play | §7.1, §14 | `MediaPlayer.checkSite`, `player.whitelist` / `player.blacklist` |
 | HTTP request, download, redirects | §10 | `NetRequest`, `HttpHeaders.defaults` |
 | Upload a file to the WaterMedia file server | §10 | `NetworkAPI.upload` → `UploadStatus.uri()` |
-| Parse M3U, HLS or IPTV playlists | §11 | `M3UTool.parse` / `fetch` / `qualities` |
+| Parse M3U, HLS or IPTV playlists | §11 | `M3UTool.parse` / `fetch` / `master` |
 | Pixel buffers: blend, scale, orient, premultiply | §11 | `DataTool.blendOver` / `scaleArea` / `orient` / `premultiply` |
 | FFmpeg ↔ engine formats and native errors | §11 | `FFTool.pixels` / `avPixelFormat` / `sampleType` / `failure` |
 | Threads, digests, bounded reads, shader includes | §11 | `ThreadTool.workerFactory`, `IOTool.sha256` / `readLimited` / `shader` |
@@ -1386,7 +1386,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   `location(URI)` is the reusable translator.
 - `web/WebRequests` (package-private): `fetchJson(NAME, uri|NetRequest, Class)` (status and body errors →
   `PlatformException`), `follow(URI)` (short links), `hls(playlist, headers)` (best-effort ladder via
-  `M3UTool.qualities`), `qualities(playlist, variants)` (drops audio-only, fallback `Quality(playlist,0,0)`),
+  `M3UTool.master`), `ladder(playlist, master)` → `Ladder(qualities, audioTracks)` (fallback `Quality(playlist,0,0)`),
   `hostMatches(host, suffixes...)` (dot-boundary suffixes).
 - ↪ Handler style (mirror `KickPlatform` or `TwitchPlatform`): `public final class XPlatform implements Platform`
   with `NAME`, `IT` and Gson-bound private records last. DEBUG logs each request, the raw parsed values and the
@@ -1553,7 +1553,8 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 - `JSONTool`: shared Gson, `parse(JsonElement|String, Class)`, `write`, never-throwing accessors `obj(root,
   keys...)`, `arr`, `str`, `num`, `bool`, `intOr`, `longOr`.
 - `M3UTool`: `parse(raw, source)` → sealed `Playlist` (`Master(variants, renditions)`, `Media(segments, live, vod,
-  ...)`, `Iptv(channels)`), `fetch(uri[, headers])`, `qualities(uri, headers)` (never throws), records `Variant`,
+  ...)`, `Iptv(channels)`), `fetch(uri[, headers])`, `master(uri, headers)` (null without one, never throws), `Master.ladder()` and
+  `Master.audioTracks()` (the audio group of the best variant, empty when a variant carries it), records `Variant`,
   `Segment`, `Rendition`, `Channel`. ⚠ `resolve` takes entries relative to the source and refuses `jar:` and
   `water:`, and `file:` unless the playlist itself is a `file:`.
 - `ThreadTool`: `thread(name, task)` (daemon, `name-N`), `factory(name, priority)`, `workerFactory(name, priority)`
