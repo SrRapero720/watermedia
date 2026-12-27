@@ -123,6 +123,9 @@ public final class PlayerAPI extends WaterMedia.Module {
             return null;
         }
 
+        // THE PLAYER JUDGES THE LINK AGAIN, BUT A REFUSED ONE MUST NOT CREATE ENGINES ONLY TO FREE THEM. THE MRL LOGS THE REFUSAL
+        if (MediaPlayer.refuse(mrl) != null) return null;
+
         if (source.type() == MediaType.UNKNOWN) LOGGER.warn(IT, "Creating a media player for an unknown media type: {}", source);
 
         // MATERIALIZE ENGINES OUTSIDE THE PLAYER CTOR SO A THROW CAN'T LEAK GL/AL STATE ON RETRIES

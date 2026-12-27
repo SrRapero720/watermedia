@@ -11,6 +11,8 @@ import org.watermedia.api.util.MediaQuality;
 import org.watermedia.tools.DataTool;
 import org.watermedia.tools.ThreadTool;
 
+import java.io.IOException;
+import java.math.BigInteger;
 import java.net.IDN;
 import java.net.Inet6Address;
 import java.net.InetAddress;
@@ -152,12 +154,8 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         WaterMedia.checkIsClientSideOrThrow(this.getClass());
         if (mrl == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PLAYER_NULL_MRL) + "Failed to create the MediaPlayer due to null MRL");
         // THE SITE LISTS MAY HAVE CHANGED SINCE THE MRL RESOLVED, SO THE LINK IS JUDGED AGAIN BEFORE IT PLAYS
-        try {
-            checkSite(mrl.uri());
-        } catch (final BlacklistException | WhitelistException refusal) {
-            mrl.block(refusal);
-            throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_PLAYER_SITE_BLOCKED) + "Failed to create the MediaPlayer due to a blocked site: " + mrl.uri(), refusal);
-        }
+        final IOException refusal = refuse(mrl);
+        if (refusal != null) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_PLAYER_SITE_BLOCKED) + "Failed to create the MediaPlayer due to a blocked site: " + mrl.uri(), refusal);
         final MRL.Source resolved = mrl.source(sourceIndex);
         if (resolved == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PLAYER_SOURCE_UNAVAILABLE) + "Failed to create the MediaPlayer due to unavailable source: index " + sourceIndex);
         if (gfx == null && sfx == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PLAYER_NULL_ENGINES) + "Failed to create the MediaPlayer due to null GFX and SFX engines");
@@ -1077,6 +1075,17 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         if (trustLocal && local) return;
         if (host != null && !disguised && listed(host, allowed)) return;
         throw new WhitelistException(DataTool.errCode(WaterMedia.ERR_PLAYER_SITE_NOT_ALLOWED) + "Failed to resolve " + uri + ", the site is not allowed");
+    }
+
+    // JUDGES THE LINK OF A RESOLVED MRL AGAIN AND BLOCKS THE MRL WHEN THE SITE LISTS REFUSE IT; NULL WHEN IT PLAYS
+    static IOException refuse(final MRL mrl) {
+        try {
+            checkSite(mrl.uri());
+            return null;
+        } catch (final BlacklistException | WhitelistException refusal) {
+            mrl.block(refusal);
+            return refusal;
+        }
     }
 
     // THE HOST OF A LINK IN THE ONE FORM THE SITE LISTS COMPARE: LOWERCASE ASCII WITHOUT PORT, USER, BRACKETS OR TRAILING

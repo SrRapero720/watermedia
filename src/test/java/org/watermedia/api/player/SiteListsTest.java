@@ -955,7 +955,7 @@ public class SiteListsTest {
                 final MRL second = loaded(origin.uri("/site-lists/revalidated-ctor.png"));
                 whitelist(false, "youtube.com");
 
-                // THROUGH THE API: NO PLAYER, AND THE ENGINE MADE FOR IT IS RELEASED
+                // THROUGH THE API: NO PLAYER, AND NO ENGINE IS MADE FOR IT
                 final HeadlessGFXEngine[] made = new HeadlessGFXEngine[1];
                 final MediaPlayer player = PlayerAPI.player(first, () -> made[0] = PlayerAPI.headlessEngine(), () -> null);
                 if (player != null) player.release();
@@ -966,7 +966,7 @@ public class SiteListsTest {
                 assertEquals("(wm_err:1150) Failed to resolve " + first.uri() + ", the site is not allowed", refusal.getMessage());
                 assertNull(first.source(0));
                 assertEquals(0, first.sourceCount());
-                assertTrue(made[0] == null || made[0].released(), "the engine made for the refused player is released");
+                assertNull(made[0], "no engine is made for a refused player");
                 assertSame(MRL.Status.LOADED, second.status(), "a refusal blocks only the MRL it judged");
 
                 // THROUGH THE CONSTRUCTOR: A CODED IllegalStateException CAUSED BY THE REFUSAL
