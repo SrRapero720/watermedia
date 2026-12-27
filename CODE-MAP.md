@@ -1221,7 +1221,8 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 - `read(uri, headers, accept, maxBytes, enabled)` → `CachedBytes(bytes, contentType, cached, expiresAt)`.
   `readFile(...)` → `CachedFile(path, cached, contentType)` or null for playlists, non-HTTP, uncacheable headers or
   a disabled cache. A bounded fetch fails (the caller then streams directly) without `Content-Length`, over
-  `maxBytes`, on ICY streams or on a body shorter than its length.
+  `maxBytes`, on ICY streams or on a body shorter than its length. The first two and ICY are remembered (`refused`, the
+  last 256) and answer null without another request until the limit grows.
 - Key = SHA-256 of the URI + header lines. Expiry from `Cache-Control`/`Pragma`/`Expires`, else `DEFAULT_TTL_MS=7
   days`. Access-ordered LRU evicted to `player.cacheBudget` MB after each write. The index is rewritten atomically
   on every mutation. Store failures never fail the download (`writeWarned` once).

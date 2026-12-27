@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -189,6 +190,23 @@ public class NetworkCacheTest {
                 assertEquals("(wm_err:1174) Failed to cache the media due to unbounded source: " + uri, refusal.getMessage());
                 // THE BYTE READER (IMAGES) STILL ACCEPTS CHUNKED RESPONSES
                 assertArrayEquals(body, NetworkCache.read(uri, null, ACCEPT_IMAGE, READ_LIMIT_BYTES, true).bytes());
+            }
+        }
+
+        @Test
+        @DisplayName("A source over the limit is refused again without a request, until the limit grows")
+        void refusedSourceIsNotAskedAgain(@TempDir final Path cache) throws Exception {
+            final AtomicInteger requests = new AtomicInteger();
+            try (final LocalHttp server = LocalHttp.start("/big", exchange -> {
+                requests.incrementAndGet();
+                LocalHttp.respond(exchange, "video/mp4", new byte[READ_LIMIT_BYTES + 1], 60);
+            })) {
+                NetworkCache.start(cache);
+                final URI uri = server.uri("/big");
+                assertThrows(IOException.class, () -> NetworkCache.readFile(uri, null, ACCEPT_VIDEO, READ_LIMIT_BYTES, true));
+                assertNull(NetworkCache.readFile(uri, null, ACCEPT_VIDEO, READ_LIMIT_BYTES, true));
+                assertEquals(1, requests.get(), "a replay must not ask the origin for what did not fit");
+                assertNotNull(NetworkCache.readFile(uri, null, ACCEPT_VIDEO, READ_LIMIT_BYTES * 2, true), "a larger limit takes it");
             }
         }
 

@@ -45,6 +45,7 @@ final class NetworkCache {
     private static final Marker IT = MarkerManager.getMarker(NetworkCache.class.getSimpleName());
     private static final int MAGIC = 0x574D4943;
     private static final int VERSION = 5;
+    private static final int REFUSED_LIMIT = 256; // DECLINED SOURCES REMEMBERED
     private static final int HASH_BYTES = 32;
     private static final int ENTRY_MIN_BYTES = HASH_BYTES + 8 + 8 + 2;
     private static final String INDEX_FILE = "index.dat";
@@ -137,8 +138,17 @@ final class NetworkCache {
                 if (isPlaylist(entry.contentType)) delete(store, hex);
                 else if (entry.size <= maxBytes) return new CachedFile(file(store, hex), true, entry.contentType);
             }
+            // ASKING AGAIN FOR WHAT DID NOT FIT ONLY DELAYS THE PLAYER BY ONE REQUEST
+            final Long refused = store.refused.get(hex);
+            if (refused != null && refused >= maxBytes) return null;
         }
-        final Download done = fetchShared(store, hex, hash, uri, headers, accept, maxBytes, true);
+        final Download done;
+        try {
+            done = fetchShared(store, hex, hash, uri, headers, accept, maxBytes, true);
+        } catch (final UncacheableException refusal) {
+            synchronized (store) { store.refused.put(hex, maxBytes); }
+            throw refusal;
+        }
         // A PLAYLIST, AN EXPIRED BODY OR A FAILED STORE LEAVES NO FILE TO HAND OUT
         if (done.file() == null || isPlaylist(done.body().contentType)) return null;
         return new CachedFile(done.file(), false, done.body().contentType);
@@ -232,9 +242,9 @@ final class NetworkCache {
                 throw new IOException(DataTool.errCode(WaterMedia.ERR_CACHE_HTTP_STATUS) + "Failed to download the media due to HTTP status " + status + ": " + uri);
             final long contentLength = req.contentLength();
             if (contentLength > maxBytes)
-                throw new IOException(DataTool.errCode(WaterMedia.ERR_CACHE_LIMIT_EXCEEDED) + "Failed to download the media due to exceeded cache limit: " + contentLength + " > " + maxBytes + " bytes, " + uri);
+                throw new UncacheableException(DataTool.errCode(WaterMedia.ERR_CACHE_LIMIT_EXCEEDED) + "Failed to download the media due to exceeded cache limit: " + contentLength + " > " + maxBytes + " bytes, " + uri);
             if (bounded && (contentLength < 0 || req.header("icy-metaint") != null || req.header("icy-name") != null))
-                throw new IOException(DataTool.errCode(WaterMedia.ERR_CACHE_UNBOUNDED) + "Failed to cache the media due to unbounded source: " + uri);
+                throw new UncacheableException(DataTool.errCode(WaterMedia.ERR_CACHE_UNBOUNDED) + "Failed to cache the media due to unbounded source: " + uri);
             final byte[] bytes;
             try (final InputStream in = req.inputStream()) {
                 bytes = IOTool.readLimited(in, maxBytes, contentLength, 0L);
@@ -428,11 +438,21 @@ final class NetworkCache {
     private record Download(CachedBytes body, Path file) {}
     private record Entry(byte[] hash, long expiresAt, long size, String contentType) {}
 
+    // A SOURCE THE CACHE DECLINES BY ITS HEADERS: TOO BIG OR ENDLESS
+    private static final class UncacheableException extends IOException {
+        private UncacheableException(final String message) { super(message); }
+    }
+
     private static final class Store {
         private final Path dir;
         private final Path indexPath;
         private final Map<String, Entry> index = new LinkedHashMap<>(64, 0.75f, true);
         private final Map<String, CompletableFuture<Download>> inflight = new ConcurrentHashMap<>();
+        // THE LAST SOURCES DECLINED AND THE LIMIT THEY DID NOT FIT IN
+        private final Map<String, Long> refused = new LinkedHashMap<>() {
+            @Override
+            protected boolean removeEldestEntry(final Map.Entry<String, Long> eldest) { return this.size() > REFUSED_LIMIT; }
+        };
         private long totalBytes;
         private volatile boolean writeWarned; // A FAILING WRITE IS LOGGED ONCE PER STORE
 
