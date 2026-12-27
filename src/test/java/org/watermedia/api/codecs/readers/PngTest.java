@@ -23,6 +23,7 @@ import org.watermedia.test.support.PixelDiff;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadInfo;
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -172,12 +173,20 @@ public class PngTest {
         return pngChunk("iTXt", new ImageBytes().ascii("XML:com.adobe.xmp").raw(0, 0, 0, 0, 0).raw(packet.getBytes(StandardCharsets.UTF_8)).bytes());
     }
 
-    // HEAP BYTES THE CALLING THREAD ALLOCATES WHILE THE STEP RUNS
+    // HEAP BYTES THE CALLING THREAD AND THE ONES THAT DECODE AHEAD FOR IT ALLOCATE WHILE THE STEP RUNS
     private static long allocated(final Step step) throws IOException {
-        final ThreadMXBean threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
-        final long before = threads.getCurrentThreadAllocatedBytes();
+        final long before = allocated();
         step.run();
-        return threads.getCurrentThreadAllocatedBytes() - before;
+        return allocated() - before;
+    }
+
+    // HEAP BYTES THE CALLING THREAD AND EVERY Codec-Lookahead THREAD ALLOCATED SO FAR; THOSE THREADS NEVER END
+    private static long allocated() {
+        final ThreadMXBean threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+        long total = threads.getCurrentThreadAllocatedBytes();
+        for (final ThreadInfo thread: threads.getThreadInfo(threads.getAllThreadIds()))
+            if (thread != null && thread.getThreadName().startsWith("Codec-Lookahead")) total += Math.max(0L, threads.getThreadAllocatedBytes(thread.getThreadId()));
+        return total;
     }
 
     private static byte[] latin1(final String text) {
