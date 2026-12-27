@@ -5,6 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.platform.Platform;
 import org.watermedia.api.platform.PlatformAPI;
 import org.watermedia.api.player.MediaPlayer.AudioTrack;
@@ -14,12 +15,19 @@ import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.SampleType;
 import org.watermedia.api.util.Track;
 import org.watermedia.test.support.Fixtures;
+import org.watermedia.test.support.LocalHttp;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.PlayerWait;
 
+import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -29,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.abort;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.watermedia.test.support.MediaBootstrap.runProbe;
 
 /**
  * Verifies the {@link MediaPlayer} audio track surface on {@link FFMediaPlayer}: the language preference, the list of the
@@ -44,7 +53,30 @@ public class FFAudioTracksTest {
     private static final int RATE_HZ = 48_000;
     private static final int SECONDS = 10;
 
+    // THE HOST OF THE CDN PROBE
+    private static final String CDN_HOST = "rr1---sn-test.googlevideo.com";
+
     // INTERNAL API
+
+    // CHILD-JVM PROBE: A VIDEO AND ITS SEPARATE AUDIO TRACK ON YOUTUBE'S CDN, WHICH THE PARENT ANSWERS AS THE HTTP PROXY
+    public static void main(final String[] arguments) {
+        if (arguments.length != 1 || !arguments[0].equals("cdn")) throw new IllegalArgumentException("Unknown audio track probe");
+        if (!MediaBootstrap.ffmpegAvailable()) throw new AssertionError("FFmpeg did not load");
+        WaterMediaConfig.codecs.ffmpeg.cache = false;
+        final URI cdn = URI.create("http://" + CDN_HOST + "/");
+        PlatformAPI.register(platform("wmtest-cdn", cdn.resolve("/video"), List.of(new Track("English", "en", cdn.resolve("/audio")))));
+        final HeadlessGFXEngine gfx = new HeadlessGFXEngine(false);
+        final FFMediaPlayer player = new FFMediaPlayer(resolve(URI.create("wmtest-cdn://video/1")), 0, gfx, PlayerAPI.jsEngine());
+        player.mute(true);
+        player.start();
+        if (!PlayerWait.awaitCondition(() -> player.playing() && player.time() > 1_000L && gfx.uploadCount() > 0, LOAD_TIMEOUT_MS))
+            throw new AssertionError("The video did not play, " + player.status() + " at " + player.time() + " ms: " + player.exception());
+        if (!new AudioTrack(0, 0, "English", "en").equals(player.audioTrack())) throw new AssertionError("The separate audio does not play, but " + player.audioTrack());
+        player.release();
+        System.out.println("PROBE_OK cdn");
+        System.out.flush();
+        System.exit(0);
+    }
 
     @BeforeAll
     static void boot() {
@@ -240,6 +272,45 @@ public class FFAudioTracksTest {
                 }
             } finally {
                 PlatformAPI.unregister(platform);
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Separate tracks of YouTube's CDN")
+    class YouTubeCdn {
+        private static final int REQUEST_BYTES = 10 * 1_024 * 1_024;
+
+        @Test
+        @DisplayName("A video and its separate audio on googlevideo.com play together, each asked for in requests of at most 10 MiB")
+        void playsInBoundedRequests(@TempDir final Path directory) throws Exception {
+            final JSEngine line = PlayerAPI.jsEngine();
+            final boolean sound = line.format(SampleType.S16, 1, RATE_HZ);
+            line.release();
+            if (!sound) abort("no Java Sound line plays mono S16 at " + RATE_HZ + " Hz");
+            final Path audio = directory.resolve("audio.wav");
+            Fixtures.wav(audio, RATE_HZ, 1, new byte[REQUEST_BYTES + REQUEST_BYTES / 4]);
+            final Map<String, byte[]> bodies = Map.of("/video", Fixtures.readAll(Fixtures.MP4_H264), "/audio", Files.readAllBytes(audio));
+            final Map<String, List<String>> ranges = Map.of("/video", new CopyOnWriteArrayList<>(), "/audio", new CopyOnWriteArrayList<>());
+            final ExecutorService workers = Executors.newCachedThreadPool();
+            // FFMPEG SENDS EVERY http:// REQUEST TO THE PROXY OF ITS ENVIRONMENT, SO THE LOCAL ORIGIN ANSWERS FOR THE CDN
+            try (final LocalHttp proxy = LocalHttp.start("/", exchange -> {
+                final URI target = exchange.getRequestURI();
+                if (!CDN_HOST.equals(target.getHost())) throw new IOException("Unexpected request: " + target);
+                ranges.get(target.getPath()).add(String.valueOf(exchange.getRequestHeaders().getFirst("Range")));
+                LocalHttp.respondRange(exchange, "application/octet-stream", bodies.get(target.getPath()), true);
+            }, workers)) {
+                runProbe(FFAudioTracksTest.class, directory, "cdn", false, Map.of("http_proxy", proxy.uri("").toString(), "no_proxy", ""));
+            } finally {
+                workers.shutdownNow();
+            }
+            for (final Map.Entry<String, List<String>> asked: ranges.entrySet()) {
+                assertFalse(asked.getValue().isEmpty(), asked.getKey() + " was never asked for");
+                for (final String range: asked.getValue()) {
+                    assertTrue(range.matches("bytes=\\d+-\\d+"), asked.getKey() + " must name the end of every request: " + asked.getValue());
+                    final String[] bounds = range.substring("bytes=".length()).split("-");
+                    assertTrue(Long.parseLong(bounds[1]) - Long.parseLong(bounds[0]) < REQUEST_BYTES, asked.getKey() + " asked for more than 10 MiB: " + asked.getValue());
+                }
             }
         }
     }

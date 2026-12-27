@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -89,6 +90,12 @@ public final class MediaBootstrap {
 
     /** Runs a lifecycle scenario in a fresh JVM with isolated files, the {@link #tmp()} of this one, optional client bindings and {@code first} before its class path; every failure carries the probe's log. */
     public static void runProbe(final Class<?> type, final Path directory, final String scenario, final boolean omitBindings, final String... first) throws Exception {
+        runProbe(type, directory, scenario, omitBindings, Map.of(), first);
+    }
+
+    /** Runs a probe like {@link #runProbe(Class, Path, String, boolean, String...)} with {@code environment} added to the variables of its JVM. */
+    public static void runProbe(final Class<?> type, final Path directory, final String scenario, final boolean omitBindings, final Map<String, String> environment,
+                                final String... first) throws Exception {
         final String classpath = Stream.concat(Arrays.stream(first), Arrays.stream(System.getProperty("watermedia.test.classpath", System.getProperty("java.class.path"))
                         .split(File.pathSeparator)))
                 .filter(path -> !omitBindings || !Path.of(path).getFileName().toString().toLowerCase(Locale.ROOT)
@@ -97,9 +104,11 @@ public final class MediaBootstrap {
                 .collect(Collectors.joining(File.pathSeparator));
         final Path output = directory.resolve(scenario + ".log");
         final String executable = System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java";
-        final Process process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", executable).toString(),
+        final ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", executable).toString(),
                 "--enable-native-access=ALL-UNNAMED", "-Dfile.encoding=UTF-8", "-D" + TMP_PROPERTY + "=" + tmp(), "-cp", classpath, type.getName(), scenario)
-                .directory(directory.toFile()).redirectErrorStream(true).redirectOutput(output.toFile()).start();
+                .directory(directory.toFile()).redirectErrorStream(true).redirectOutput(output.toFile());
+        builder.environment().putAll(environment);
+        final Process process = builder.start();
         final boolean exited;
         try {
             exited = process.waitFor(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS);

@@ -1902,6 +1902,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
     the only FFmpeg of a client without Binaries).
   - `ServiceLifecycleProbe`: `platform`, `uploads`, `evicted`, `failed-probe`.
   - `AppConfigProbe`: `defaults`, `shared`, `malformed`, `override` (launched by `AppConfigTest`).
+  - `FFAudioTracksTest.main` (`cdn`: the parent answers for `googlevideo.com` as the `http_proxy` FFmpeg reads).
   - `NetworkServerTest.main` (`storage-lock`), `NetworkAPITest.main` (`host`), `FFmpegLogRoutingTest.main` (`exit`).
   - `PlatformSmokeTest` is a manual network harness with a `main`, not a JUnit test.
 - Test seams in main code (`// TEST SEAM:` package-private constructors): `OdyseePlatform`, `YouTubePlatform`,
