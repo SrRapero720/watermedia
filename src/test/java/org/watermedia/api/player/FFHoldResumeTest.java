@@ -13,6 +13,7 @@ import org.watermedia.api.platform.PlatformAPI;
 import org.watermedia.api.player.MediaPlayer.Status;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.MediaType;
+import org.watermedia.api.util.SampleType;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.IdleOrigin;
 import org.watermedia.test.support.MediaBootstrap;
@@ -31,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.abort;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
@@ -228,6 +230,49 @@ public class FFHoldResumeTest {
                     Thread.sleep(PLAY_MS);
                     assertEquals(Status.PLAYING, player.status());
                     assertTrue(gfx.uploadCount() - from >= PLAY_MS * FPS / 1_000 * RENDER_FLOOR, () -> "only " + (gfx.uploadCount() - from) + " frames after the resume");
+                } finally {
+                    player.release();
+                }
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Long hold with sound")
+    class SoundHold {
+        private static final int RATE_HZ = 44_100;
+        private static final long PLAYED_MS = 2_000L; // PAST THE CORRECTION OF A LINE THAT TAKES A SECOND TO START
+
+        @Test
+        @DisplayName("The sound queued before a long pause is dropped, the engine stays silent until the landing, and the sound goes on from the paused time")
+        void soundStartsAtTheLanding(@TempDir final Path directory) throws Exception {
+            final JSEngine engine = PlayerAPI.jsEngine();
+            if (!engine.format(SampleType.S16, 1, RATE_HZ)) {
+                engine.release();
+                abort("no Java Sound line plays mono S16 at " + RATE_HZ + " Hz");
+            }
+            try (final IdleOrigin origin = IdleOrigin.resetting(PATIENT_IDLE_MS)) {
+                // MP3, AS FFMPEG READS NOTHING MORE FROM A MATROSKA SEGMENT IT ALREADY READ TO THE END
+                final Path file = directory.resolve("sound.mp3");
+                Fixtures.covered(file, Fixtures.readAll(Fixtures.JPEG_BASELINE), SEGMENT_SECONDS * SEGMENTS);
+                origin.serve("/sound.mp3", "audio/mpeg", Files.readAllBytes(file));
+                origin.serve("/sound.m3u8", "application/vnd.apple.mpegurl", ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:" + SEGMENT_SECONDS * SEGMENTS
+                        + "\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:" + SEGMENT_SECONDS * SEGMENTS + ".0,\nsound.mp3\n#EXT-X-ENDLIST\n").getBytes(StandardCharsets.UTF_8));
+                final FFMediaPlayer player = open("wmtest-sound", origin.uri("/sound.m3u8"), null, engine);
+                try {
+                    player.mute(true);
+                    assertTrue(player.start());
+                    assertTrue(PlayerWait.awaitCondition(() -> player.playing() && player.time() > PLAYED_MS && engine.pendingMs() > 0, LOAD_TIMEOUT_MS), () -> "the sound must play, landed " + player.status());
+                    assertTrue(player.pause());
+                    Thread.sleep(HOLD_MS + 1);
+                    final long pausedMs = player.time();
+                    final List<Long> early = new CopyOnWriteArrayList<>(); // WHAT THE ENGINE HELD EACH TIME THE LANDING WAS REACHED
+                    player.onStatus((source, previous, current) -> { if (current == Status.PLAYING) early.add(engine.pendingMs()); });
+                    assertTrue(player.resume(), "the resume must change the player");
+                    assertTrue(PlayerWait.awaitCondition(() -> player.playing() && player.time() > pausedMs + SHORT_PAUSE_MS, LOAD_TIMEOUT_MS), () -> "the sound must go on, at " + player.time() + " ms " + player.status());
+                    assertEquals(List.of(0L), early, "the resume lands once, with none of the old sound left in the engine");
+                    assertTrue(player.time() < pausedMs + SHORT_PAUSE_MS + LANDING_TOLERANCE_MS, () -> "the sound jumped from " + pausedMs + " to " + player.time() + " ms");
+                    assertTrue(PlayerWait.awaitCondition(() -> engine.pendingMs() > 0, LOAD_TIMEOUT_MS), "the engine must have sound of the new position");
                 } finally {
                     player.release();
                 }
