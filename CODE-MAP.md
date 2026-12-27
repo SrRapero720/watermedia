@@ -462,6 +462,8 @@ runs only by `workflow_dispatch` (input `platform`: all or one of the six) and r
   the other host of a redirect, so an HLS segment googlevideo redirects costs one handshake instead of two. Every request
   starts from a clean state (end offset, compressed input, cookies by host), and a cancelled TLS read or handshake is never
   sent again.
+- `ffmpeg-http-resume.patch` (own, no PR yet, option `reconnect_discard`): a body cut short by a server that has no ranges
+  or ignores them is requested again and what was read is discarded. A reply of another length is refused.
 
 ### ISPC natives (`binaries/tools/BuildISPC.ps1`, workflow `binaries/.github/workflows/building-ispc.yml`)
 - `binaries/ISPCTextureCompressor`: submodule of Binaries (owner 2026-12-24, before in the core), fork of
@@ -953,9 +955,10 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
     would start at byte 0 in the middle of the file. A cut while it still opens is not covered.
   - `timeout` and `rw_timeout` are both 10 s. ⚠ `timeout` is left out of `rtmp*` inputs, where it means the seconds
     to wait for an incoming connection and turns the input into a server.
-  - `protocol_opts` gets `:reconnect=1:reconnect_delay_max=5` appended to the TLS policy, because the top-level
+  - `protocol_opts` gets `:reconnect=1:reconnect_discard=1:reconnect_delay_max=5` appended to the TLS policy, because the top-level
     `reconnect` never reaches the segment connections of HLS/DASH (watermedia#275). ⚠ No `reconnect_streamed` there:
-    it would restart a segment served without ranges at byte 0. ⚠ This `reconnect` needs natives with the fix of
+    it would restart a segment served without ranges at byte 0. `reconnect_discard` (`ffmpeg-http-resume.patch`) resumes
+    those: it asks for the segment again and drops what was read (`FFDecoderTest$Segments`). ⚠ This `reconnect` needs natives with the fix of
     watermedia#280 (n9.0.3), pinned by `FFDecoderTest$SegmentRetries`.
   - HLS requests share kept connections. `FFDecoderTest$KeptConnections` pins what `ffmpeg-http-keepalive.patch` resets
     between two of them: the end of a byte range and the rest of a playlist that failed.
@@ -2024,8 +2027,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   caret movement or selection. The other app limits are marked ⚠ in §12.
 - Library notes: `GLEngine.drainOne` clears `pending` without a lock (possible lost frame, unverified).
   `FFTool.startTLS` never deletes a `watermedia-ca-*.pem`, so a truststore that changes (a JVM update) leaves its
-  previous bundle in `tmp`. `codecs.ffmpeg.trackPacketReads` is a dead key. A segment connection cut in the middle
-  of playback loses its rest (PENDING D15). Bare libraries in `codecs.ffmpeg.customPath` are ignored on macOS (a
+  previous bundle in `tmp`. `codecs.ffmpeg.trackPacketReads` is a dead key. Bare libraries in `codecs.ffmpeg.customPath` are ignored on macOS (a
   complete set works): a fix copies the glue into a folder beside links to the user's dylibs, so `@loader_path`
   resolves to them (untested without a Mac).
 - Loader notes: on Fabric an unrelocated JavaCPP of another mod can replace ours (§6.1 "Foreign JavaCPP"). Windows Smart App Control blocks the unsigned natives (watermedia#281: `UnsatisfiedLinkError` "An

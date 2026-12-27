@@ -342,7 +342,7 @@ public class FFDecoderTest {
                 assertEquals("2", av_dict_get(options, "seg_max_retry", null, 0).value().getString(), "an HLS segment that fails to open is asked for again");
                 final String nested = av_dict_get(options, "protocol_opts", null, 0).value().getString();
                 assertTrue(nested.contains("tls_verify=1"), "the TLS policy stays: " + nested);
-                assertTrue(nested.endsWith(":reconnect=1:reconnect_delay_max=5"), "a cut segment download resumes at its offset: " + nested);
+                assertTrue(nested.endsWith(":reconnect=1:reconnect_discard=1:reconnect_delay_max=5"), "a cut segment download resumes at its offset: " + nested);
                 assertFalse(nested.contains("reconnect_streamed"), "a segment served without ranges never restarts at byte 0: " + nested);
             } finally {
                 av_dict_free(options);
@@ -1210,9 +1210,34 @@ public class FFDecoderTest {
     }
 
     @Nested
-    @DisplayName("Segments of a slow server")
+    @DisplayName("Segments of a slow or broken server")
     class Segments {
         private static final int WHOLE = SEGMENTS * SECONDS * FPS;
+
+        @ParameterizedTest(name = "{displayName}: {0}")
+        @DisplayName("A segment cut halfway plays whole when the server ignores ranges, each frame once")
+        @CsvSource({ "HLS chunked, false, false, false", "HLS with a length, false, true, false", "HLS chunked announcing ranges, false, false, true", "DASH chunked, true, false, false" })
+        void cutSegment(final String kind, final boolean dash, final boolean sized, final boolean announced, @TempDir final Path directory) throws Exception {
+            final AtomicInteger cuts = new AtomicInteger();
+            final Map<String, byte[]> bodies = this.media(directory);
+            this.play(dash ? "/media.mpd" : "/media.m3u8", exchange -> {
+                final String path = exchange.getRequestURI().getPath();
+                final byte[] body = bodies.get(path);
+                exchange.getResponseHeaders().set("Content-Type", path.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : path.endsWith(".mpd") ? "application/dash+xml" : "video/mp2t");
+                if (announced) exchange.getResponseHeaders().set("Accept-Ranges", "bytes");
+                exchange.sendResponseHeaders(200, sized ? body.length : 0);
+                final boolean cut = path.equals("/segment1.ts") && cuts.getAndIncrement() == 0;
+                exchange.getResponseBody().write(body, 0, cut ? body.length / 2 : body.length);
+                exchange.getResponseBody().flush();
+                if (cut) throw new IOException("cut");
+                exchange.close();
+            }, decoder -> {
+                assertEquals(WHOLE, videoFrames(decoder, WHOLE, OPEN_TIMEOUT_MS), "every frame of every segment must decode");
+                assertTrue(PlayerWait.awaitCondition(decoder::ended, OPEN_TIMEOUT_MS), "the input must end");
+                assertNull(decoder.videoFrames().peek(), "no frame may repeat");
+                assertEquals(2, cuts.get(), "the cut segment is asked for once more");
+            });
+        }
 
         @Test
         @DisplayName("A server that takes long to answer the next segment does not hold the current one back")

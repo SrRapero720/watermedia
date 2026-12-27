@@ -433,8 +433,8 @@ public final class FFDecoder {
             if (headers.has(name)) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_FFDECODER_CREDENTIALS) + "Failed to open the input due to its "
                     + name + " header, which this FFmpeg could send to other servers: " + input + ", play it with the bundled FFmpeg");
         FFTool.configureTLS(options);
-        // HLS AND DASH SEGMENTS ONLY TAKE protocol_opts; reconnect_streamed WOULD RESTART AN UNRANGED ONE AT BYTE 0
-        av_dict_set(options, "protocol_opts", ":reconnect=1:reconnect_delay_max=5", AV_DICT_APPEND);
+        // HLS AND DASH SEGMENTS ONLY TAKE protocol_opts. reconnect_discard (ffmpeg-http-resume.patch) RESUMES THE ONES SERVED WITHOUT RANGES
+        av_dict_set(options, "protocol_opts", ":reconnect=1:reconnect_discard=1:reconnect_delay_max=5", AV_DICT_APPEND);
         // AN EMPTY headers ENDS THE REQUEST HEAD EARLY
         if (!headers.empty()) av_dict_set(options, "headers", headers.toRawString(), 0);
         final long analyzeMs = WaterMediaConfig.codecs.ffmpeg.analyzeDuration;
