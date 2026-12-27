@@ -1157,6 +1157,34 @@ public class FFDecoderTest {
     }
 
     @Nested
+    @DisplayName("HLS masters without resolutions")
+    class PlainMasters {
+        @Test
+        @DisplayName("The largest variant plays, wherever the master lists it")
+        void largestVariant(@TempDir final Path directory) throws Exception {
+            final StringBuilder master = new StringBuilder("#EXTM3U\n");
+            for (final int height: new int[] { 90, 180 }) {
+                final Path folder = Files.createDirectories(directory.resolve("v" + height));
+                Fixtures.transportSegments(folder, height * 16 / 9, height, 25, 1, 1, 8);
+                Files.writeString(folder.resolve("media.m3u8"), "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:1.0,\nsegment0.ts\n#EXT-X-ENDLIST\n");
+                master.append("#EXT-X-STREAM-INF:BANDWIDTH=").append(height * 10_000).append("\nv").append(height).append("/media.m3u8\n");
+            }
+            final Path file = Files.writeString(directory.resolve("master.m3u8"), master);
+            final Recorder host = new Recorder(null);
+            final FFDecoder decoder = new FFDecoder("FFThread-Master", file.toUri(), new HttpHeaders(), true, null, host);
+            try {
+                decoder.start();
+                assertTrue(host.opened.await(OPEN_TIMEOUT_MS, TimeUnit.MILLISECONDS), "the input must open");
+                assertNull(host.failure, "the input must open without a failure");
+                assertTrue(PlayerWait.awaitCondition(() -> decoder.videoFrames().peek() != null, OPEN_TIMEOUT_MS), "the video must decode");
+                assertEquals(180, decoder.videoFrames().peek().frame.height());
+            } finally {
+                decoder.close();
+            }
+        }
+    }
+
+    @Nested
     @DisplayName("JPEG pictures")
     class JpegPictures {
         @ParameterizedTest(name = "{displayName}: {0}")
@@ -1177,6 +1205,46 @@ public class FFDecoderTest {
             } finally {
                 decoder.close();
             }
+        }
+
+        @Test
+        @DisplayName("A video whose cover comes first plays its video, not the cover")
+        void coverBeforeTheVideo(@TempDir final Path directory) throws Exception {
+            final Path file = directory.resolve("covered.mp4");
+            Fixtures.clip(file, Container.MP4, VideoCodec.H264, null, 320, 240, 25, 1);
+            Files.write(file, coverFirst(Files.readAllBytes(file), Fixtures.readAll(Fixtures.JPEG_BASELINE)));
+            final Recorder host = new Recorder(null);
+            final FFDecoder decoder = new FFDecoder("FFThread-CoverFirst", file.toUri(), new HttpHeaders(), true, null, host);
+            try {
+                decoder.start();
+                assertTrue(host.opened.await(OPEN_TIMEOUT_MS, TimeUnit.MILLISECONDS), "the input must open");
+                assertNull(host.failure, "the input must open without a failure");
+                assertEquals(5, videoFrames(decoder, 5, OPEN_TIMEOUT_MS), "a cover has a single frame, the video many");
+            } finally {
+                decoder.close();
+            }
+        }
+
+        // PUTS THE PICTURE AS THE iTunes COVER AT THE HEAD OF moov, SO FFMPEG CREATES ITS STREAM BEFORE THE TRACKS
+        private static byte[] coverFirst(final byte[] mp4, final byte[] jpeg) {
+            final byte[] data = box("data", ByteBuffer.allocate(8 + jpeg.length).putInt(13).putInt(0).put(jpeg).array());
+            final byte[] hdlr = box("hdlr", ByteBuffer.allocate(25).putInt(0).putInt(0).put("mdirappl".getBytes(StandardCharsets.US_ASCII)).array());
+            final byte[] ilst = box("ilst", box("covr", data));
+            final byte[] udta = box("udta", box("meta", ByteBuffer.allocate(4 + hdlr.length + ilst.length).putInt(0).put(hdlr).put(ilst).array()));
+            final ByteBuffer in = ByteBuffer.wrap(mp4.clone());
+            int at = 0;
+            while (!"moov".equals(new String(mp4, at + 4, 4, StandardCharsets.US_ASCII))) at += in.getInt(at);
+            final int size = in.getInt(at);
+            // THE MEDIA FOLLOWS moov, SO EVERY CHUNK OFFSET MOVES WITH THE COVER
+            int table = at;
+            while (!"stco".equals(new String(mp4, table, 4, StandardCharsets.US_ASCII))) table++;
+            for (int i = 0; i < in.getInt(table + 8); i++) in.putInt(table + 12 + i * 4, in.getInt(table + 12 + i * 4) + udta.length);
+            return ByteBuffer.allocate(mp4.length + udta.length).put(in.array(), 0, at).putInt(size + udta.length).put(in.array(), at + 4, 4).put(udta)
+                    .put(in.array(), at + 8, mp4.length - at - 8).array();
+        }
+
+        private static byte[] box(final String type, final byte[] body) {
+            return ByteBuffer.allocate(8 + body.length).putInt(8 + body.length).put(type.getBytes(StandardCharsets.US_ASCII)).put(body).array();
         }
 
         @Test

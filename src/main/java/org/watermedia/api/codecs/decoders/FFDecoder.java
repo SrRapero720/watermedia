@@ -1277,10 +1277,7 @@ public final class FFDecoder {
         // RE-RESOLVE STREAM INDICES: A REOPENED INPUT MAY EXPOSE STREAMS IN A DIFFERENT ORDER (COMMON WITH HLS), AND THE CODEC
         // CONTEXTS ARE KEPT, SO THE NEW STREAMS MUST MATCH THE CODECS THEY WERE OPENED FOR. THE DECODE THREADS KEEP RUNNING: THEY
         // READ NOTHING OF THE INPUT, AND THE GENERATION THIS SEEK OPENED FLUSHES THEIR CODECS
-        int newVideoIndex = -1;
-        for (int i = 0; i < this.formatContext.nb_streams() && newVideoIndex < 0; i++) {
-            if (this.formatContext.streams(i).codecpar().codec_type() == avutil.AVMEDIA_TYPE_VIDEO) newVideoIndex = i;
-        }
+        final int newVideoIndex = videoIndex(this.formatContext, this.hls);
         if (this.videoCodecContext != null) {
             if (newVideoIndex < 0 || this.formatContext.streams(newVideoIndex).codecpar().codec_id() != this.videoCodecId) {
                 LOGGER.error(IT, DataTool.errCode(WaterMedia.ERR_FFDECODER_REOPEN_VIDEO) + "Failed to reopen the format due to missing video stream or codec mismatch (index={})", newVideoIndex);
@@ -1339,10 +1336,10 @@ public final class FFDecoder {
             final String fmtName = this.formatContext.iformat() != null ? this.formatContext.iformat().name().getString() : "";
             this.hls = url.contains(".m3u8") || fmtName.contains("hls");
 
-            for (int i = 0; i < this.formatContext.nb_streams() && this.videoWanted && this.videoStreamIndex < 0; i++) {
-                final AVStream stream = this.formatContext.streams(i);
-                if (stream.codecpar().codec_type() != avutil.AVMEDIA_TYPE_VIDEO) continue;
-                this.videoStreamIndex = i;
+            final int videoIndex = this.videoWanted ? videoIndex(this.formatContext, this.hls) : -1;
+            if (videoIndex >= 0) {
+                final AVStream stream = this.formatContext.streams(videoIndex);
+                this.videoStreamIndex = videoIndex;
                 this.videoStream = stream;
                 this.videoRational = new AVRational().num(stream.time_base().num()).den(stream.time_base().den());
                 this.videoTimeBase = av_q2d(stream.time_base());
@@ -1884,6 +1881,27 @@ public final class FFDecoder {
         final AVDictionaryEntry entry = av_dict_get(stream.metadata(), key, null, 0);
         final String value = entry == null || FFTool.isNull(entry.value()) ? null : entry.value().getString(StandardCharsets.UTF_8).strip();
         return value == null || value.isEmpty() || value.equalsIgnoreCase("und") ? fallback : value;
+    }
+
+    // THE VIDEO STREAM TO DECODE: THE FIRST ONE THAT IS NO COVER PICTURE, OR THE LARGEST OF AN HLS MASTER, WHOSE STREAMS ARE ITS VARIANTS;
+    // THE COVER WHEN THERE IS NOTHING ELSE AND -1 WITHOUT ANY
+    private static int videoIndex(final AVFormatContext ctx, final boolean hls) {
+        int cover = -1;
+        int pick = -1;
+        long best = -1;
+        for (int i = 0; i < ctx.nb_streams(); i++) {
+            final AVStream stream = ctx.streams(i);
+            if (stream.codecpar().codec_type() != avutil.AVMEDIA_TYPE_VIDEO) continue;
+            if ((stream.disposition() & avformat.AV_DISPOSITION_ATTACHED_PIC) != 0) {
+                if (cover < 0) cover = i;
+                continue;
+            }
+            final long pixels = hls ? (long) stream.codecpar().width() * stream.codecpar().height() : 0;
+            if (pixels <= best) continue;
+            best = pixels;
+            pick = i;
+        }
+        return pick >= 0 ? pick : cover;
     }
 
     // DISCARDS EVERY STREAM OF ctx BUT THE DECODED ONES (-1 KEEPS NONE)

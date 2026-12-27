@@ -936,6 +936,8 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 - Audio pick (at open): the picked origin, else (`AUTO`) the separate track whose `lang` best matches the language,
   else track 0 (the platform's original), else the main input. A track that fails to open falls back to the main
   input. `match(preference, tag)` compares BCP 47 and ISO 639-2 (2 same tag, 1 same primary language).
+  Video pick (`videoIndex`): the first stream that is no attached picture, the largest one of an HLS master without
+  resolutions, and the cover only when there is nothing else (a song shows its cover on purpose).
   ⚠ Every stream nobody decodes gets `AVDISCARD_ALL`, so an HLS master stops fetching the other renditions.
 - Input options (`inputOptions(options, input, headers)`, shared by the main input, the separate audio track and
   `FFTranscoder`):
