@@ -17,8 +17,10 @@ import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.IdleOrigin;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.PlayerWait;
+import org.watermedia.test.support.RtspOrigin;
 
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -194,6 +196,64 @@ public class FFHoldResumeTest {
                 }
             }
             throw failure;
+        }
+    }
+
+    @Nested
+    @DisplayName("Long hold of a camera")
+    class CameraHold {
+        private static final int SESSION_SECONDS = 6; // SHORTER THAN THE HOLD, SO THE CAMERA CLOSED THE SESSION BEFORE THE RESUME
+        private static final long PLAY_MS = 3_000L;
+
+        @Test
+        @DisplayName("An RTSP stream whose camera closed the session during the pause plays again after the resume")
+        void rtspOpensAgain() throws Exception {
+            final ByteBuffer stream = ByteBuffer.allocate(segments.stream().mapToInt(s -> s.length).sum());
+            for (final byte[] segment: segments) stream.put(segment);
+            try (final RtspOrigin camera = RtspOrigin.start(stream.array(), bytesPerSec, SESSION_SECONDS)) {
+                final HeadlessGFXEngine gfx = new HeadlessGFXEngine(false);
+                final FFMediaPlayer player = open("wmtest-rtsp", camera.uri(), gfx, null);
+                try {
+                    assertTrue(player.start());
+                    assertTrue(PlayerWait.awaitCondition(() -> player.playing() && gfx.uploadCount() > 0, LOAD_TIMEOUT_MS), () -> "the camera must play, landed " + player.status());
+                    assertTrue(player.pause());
+                    final long pausedNs = System.nanoTime();
+                    assertTrue(PlayerWait.awaitCondition(() -> camera.expired() > 0, CUT_TIMEOUT_MS), "the camera must close the silent session");
+                    final long heldMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - pausedNs);
+                    if (heldMs <= HOLD_MS) Thread.sleep(HOLD_MS - heldMs + 1);
+                    assertTrue(player.resume(), "the resume must change the player");
+                    assertTrue(PlayerWait.awaitCondition(() -> camera.sessions() == 2 && player.playing(), LOAD_TIMEOUT_MS),
+                            () -> "the camera must be asked again, " + camera.sessions() + " session(s), " + player.status());
+                    final long from = gfx.uploadCount();
+                    Thread.sleep(PLAY_MS);
+                    assertEquals(Status.PLAYING, player.status());
+                    assertTrue(gfx.uploadCount() - from >= PLAY_MS * FPS / 1_000 * RENDER_FLOOR, () -> "only " + (gfx.uploadCount() - from) + " frames after the resume");
+                } finally {
+                    player.release();
+                }
+            }
+        }
+    }
+
+    // A PLAYER ON target THROUGH A PLATFORM OF ITS OWN SCHEME, SO NOTHING BUT THE PLAYER ASKS THE ORIGIN
+    private static FFMediaPlayer open(final String scheme, final URI target, final GFXEngine gfx, final SFXEngine sfx) {
+        final Platform platform = new Platform() {
+            @Override public String name() { return "FFHoldResumeTest-" + scheme; }
+
+            @Override
+            public Resolution resolve(final URI uri) {
+                if (!scheme.equals(uri.getScheme())) return null;
+                return new Resolution(null, new Source(gfx == null ? MediaType.AUDIO : MediaType.VIDEO, null, null, new HttpHeaders(), List.of(new Quality(target, 0, 0)), List.of(), null));
+            }
+        };
+        PlatformAPI.register(platform);
+        try {
+            final MRL mrl = PlayerAPI.mrl(URI.create(scheme + "://hold/" + System.nanoTime()));
+            assertTrue(mrl.await(MRL_TIMEOUT_MS), "the MRL must resolve");
+            assertEquals(MRL.Status.LOADED, mrl.status(), () -> "the MRL failed: " + mrl.exception());
+            return new FFMediaPlayer(mrl, 0, gfx, sfx);
+        } finally {
+            PlatformAPI.unregister(platform);
         }
     }
 

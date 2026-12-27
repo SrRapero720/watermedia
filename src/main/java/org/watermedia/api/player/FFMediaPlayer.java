@@ -268,6 +268,9 @@ public final class FFMediaPlayer extends MediaPlayer {
         final long heldMs = this.clock.heldMs();
         final boolean reread = !paused && heldMs >= REREAD_HOLD_MS && decoder != null && decoder.hls() && this.canSeek()
                 && !decoder.ended() && this.clock.reread();
+        // NOBODY ANSWERS AN RTSP SERVER WHILE ITS READER IS PARKED AND IT CLOSES THE SESSION: THE INPUT OPENS AGAIN, A LIVE ONE AT ITS EDGE
+        if (!paused && heldMs >= REREAD_HOLD_MS && decoder != null && !decoder.ended()
+                && ("rtsp".equalsIgnoreCase(decoder.uri().getScheme()) || "rtsps".equalsIgnoreCase(decoder.uri().getScheme()))) this.switchRequest = true;
         final boolean changed = reread || this.clock.paused(paused);
         // THE AUDIO ENGINE FOLLOWS, OR OPENAL PLAYS ITS QUEUE INTO AN UNDERRUN AND RESUMES FROM A STOPPED SOURCE (AUDIBLE
         // GAP). ONLY ON A REAL TRANSITION: play() ON A TERMINAL STATE (ENDED/STOPPED) WOULD REPLAY THE RESIDUAL QUEUE

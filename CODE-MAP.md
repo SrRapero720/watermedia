@@ -1190,6 +1190,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 - `pause(false)` after a hold of `REREAD_HOLD_MS` (10 s) or more on an HLS decoder that can seek resumes through
   `clock.reread()`, which reopens the segment and lands on the paused frame. ⚠ Without it a segment served 200
   chunked without ranges (as YouTube's) and cut while paused loses its rest plus the next segment (watermedia#275).
+  An RTSP input held that long goes through `switchSource()` instead: nobody answered its server, which closed the session.
 - `Callbacks` (`FFDecoder.Host`): `cached(uri)` → `NetworkCache.readFile` (under `codecs.ffmpeg.cache` and
   `cacheMaxResponse`), `vulkan(codecId)` → the `VKEngine` decode device, `audio(...)` negotiates channels and type
   with the `SFXEngine` (exact → closest, type kept if supported, else S16), `opened`, `failed` → ERROR.
@@ -1928,7 +1929,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
     without OpenAL).
   - HTTP origins: `LocalHttp` (loopback `HttpServer`, `respond`, `respondRange`, `freePort`), `IdleOrigin`
     (keep-alive HTTP/1.1 that resets or goes silent on an idle connection, counts `requests`, `cuts` and
-    `connections`), `Origin` (one body under every path: ranges, an endless feed, `hold`/`release` to park requests).
+    `connections`), `RtspOrigin` (RTSP camera that closes a silent session), `Origin` (one body under every path: ranges, an endless feed, `hold`/`release` to park requests).
   - Pixels and bytes: `YuvFrames`, `ImageBytes` (PNG/RIFF builders, bit writer), `PamImage`, `PixelDiff`,
     `FrameReplay`, `DdsFixture`, `Vp8BoolEncoder`, `RecordingBackend` (GPU-less `RenderBackend` that records calls).
 - Fixtures (`src/test/resources`): `gif/`, `jpeg/` (`1.jpg` to `6.jpg` progressive, `7.jpg` baseline 4:2:0,
