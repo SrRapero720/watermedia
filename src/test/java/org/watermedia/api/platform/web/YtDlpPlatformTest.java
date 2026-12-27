@@ -4,6 +4,8 @@ import com.google.gson.JsonObject;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.watermedia.api.platform.Platform.Quality;
 import org.watermedia.api.platform.Platform.Source;
 import org.watermedia.api.platform.PlatformException;
@@ -116,6 +118,33 @@ public class YtDlpPlatformTest {
                     audio("233", null, null, "Default, low", -1),
                     audio("140", "en", -1, "English, medium", 129.80)));
             assertEquals(List.of(new Track("English", "en", url("140"))), source.audioTracks());
+        }
+    }
+
+    @Nested
+    @DisplayName("One format per height")
+    class PerHeight {
+
+        // A DIRECT 1080p FORMAT OF THE GIVEN VIDEO CODEC, FRAME RATE, RANGE AND AUDIO CODEC
+        private static String format(final String id, final String codec, final int fps, final String range, final String audio) {
+            return "{\"format_id\":\"" + id + "\",\"url\":\"https://cdn.test/" + id + "\",\"protocol\":\"https\",\"vcodec\":\"" + codec + "\",\"acodec\":\"" + audio + "\","
+                    + "\"width\":1920,\"height\":1080,\"fps\":" + fps + ",\"dynamic_range\":\"" + range + "\"}";
+        }
+
+        @ParameterizedTest(name = "{displayName}: {0}")
+        @DisplayName("The better format of a height plays")
+        @CsvSource({
+                "the higher frame rate, avc1.64, 30, SDR, none, vp9, 60, SDR, none, second",
+                "never a lower frame rate, avc1.64, 60, SDR, none, avc1.64, 30, SDR, none, first",
+                "the later one of a codec, avc1.4d, 30, SDR, none, avc1.64, 30, SDR, none, second",
+                "no other codec on a tie, avc1.64, 30, SDR, none, av01.0, 30, SDR, none, first",
+                "no HDR on a tie, vp9.0, 30, SDR, none, vp9.2, 30, HDR10, none, first",
+                "never a muxed one over a video-only one, avc1.64, 30, SDR, none, avc1.64, 60, SDR, mp4a, first"
+        })
+        void betterFormat(final String rule, final String codec1, final int fps1, final String range1, final String audio1,
+                          final String codec2, final int fps2, final String range2, final String audio2, final String expected) throws PlatformException {
+            final Source source = extract(format("first", codec1, fps1, range1, audio1) + "," + format("second", codec2, fps2, range2, audio2));
+            assertEquals(List.of(url(expected)), source.qualities().stream().map(Quality::uri).toList(), rule);
         }
     }
 

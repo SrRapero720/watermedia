@@ -32,6 +32,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -240,8 +241,8 @@ public sealed class YtDlpPlatform implements Platform permits YouTubePlatform {
 
         // SPLIT FORMATS: VIDEO-ONLY (acodec none), MUXED (BOTH), AUDIO-ONLY (vcodec none); STORYBOARDS ARE SKIPPED
         final List<Quality> variants = new ArrayList<>();
-        final Set<Integer> seenHeights = new HashSet<>();
-        JsonObject headerSource = null;
+        final Map<Integer, Integer> heights = new HashMap<>(); // THE INDEX IN variants OF EACH HEIGHT
+        final List<JsonObject> picked = new ArrayList<>();     // THE FORMAT OF EACH VARIANT
         // THE BEST AUDIO-ONLY FORMAT PER language ("" WITHOUT ONE), SO EVERY DUB OF A VIDEO SURVIVES. A TIE GOES TO THE LATER ONE:
         // yt-dlp LISTS THE BETTER FORMAT LAST, AND HLS RENDITIONS REPORT NO BITRATE TO TELL THEM APART
         final Map<String, JsonObject> audios = new LinkedHashMap<>();
@@ -264,13 +265,22 @@ public sealed class YtDlpPlatform implements Platform permits YouTubePlatform {
                 final boolean videoOnly = !hasAudio;
                 if ((pass == 0) != videoOnly) continue;
                 final int height = heightOf(f);
-                if (height > 0 && !seenHeights.add(height)) continue;
+                // ONE FORMAT PER HEIGHT, AND A MUXED ONE NEVER TAKES THE PLACE OF A VIDEO-ONLY ONE
+                final int index = height > 0 ? heights.getOrDefault(height, -1) : -1;
+                if (index >= 0 && ("none".equals(str(picked.get(index), "acodec")) != videoOnly || !better(f, picked.get(index)))) continue;
                 final URI url = DataTool.uri(str(f, "url"));
                 if (url == null) continue;
                 // PER Quality'S CONTRACT, PASS 0 FOR AN UNKNOWN DIMENSION; NEVER FABRICATE A 16:9 WIDTH
                 final int width = Math.max(0, intOr(f, "width", 0));
-                variants.add(new Quality(url, width, height, (float) Math.max(0d, num(f, "fps"))));
-                if (headerSource == null) headerSource = f;
+                final Quality quality = new Quality(url, width, height, (float) Math.max(0d, num(f, "fps")));
+                if (index >= 0) {
+                    variants.set(index, quality);
+                    picked.set(index, f);
+                    continue;
+                }
+                if (height > 0) heights.put(height, variants.size());
+                variants.add(quality);
+                picked.add(f);
             }
         }
 
@@ -282,7 +292,7 @@ public sealed class YtDlpPlatform implements Platform permits YouTubePlatform {
         ranked.sort(Comparator.comparingInt((final JsonObject a) -> intOr(a, "language_preference", -1))
                 .thenComparingDouble(YtDlpPlatform::bitrate).reversed());
         final JsonObject bestAudio = ranked.isEmpty() ? null : ranked.get(0);
-        final HttpHeaders headers = headers(headerSource != null ? headerSource : bestAudio, sourceUri);
+        final HttpHeaders headers = headers(picked.isEmpty() ? bestAudio : picked.get(0), sourceUri);
 
         if (!variants.isEmpty()) {
             final List<Track> audioTracks = new ArrayList<>();
@@ -334,6 +344,15 @@ public sealed class YtDlpPlatform implements Platform permits YouTubePlatform {
     private static double bitrate(final JsonObject format) {
         final double abr = num(format, "abr");
         return abr > 0 ? abr : num(format, "tbr");
+    }
+
+    // WHETHER next BEATS kept AT THEIR SAME HEIGHT: BY FRAME RATE, THEN AS THE LATER ONE OF THE SAME CODEC AND RANGE, WHICH yt-dlp LISTS
+    // WORST FIRST. ANOTHER CODEC OR HDR DOES NOT WIN A TIE, AS IT MAY COST FAR MORE TO DECODE
+    private static boolean better(final JsonObject next, final JsonObject kept) {
+        final double rate = num(next, "fps") - num(kept, "fps");
+        if (rate != 0d) return rate > 0d;
+        return Objects.requireNonNullElse(str(next, "vcodec"), "").split("\\.", 2)[0].equals(Objects.requireNonNullElse(str(kept, "vcodec"), "").split("\\.", 2)[0])
+                && Objects.equals(str(next, "dynamic_range"), str(kept, "dynamic_range"));
     }
 
     private static int heightOf(final JsonObject f) {
