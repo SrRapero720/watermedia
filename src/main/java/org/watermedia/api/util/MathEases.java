@@ -82,7 +82,7 @@ public enum MathEases {
             ? start + (end - start) * (1 - bounce(1 - 2 * t)) / 2
             : start + (end - start) * (1 + bounce(2 * t - 1)) / 2);
 
-    // QUARTER-WAVE SINE TABLE SHARED BY THE TRIGONOMETRIC CURVES; 16 BITS OF ANGLE RESOLUTION
+    // SINE TABLE OF ONE WHOLE TURN SHARED BY THE TRIGONOMETRIC CURVES; 16 BITS OF ANGLE RESOLUTION
     private static final int SIN_SIZE = 65_536;
     private static final float[] SIN = new float[SIN_SIZE];
 

@@ -208,7 +208,7 @@ public final class IOTool {
         return IOTool.class.getResourceAsStream(name.startsWith("/") ? name : "/" + name);
     }
 
-    /** Reads a bundled shader by its path under the shaders folder, splicing each {@code #include "file"} line with that file of the same folder. */
+    /** Reads a bundled shader by its path under the shaders folder, splicing each {@code #include "file"} line with that file, also named by its path under the shaders folder. */
     public static String shader(final String name) throws IOException {
         final StringBuilder source = new StringBuilder();
         for (final String line: jarRead(SHADERS + name).lines().toList()) {

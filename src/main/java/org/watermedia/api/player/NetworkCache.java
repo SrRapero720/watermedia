@@ -417,7 +417,7 @@ final class NetworkCache {
         return lower.contains("mpegurl") || lower.contains("dash+xml");
     }
 
-    // CANONICAL CACHE KEY: uri + '\n' + LOWERCASED "name:value" LINES + OPTIONAL "accept:" TAIL.
+    // CANONICAL CACHE KEY: uri + '\n' + "name:value" LINES (ONLY THE NAME LOWERCASED) + OPTIONAL "accept:" TAIL.
     // THE BYTE STREAM MUST STAY STABLE: ANY DRIFT ORPHANS EVERY EXISTING ON-DISK CACHE.
     private static byte[] keyHash(final URI uri, final HttpHeaders headers, final String accept) {
         final StringBuilder key = new StringBuilder(uri.toASCIIString()).append('\n');
