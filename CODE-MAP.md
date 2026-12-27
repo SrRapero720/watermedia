@@ -1212,6 +1212,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
      stepping while paused, repeat by reopening.
 - Locks: `signals` (status writes, triggers), `clock` (passive clock pair, order `clock` → `signals`), `releaseLock`.
   `lifecycleSerial` makes stale passes unable to publish status.
+  ⚠ `currentFrameIndex` is written before `time`, so whoever sees the new time steps from the new frame.
 - `canSeek()` = `playable && animated`. `duration()` = the known duration (a timed still reports its `displayTime`).
   `stop()` keeps the texture. `release()` throws from its own threads and after a 5 s wait for the image preparation.
 

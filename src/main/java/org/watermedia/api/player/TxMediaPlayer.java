@@ -897,8 +897,9 @@ public final class TxMediaPlayer extends MediaPlayer {
             }
             if (this.signaled()) continue; // RE-ENTER WITHOUT ADVANCING THE CLOCK
 
-            // ADVANCE BY POPPING A QUEUED FRAME OR STALLING TO BUFFERING AND REFILLING.
-            this.time += this.currentDelayMs;
+            // ADVANCE BY POPPING A QUEUED FRAME OR STALLING TO BUFFERING AND REFILLING. THE INDEX IS PUBLISHED BEFORE THE TIME, SO
+            // WHOEVER SEES THE NEW TIME STEPS FROM THE NEW FRAME.
+            final long advanced = this.time + this.currentDelayMs;
             PrefetchedFrame next = this.prefetchQueue.pollFirst();
             if (next == null && !this.readerExhausted) {
                 // DECODING FELL BEHIND, SO SWITCH TO BUFFERING, REFILL, THEN RESUME.
@@ -920,18 +921,20 @@ public final class TxMediaPlayer extends MediaPlayer {
                 this.uploadBuffer(next.pixels, next.width, next.height);
                 this.currentDelayMs = next.delay;
                 this.currentFrameIndex = next.index;
+                this.time = advanced;
                 continue;
             }
 
             // NO FRAME AVAILABLE MEANS EOF.
+            this.time = advanced;
             if (this.knownDuration <= 0L) this.knownDuration = this.time;
             if (this.repeat()) {
                 this.clearPrefetch();
                 reader = this.reopen(reader);
                 if (reader.hasNext()) {
                     this.uploadFrame(reader, reader.next());
-                    this.time = 0L;
                     this.currentFrameIndex = 0;
+                    this.time = 0L;
                     this.currentDelayMs = reader.delay();
                     this.nextDecodedIndex = 1;
                     this.readerExhausted = false;
@@ -984,18 +987,18 @@ public final class TxMediaPlayer extends MediaPlayer {
         final PrefetchedFrame queued = this.prefetchQueue.pollFirst();
         if (queued != null) {
             this.uploadBuffer(queued.pixels, queued.width, queued.height);
+            this.currentFrameIndex = queued.index;
             this.time += this.currentDelayMs;
             this.currentDelayMs = queued.delay;
-            this.currentFrameIndex = queued.index;
             return;
         }
         if (this.readerExhausted) return;
         if (reader.hasNext()) {
             final int idx = this.nextDecodedIndex++;
             this.uploadFrame(reader, reader.next());
+            this.currentFrameIndex = idx;
             this.time += this.currentDelayMs;
             this.currentDelayMs = reader.delay();
-            this.currentFrameIndex = idx;
         } else {
             this.readerExhausted = true;
         }
