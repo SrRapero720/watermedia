@@ -137,6 +137,18 @@ public class FFmpegLogRoutingTest {
         }
 
         @Test
+        @DisplayName("A line longer than the native buffer goes out cut, without swallowing the next one")
+        void longLineEndsAtTheCut() {
+            try (final LogCapture capture = new LogCapture(WaterMedia.ID)) {
+                av_log(null, AV_LOG_WARNING, "long " + "x".repeat(2_000) + "\n");
+                av_log(null, AV_LOG_WARNING, "after the long line\n");
+                assertTrue(PlayerWait.awaitCondition(() -> !routed(capture, event -> event.getMessage().getFormattedMessage().endsWith("after the long line")).isEmpty(), ROUTE_TIMEOUT_MS));
+                assertEquals(1, routed(capture, event -> event.getMessage().getFormattedMessage().equals("after the long line")).size(), "the next line arrives on its own");
+                assertEquals(1, routed(capture, event -> event.getMessage().getFormattedMessage().matches("long x+")).size(), "the long line arrives cut");
+            }
+        }
+
+        @Test
         @DisplayName("Lines built in fragments by many threads at once each arrive whole")
         void concurrentLinesArriveWhole() throws Exception {
             try (final LogCapture capture = new LogCapture(WaterMedia.ID)) {

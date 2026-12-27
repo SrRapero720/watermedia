@@ -804,13 +804,14 @@ public final class CodecsAPI extends WaterMedia.Module {
 
     private static final class NativeLog extends LogCallback {
         private static final Marker FFMPEG = MarkerManager.getMarker("FFmpeg");
+        private static final int FRAGMENT_BYTES = 1_023; // THE MOST THE NATIVE TRAMPOLINE HANDS OVER, THE REST OF A LONGER LINE IS CUT
         private static final int CAPACITY = 4_096; // LINES WAITING FOR THE LOG THREAD; PAST IT A LINE IS DROPPED, NEVER WAITED FOR
         private static final BlockingQueue<Line> LINES = new ArrayBlockingQueue<>(CAPACITY);
         private static final AtomicLong DROPPED = new AtomicLong();
         private static NativeLog installed; // KEEPS THE NATIVE THUNK REACHABLE WHILE FFMPEG MAY CALL IT
         private static boolean droppedWarned;
 
-        // FFMPEG BUILDS A LINE IN FRAGMENTS, EACH THREAD ITS OWN, AND IT GOES OUT ONCE ITS NEWLINE ARRIVES
+        // FFMPEG BUILDS A LINE IN FRAGMENTS, EACH THREAD ITS OWN, AND IT GOES OUT ONCE ITS NEWLINE ARRIVES OR A FULL FRAGMENT LOST IT
         private final ThreadLocal<StringBuilder> pending = ThreadLocal.withInitial(StringBuilder::new);
 
         // INSTALLED ONCE, BY THE THREAD THAT STARTS FFMPEG
@@ -831,8 +832,9 @@ public final class CodecsAPI extends WaterMedia.Module {
         public void call(final int level, final BytePointer message) {
             // NOTHING MAY THROW BACK INTO THE NATIVE FFMPEG FRAMES THAT CALLED THIS
             try {
-                final StringBuilder line = this.pending.get().append(message.getString(StandardCharsets.UTF_8));
-                if (line.isEmpty() || line.charAt(line.length() - 1) != '\n') return;
+                final byte[] fragment = message.getStringBytes();
+                final StringBuilder line = this.pending.get().append(new String(fragment, StandardCharsets.UTF_8));
+                if (line.isEmpty() || line.charAt(line.length() - 1) != '\n' && fragment.length < FRAGMENT_BYTES) return;
                 final String text = line.toString().strip();
                 line.setLength(0);
                 if (!text.isEmpty() && !LINES.offer(new Line(level & 0xFF, text))) DROPPED.incrementAndGet();
