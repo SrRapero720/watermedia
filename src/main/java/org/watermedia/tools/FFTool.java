@@ -7,6 +7,8 @@ import org.bytedeco.javacpp.PointerPointer;
 import org.watermedia.WaterMedia;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.SampleType;
+import org.watermedia.natives.ffmpeg.avformat.AVFormatContext;
+import org.watermedia.natives.ffmpeg.avformat.AVIOContext;
 import org.watermedia.natives.ffmpeg.avutil.AVClass;
 import org.watermedia.natives.ffmpeg.avutil.AVDictionary;
 import org.watermedia.natives.ffmpeg.global.avformat;
@@ -161,6 +163,13 @@ public final class FFTool {
 
     /** Returns whether a native pointer is missing or null. */
     public static boolean isNull(final Pointer pointer) { return pointer == null || pointer.isNull(); }
+
+    /** Keeps an open file served without ranges from starting over in the middle when its connection drops: the read fails instead. */
+    public static void keepPosition(final AVFormatContext context) {
+        // reconnect_streamed ASKS FOR THE BODY AGAIN FROM ITS FIRST BYTE, WHICH ONLY A LIVE FEED (NO LENGTH) CONTINUES WITH
+        final AVIOContext io = context.pb();
+        if (!isNull(io) && io.seekable() == 0 && avformat.avio_size(io) > 0) av_opt_set_int(io, "reconnect_streamed", 0, AV_OPT_SEARCH_CHILDREN);
+    }
 
     /** Reads a native string, or returns {@code orElse} as text when the pointer is null. */
     public static String string(final BytePointer pointer, final Object orElse) {

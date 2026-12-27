@@ -949,6 +949,8 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   - `FFTool.configureTLS`, `analyzeduration`/`probesize` from config, `reconnect`, `reconnect_streamed`,
     `reconnect_delay_max=5`, `rtsp_transport=tcp`, `buffer_size` (32 MiB, only `udp` and `rtp` read it), `headers`
     only when the source has any (an empty value makes FFmpeg end the request head early).
+  - ⚠ `FFTool.keepPosition` turns `reconnect_streamed` off once an input opened with a length and no ranges: asking again
+    would start at byte 0 in the middle of the file. A cut while it still opens is not covered.
   - `timeout` and `rw_timeout` are both 10 s. ⚠ `timeout` is left out of `rtmp*` inputs, where it means the seconds
     to wait for an incoming connection and turns the input into a server.
   - `protocol_opts` gets `:reconnect=1:reconnect_delay_max=5` appended to the TLS policy, because the top-level
@@ -1539,7 +1541,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
     stay. ⚠ A new secret shape goes into `redact` only: the loggers and the app's log upload both mask through it.
 - `FFTool`: `Pixels(format, bits)` record + `BGRA`, `pixels(avPixFmt)`, `avPixelFormat(PixelFormat)`,
   `sampleType(av)`, `avSampleFormat(SampleType)`, `error(code)`, `failure(op, code)` → `IOException`, `isNull`,
-  `string`, `parseVersion`, `vulkanBindings()`, `bundled()` (the six libraries loaded from Binaries), `patched()`.
+  `string`, `parseVersion`, `keepPosition(context)`, `vulkanBindings()`, `bundled()` (the six libraries loaded from Binaries), `patched()`.
   - TLS: `startTLS()` requires the http, https, hls and dash transports, probes the patched
     `tls_verify`/`ca_file`/`header_origin`/`protocol_opts` options into `patched()` (natives without them must verify
     peers by default in their `tls` protocol, §6.1 "Custom FFmpeg") and exports

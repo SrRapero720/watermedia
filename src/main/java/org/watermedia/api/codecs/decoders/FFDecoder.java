@@ -496,6 +496,7 @@ public final class FFDecoder {
                 this.trackFormatContext = null;
                 return false;
             }
+            FFTool.keepPosition(this.trackFormatContext);
         } finally {
             av_dict_free(trackOptions);
         }
@@ -1248,6 +1249,7 @@ public final class FFDecoder {
                 this.failure = new IOException(DataTool.errCode(WaterMedia.ERR_FFDECODER_OPEN_INPUT) + "Failed to open input (" + reason + "): " + url);
                 return false;
             }
+            FFTool.keepPosition(this.formatContext);
             return true;
         } finally {
             av_dict_free(options);

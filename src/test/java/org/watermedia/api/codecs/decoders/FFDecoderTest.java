@@ -32,6 +32,7 @@ import org.watermedia.test.support.Origin;
 import org.watermedia.tools.FFTool;
 import org.watermedia.test.support.PlayerWait;
 
+import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
 import java.net.InetAddress;
@@ -1152,6 +1153,57 @@ public class FFDecoderTest {
                 assertEquals(0, out.getShort(at + 6), "nothing plays from the back right");
             } finally {
                 decoder.close();
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Files served without ranges")
+    class WithoutRanges {
+        private static final int CUT_RATE_HZ = 48_000;
+        private static final int SECONDS_SENT = 60; // FAR MORE THAN THE OPEN READS, SO THE CUT COMES DURING THE PLAYBACK
+
+        @ParameterizedTest(name = "{displayName}: {0}")
+        @DisplayName("A cut file ends where it was cut, and only a live feed, which has no length, is asked for again")
+        @CsvSource({ "file, true", "live feed, false" })
+        void cutBody(final String kind, final boolean sized, @TempDir final Path directory) throws Exception {
+            final Path wav = directory.resolve("cut.wav");
+            Fixtures.wav(wav, CUT_RATE_HZ, 1, new byte[CUT_RATE_HZ * 2 * SECONDS_SENT * 2]);
+            final byte[] body = Files.readAllBytes(wav);
+            final AtomicInteger requests = new AtomicInteger();
+            final ExecutorService workers = Executors.newCachedThreadPool();
+            try (final LocalHttp origin = LocalHttp.start("/", exchange -> {
+                requests.incrementAndGet();
+                exchange.getResponseHeaders().set("Content-Type", "audio/wav");
+                exchange.sendResponseHeaders(200, sized ? body.length : 0);
+                exchange.getResponseBody().write(body, 0, body.length / 2);
+                exchange.getResponseBody().flush();
+                // HALF THE BODY AND A DEAD CONNECTION, WITHOUT THE END OF THE CHUNKS EITHER
+                throw new IOException("cut");
+            }, workers)) {
+                final Recorder host = new Recorder(new FFDecoder.Pcm(SampleType.S16, 1));
+                final FFDecoder decoder = new FFDecoder("FFThread-Cut", origin.uri("/cut.wav"), new HttpHeaders(), false,
+                        new AudioChoice(List.of(), AudioChoice.AUTO, -1, null), host);
+                try {
+                    decoder.start();
+                    assertTrue(host.opened.await(OPEN_TIMEOUT_MS, TimeUnit.MILLISECONDS), "the input must open");
+                    assertNull(host.failure, "the input must open without a failure");
+                    final long[] lastMs = new long[1];
+                    assertTrue(PlayerWait.awaitCondition(() -> {
+                        while (decoder.audioFrames().peek() != null) {
+                            lastMs[0] = decoder.audioFrames().peek().ptsMs;
+                            decoder.audioFrames().next();
+                        }
+                        return sized ? decoder.ended() : requests.get() > 1;
+                    }, OPEN_TIMEOUT_MS), () -> "requests: " + requests.get() + ", last frame at " + lastMs[0] + " ms");
+                    if (!sized) return;
+                    assertEquals(1, requests.get(), "asking again starts at the first byte, in the middle of the file");
+                    assertTrue(lastMs[0] < SECONDS_SENT * 1_000L, "nothing plays past the cut, last frame at " + lastMs[0] + " ms");
+                } finally {
+                    decoder.close();
+                }
+            } finally {
+                workers.shutdownNow();
             }
         }
     }

@@ -970,6 +970,7 @@ public final class FFTranscoder {
             // FFMPEG FREES THE CONTEXT WHEN THE OPEN FAILS
             final int opened = avformat.avformat_open_input(context, url, null, options);
             if (opened < 0) throw new IOException(DataTool.errCode(WaterMedia.ERR_FFTRANSCODER_OPEN_INPUT) + "Failed to open the media (" + FFTool.error(opened) + "): " + url);
+            FFTool.keepPosition(context);
         } finally {
             avutil.av_dict_free(options);
         }
