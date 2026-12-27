@@ -73,7 +73,6 @@ public final class PlatformAPI {
     private static String searchQuery; // THE LAST QUERY PROBED; TYPING IS DETECTED AGAINST IT
     private static int searchRemaining; // PROBES STILL TO ANSWER; ZERO WHEN NO SEARCH IS IN FLIGHT
     private static long searchGeneration; // BUMPED PER SEARCH, SO A PROBE OF A DISCARDED SEARCH NEVER WRITES
-    private static long registryVersion; // BUMPED ON EVERY REGISTRY CHANGE, SO A SEARCH OVERLAPPED BY ONE IS NOT KEPT
 
     static {
         // ONE HANDLER THAT CANNOT BE BUILT MUST NOT TAKE THE REGISTRY DOWN WITH IT: THE OTHERS STILL ENLIST
@@ -174,13 +173,12 @@ public final class PlatformAPI {
             final Search search = new Search(perPlatform, Collections.unmodifiableList(results));
             final Platform[] platforms = probeOrder();
             final long generation = ++searchGeneration;
-            final long registry = registryVersion;
             searchQuery = text;
             searchRemaining = platforms.length;
             // WITH NOTHING TO ASK THERE IS NOTHING WORTH KEEPING
             if (platforms.length > 0) SEARCH_CACHE.put(text, search);
             for (final Platform platform: platforms)
-                searchProbes.add(searchers.schedule(() -> probe(platform, text, perPlatform, results, generation, registry), delay, TimeUnit.MILLISECONDS));
+                searchProbes.add(searchers.schedule(() -> probe(platform, text, perPlatform, results, generation), delay, TimeUnit.MILLISECONDS));
             LOGGER.debug(IT, "Search '{}' started on {} platform(s){}", text, platforms.length, typing ? " after the typing delay" : "");
             return search.hits();
         }
@@ -246,20 +244,14 @@ public final class PlatformAPI {
     public static void register(final Platform platform) {
         if (platform == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PLATFORMAPI_REGISTER_NULL) + "Failed to register the platform due to null platform");
         if (!CUSTOM.addIfAbsent(platform)) return;
-        synchronized (SEARCH_LOCK) {
-            SEARCH_CACHE.clear();
-            registryVersion++;
-        }
+        synchronized (SEARCH_LOCK) { SEARCH_CACHE.clear(); }
         LOGGER.info(IT, "Registered {} platform", platform.name());
     }
 
     /** Removes a registered handler, built-in or application-provided, for the rest of the process and drops the cached searches; a no-op when it was never registered. */
     public static void unregister(final Platform platform) {
         if (!CUSTOM.remove(platform) && !BUILTIN.remove(platform)) return;
-        synchronized (SEARCH_LOCK) {
-            SEARCH_CACHE.clear();
-            registryVersion++;
-        }
+        synchronized (SEARCH_LOCK) { SEARCH_CACHE.clear(); }
         LOGGER.info(IT, "Unregistered {} platform", platform.name());
     }
 
@@ -282,7 +274,7 @@ public final class PlatformAPI {
 
     // ONE PLATFORM OF ONE SEARCH: ITS HITS JOIN THE LIST UNLESS THE SEARCH WAS DISCARDED MEANWHILE, AND THE LAST PROBE TO
     // ANSWER CLOSES THE SEARCH. A FAILING PLATFORM COSTS ONLY ITS OWN HITS, EVEN WHEN ITS NAME FAILS TOO
-    private static void probe(final Platform platform, final String query, final int limit, final List<PlatformResult> results, final long generation, final long registry) {
+    private static void probe(final Platform platform, final String query, final int limit, final List<PlatformResult> results, final long generation) {
         List<PlatformResult> hits = List.of();
         try {
             final List<PlatformResult> found = platform.search(query, limit);
@@ -297,8 +289,8 @@ public final class PlatformAPI {
                 if (generation == searchGeneration) {
                     results.addAll(hits);
                     if (--searchRemaining == 0) {
-                        // A LIST LEFT EMPTY, OR GATHERED AGAINST A CHANGED REGISTRY, IS NOT KEPT, SO THE NEXT CALL ASKS AGAIN
-                        if (results.isEmpty() || registry != registryVersion) SEARCH_CACHE.remove(query);
+                        // A LIST LEFT EMPTY IS NOT KEPT, SO THE NEXT CALL ASKS AGAIN; A REGISTRY CHANGE ALREADY DROPPED EVERY LIST
+                        if (results.isEmpty()) SEARCH_CACHE.remove(query);
                         LOGGER.info(IT, "Search complete with {} result(s)", results.size());
                     }
                 }
