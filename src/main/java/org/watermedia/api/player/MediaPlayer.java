@@ -112,10 +112,13 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     // TICKER TIMES THE LANDING
     volatile long seekNanos;
 
+    // THE FOLLOWER ASKED FOR A START THAT HAS NOT WOKEN THE PLAYER YET. ANY THREAD THAT WAKES IT CLEARS THIS: A SHORT MEDIA CAN PLAY WHOLE
+    // BETWEEN TWO TICKS, WHICH THEN ONLY SEE IT ENDED
+    private volatile boolean startIssued;
+
     // FOLLOWER CORRECTION STATE: TOUCHED ONLY FROM THE SINGLE TICKER THREAD
     private boolean tickWarned; // A FAILING TICK IS LOGGED ONCE PER PLAYER
     private boolean chainWarned; // CORRECTIONS THAT KEEP MISSING ARE LOGGED ONCE PER PLAYER
-    private boolean startIssued;
     private boolean flying;      // THE PIPELINE WAS SEEN BUFFERING AND HAS NOT PLAYED AGAIN YET
     private long landedNanos;    // WHEN IT LAST PLAYED AGAIN, OR WHEN THE FOLLOWER LAST ASKED FOR A SEEK
     private long correctedNanos; // WHEN THE FOLLOWER LAST ASKED FOR A SEEK
@@ -804,6 +807,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     // QUEUES A REAL TRANSITION WITHOUT DELIVERING IT. CALL IT UNDER THE LOCK THAT WROTE THE STATUS, SO TWO WRITERS QUEUE IN THE
     // ORDER THEY WROTE, THEN deliverStatus() ONCE NO PLAYER LOCK IS HELD
     final void queueStatus(final Status prev, final Status next) {
+        if (!dormant(next)) this.startIssued = false;
         if (prev == next) return;
         synchronized (this.statusEvents) {
             this.statusEvents.add(new Transition(prev, next));
@@ -854,6 +858,11 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
 
     // HELPERS
 
+    // NOTHING RUNS AND A START BEGINS A NEW RUN
+    private static boolean dormant(final Status status) {
+        return status == Status.WAITING || status == Status.STOPPED || status == Status.ENDED;
+    }
+
     private long drift(final Heard heard) {
         final PlayerState target = heard.snapshot();
         long drift = authorityTime(heard, 0L) - this.time();
@@ -871,8 +880,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         Status current = this.status();
         final long now = System.nanoTime();
 
-        final boolean dormant = current == Status.WAITING || current == Status.STOPPED || current == Status.ENDED;
-        if (!dormant) this.startIssued = false;
+        final boolean dormant = dormant(current);
 
         // DISCRETE STATE MIRROR: THE SESSION DICTATES START/PAUSE/STOP TRANSITIONS. ERROR PLAYERS ARE LEFT ALONE: RETRY
         // POLICY BELONGS TO THE OWNER. A BUFFERING SESSION HOLDS THIS PLAYER LIKE A PAUSE
@@ -893,8 +901,8 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
                                 || authority.duration() - authorityTime(heard, 0L) > this.toleranceMs;
                     }
                     if (!this.startIssued && go) {
+                        this.startIssued = true; // BEFORE THE START, WHICH MAY WAKE THE PLAYER RIGHT AWAY
                         this.start();
-                        this.startIssued = true;
                     }
                     return;
                 }
@@ -903,8 +911,8 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
             case PAUSED, BUFFERING -> {
                 if (dormant) {
                     if (!this.startIssued) {
-                        this.startPaused();
                         this.startIssued = true;
+                        this.startPaused();
                     }
                     return;
                 }
