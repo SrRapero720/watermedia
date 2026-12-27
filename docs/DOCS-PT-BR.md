@@ -161,12 +161,11 @@ Os nativos do _FFmpeg_ cobrem estas plataformas; as imagens decodificam em qualq
 | Arquitetura | Windows | Linux | macOS | Android |
 | --- | --- | --- | --- | --- |
 | x86_64 | ✅ | ✅ | ✅ | ⛔ |
-| aarch64 | ⛔ | ✅ | ✅ | ⛔ |
+| aarch64 | ✅ | ✅ | ✅ | ⛔ |
 
 > [!WARNING]
-> Não há nativos do _FFmpeg_ para Windows em ARM64 nem para Android: as imagens continuam decodificando lá, vídeo e
-> áudio não tocam, e um Binaries instalado faz a inicialização falhar, a menos que `codecs.ffmpeg.disable` esteja
-> ativado.
+> Não há nativos do _FFmpeg_ para Android: as imagens continuam decodificando lá, vídeo e áudio não tocam, e um Binaries
+> instalado faz a inicialização falhar, a menos que `codecs.ffmpeg.disable` esteja ativado.
 
 ## 0.1 BINARIES E FFMPEG
 > [!IMPORTANT]
@@ -197,10 +196,10 @@ carrega de um destes dois jeitos:
 
 - Só as bibliotecas: elas rodam com os bindings do _WATERMeDIA: Binaries_, então não há nada para compilar. Funciona
   no Windows e no Linux, e uma build para Windows precisa de Vulkan e de qualquer outra DLL que use no `PATH`.
-- Um conjunto nativo completo: as bibliotecas mais todos os arquivos `jni*` dos bindings JavaCPP delas, compilados com
-  os mesmos presets do WATERMeDIA. Ele carrega sozinho em qualquer plataforma, mesmo sem o Binaries.
+- Um conjunto nativo completo: as bibliotecas mais todos os arquivos `jniwm*` dos bindings do WATERMeDIA, compilados com
+  os scripts do _WATERMeDIA: Binaries_. Ele carrega sozinho em qualquer plataforma, mesmo sem o Binaries.
 
-Uma pasta sem alguma biblioteca ou com só parte dos arquivos `jni*` é ignorada com um aviso, e a build incluída é
+Uma pasta sem alguma biblioteca ou com só parte dos arquivos `jniwm*` é ignorada com um aviso, e a build incluída é
 carregada. Builds sem os patches de rede do WATERMeDIA recusam links que pedem cookies ou login (veja
 [Confiança HTTPS e credenciais](#25-confiança-https-e-credenciais)). O WATERMeDIA só verifica a integridade dos nativos
 incluídos.

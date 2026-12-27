@@ -1,10 +1,5 @@
 package org.watermedia.api.codecs.decoders;
 
-import org.bytedeco.ffmpeg.avcodec.AVPacket;
-import org.bytedeco.ffmpeg.avformat.AVFormatContext;
-import org.bytedeco.ffmpeg.avutil.AVDictionary;
-import org.bytedeco.ffmpeg.avutil.AVDictionaryEntry;
-import org.bytedeco.ffmpeg.avutil.AVFrame;
 import org.bytedeco.javacpp.BytePointer;
 import org.bytedeco.javacpp.Pointer;
 import org.junit.jupiter.api.AfterEach;
@@ -23,6 +18,11 @@ import org.watermedia.api.codecs.decoders.FFDecoder.AudioStream;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.SampleType;
 import org.watermedia.api.util.Track;
+import org.watermedia.natives.ffmpeg.avcodec.AVPacket;
+import org.watermedia.natives.ffmpeg.avformat.AVFormatContext;
+import org.watermedia.natives.ffmpeg.avutil.AVDictionary;
+import org.watermedia.natives.ffmpeg.avutil.AVDictionaryEntry;
+import org.watermedia.natives.ffmpeg.avutil.AVFrame;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.IdleOrigin;
 import org.watermedia.test.support.LocalHttp;
@@ -56,22 +56,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.bytedeco.ffmpeg.global.avcodec.AVDISCARD_ALL;
-import static org.bytedeco.ffmpeg.global.avcodec.AVDISCARD_DEFAULT;
-import static org.bytedeco.ffmpeg.global.avcodec.av_packet_alloc;
-import static org.bytedeco.ffmpeg.global.avcodec.av_packet_free;
-import static org.bytedeco.ffmpeg.global.avcodec.av_packet_unref;
-import static org.bytedeco.ffmpeg.global.avformat.av_read_frame;
-import static org.bytedeco.ffmpeg.global.avformat.avformat_alloc_context;
-import static org.bytedeco.ffmpeg.global.avformat.avformat_close_input;
-import static org.bytedeco.ffmpeg.global.avformat.avformat_open_input;
-import static org.bytedeco.ffmpeg.global.avutil.AV_CH_LAYOUT_4POINT0;
-import static org.bytedeco.ffmpeg.global.avutil.AV_CH_LAYOUT_QUAD;
-import static org.bytedeco.ffmpeg.global.avutil.AV_OPT_SEARCH_CHILDREN;
-import static org.bytedeco.ffmpeg.global.avutil.av_dict_free;
-import static org.bytedeco.ffmpeg.global.avutil.av_dict_get;
-import static org.bytedeco.ffmpeg.global.avutil.av_free;
-import static org.bytedeco.ffmpeg.global.avutil.av_opt_get;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -79,6 +63,22 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.watermedia.natives.ffmpeg.global.avcodec.AVDISCARD_ALL;
+import static org.watermedia.natives.ffmpeg.global.avcodec.AVDISCARD_DEFAULT;
+import static org.watermedia.natives.ffmpeg.global.avcodec.av_packet_alloc;
+import static org.watermedia.natives.ffmpeg.global.avcodec.av_packet_free;
+import static org.watermedia.natives.ffmpeg.global.avcodec.av_packet_unref;
+import static org.watermedia.natives.ffmpeg.global.avformat.av_read_frame;
+import static org.watermedia.natives.ffmpeg.global.avformat.avformat_alloc_context;
+import static org.watermedia.natives.ffmpeg.global.avformat.avformat_close_input;
+import static org.watermedia.natives.ffmpeg.global.avformat.avformat_open_input;
+import static org.watermedia.natives.ffmpeg.global.avutil.AV_CH_LAYOUT_4POINT0;
+import static org.watermedia.natives.ffmpeg.global.avutil.AV_CH_LAYOUT_QUAD;
+import static org.watermedia.natives.ffmpeg.global.avutil.AV_OPT_SEARCH_CHILDREN;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_dict_free;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_dict_get;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_free;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_opt_get;
 
 /**
  * Verifies {@link FFDecoder}: the shared input options (the configured probe policy and the I/O timeout on the main
@@ -727,6 +727,81 @@ public class FFDecoderTest {
                     // THE CLEAN END OF A CHUNKED REPLY TAKEN AS A CUT ASKS FOR THE REST THREE TIMES, 4 s LOST PER SEGMENT
                     for (final Map.Entry<String, AtomicInteger> entry: asked.entrySet())
                         assertEquals(1, entry.getValue().get(), () -> entry.getKey() + " must be asked for once, requests: " + asked);
+                } finally {
+                    decoder.close();
+                }
+            } finally {
+                workers.shutdownNow();
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Kept connections")
+    class KeptConnections {
+        private static final int WHOLE = SEGMENTS * SECONDS * FPS;
+
+        @Test
+        @DisplayName("Whole HLS segments asked for after a byte range one decode to their end instead of stopping where the range ended")
+        void wholeSegmentsAfterAByteRange(@TempDir final Path directory) throws Exception {
+            final List<Path> segments = Fixtures.transportSegments(directory, 64, 40, FPS, SECONDS, SEGMENTS, 8);
+            final byte[] ranged = Files.readAllBytes(segments.get(0));
+
+            // THE LATER SEGMENTS OPEN WITH NULL PACKETS AS LONG AS THE RANGE, SO ONE CUT WHERE IT ENDED HAS NO FRAME LEFT
+            final byte[] padding = new byte[ranged.length];
+            Arrays.fill(padding, (byte) 0xFF);
+            for (int i = 0; i < padding.length; i += 188) ByteBuffer.wrap(padding, i, 4).putInt(0x471F_FF10);
+
+            final Map<String, byte[]> bodies = new HashMap<>(Map.of("/segment0.ts", ranged));
+            final StringBuilder playlist = new StringBuilder("#EXTM3U\n#EXT-X-VERSION:4\n#EXT-X-TARGETDURATION:" + SECONDS
+                    + "\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-BYTERANGE:" + ranged.length + "@0\n#EXTINF:" + SECONDS + ".0,\nsegment0.ts\n");
+            for (int i = 1; i < SEGMENTS; i++) {
+                final byte[] segment = Files.readAllBytes(segments.get(i));
+                bodies.put("/segment" + i + ".ts", ByteBuffer.allocate(padding.length + segment.length).put(padding).put(segment).array());
+                playlist.append("#EXTINF:").append(SECONDS).append(".0,\nsegment").append(i).append(".ts\n");
+            }
+            bodies.put("/media.m3u8", playlist.append("#EXT-X-ENDLIST\n").toString().getBytes(StandardCharsets.UTF_8));
+
+            assertEquals(WHOLE, this.frames("/media.m3u8", bodies), "every frame of every segment must decode");
+        }
+
+        @Test
+        @DisplayName("An HLS master whose first playlist answers with a web page plays the next one")
+        void webPageInsteadOfAPlaylist(@TempDir final Path directory) throws Exception {
+            final Map<String, byte[]> bodies = new HashMap<>();
+            final StringBuilder playlist = new StringBuilder("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:" + SECONDS + "\n#EXT-X-MEDIA-SEQUENCE:0\n");
+            final List<Path> segments = Fixtures.transportSegments(directory, 64, 40, FPS, SECONDS, SEGMENTS, 8);
+            for (int i = 0; i < SEGMENTS; i++) {
+                bodies.put("/segment" + i + ".ts", Files.readAllBytes(segments.get(i)));
+                playlist.append("#EXTINF:").append(SECONDS).append(".0,\nsegment").append(i).append(".ts\n");
+            }
+            bodies.put("/media.m3u8", playlist.append("#EXT-X-ENDLIST\n").toString().getBytes(StandardCharsets.UTF_8));
+            bodies.put("/missing.m3u8", "<!DOCTYPE html>\n<html>\n<body>\nNot found\n</body>\n</html>\n".getBytes(StandardCharsets.UTF_8));
+            bodies.put("/master.m3u8", """
+                    #EXTM3U
+                    #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=64x40
+                    missing.m3u8
+                    #EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=64x40
+                    media.m3u8
+                    """.getBytes(StandardCharsets.UTF_8));
+
+            assertEquals(WHOLE, this.frames("/master.m3u8", bodies), "every frame of the playlist that answered must decode");
+        }
+
+        // SERVES bodies BY PATH ON CONNECTIONS THAT STAY OPEN AND RETURNS THE FRAMES OF THE PLAYLIST AT path
+        private int frames(final String path, final Map<String, byte[]> bodies) throws Exception {
+            final ExecutorService workers = Executors.newCachedThreadPool(); // THE NEXT SEGMENT IS FETCHED AHEAD ON A SECOND CONNECTION
+            try (final LocalHttp origin = LocalHttp.start("/", exchange -> {
+                final String asked = exchange.getRequestURI().getPath();
+                LocalHttp.respondRange(exchange, asked.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t", bodies.get(asked), true);
+            }, workers)) {
+                final Recorder host = new Recorder(new FFDecoder.Pcm(SampleType.S16, 1));
+                final FFDecoder decoder = new FFDecoder("FFThread-Kept", origin.uri(path), new HttpHeaders(), true, null, host);
+                try {
+                    decoder.start();
+                    assertTrue(host.opened.await(OPEN_TIMEOUT_MS, TimeUnit.MILLISECONDS), "the playlist must open");
+                    assertNull(host.failure, "the playlist must open without a failure");
+                    return videoFrames(decoder, WHOLE, OPEN_TIMEOUT_MS);
                 } finally {
                     decoder.close();
                 }

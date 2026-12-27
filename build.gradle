@@ -57,6 +57,7 @@ configurations {
     include
     jarJar { transitive = false }
     launcher { transitive = false }
+    foreignJavacpp { transitive = false }
 
     compileOnlyApi.extendsFrom(jarJar)
     compileOnly.extendsFrom(include)
@@ -68,7 +69,6 @@ configurations {
 def lwjglHost = resolveLwjglHost(osdetector.os, osdetector.arch, osdetector.classifier)
 def javafxHost = resolveJavafxHost(osdetector.os, osdetector.arch)
 def lwjglTargets = lwjgl_platforms.tokenize(',')*.trim()
-def javacppVersion = ffmpeg_version.split('-', 2)[1]
 
 def hostLibraries = [
         "com.google.code.gson:gson:$gson_version",
@@ -88,12 +88,14 @@ def lwjglModules = [
 ]
 
 dependencies {
-    // Shipped API jar rebuilt alongside the Binaries natives (hwcontext_vulkan bindings).
-    include files("binaries/libs/ffmpeg-${ffmpeg_version}.jar")
-    include "org.bytedeco:javacpp:$javacppVersion"
+    // The runtime of the bindings in org.watermedia.natives; the Binaries natives are compiled with the same version.
+    include "org.bytedeco:javacpp:$javacpp_version"
 
     // Pin exact versions here; loader ranges live in gradle.properties as `<artifact>_range`.
     jarJar "com.github.SrRapero720:waterconfig:$waterconfig_version"
+
+    // An older JavaCPP, as another mod may bring; a probe puts it before ours.
+    foreignJavacpp "org.bytedeco:javacpp:$javacpp_foreign_version"
 
     compileOnlyApi "org.tukaani:xz:$xz_version"
     compileOnlyApi project(':modloaders')
@@ -125,7 +127,9 @@ dependencies {
     }
 }
 
+def foreignJavacpp = files(configurations.foreignJavacpp)
 test {
+    inputs.files(foreignJavacpp)
     maxHeapSize = test_max_heap
     jvmArgs "-XX:MaxDirectMemorySize=$test_max_direct_memory", '--enable-native-access=ALL-UNNAMED'
     if (javaLauncher.get().metadata.languageVersion.asInt() >= 23) {
@@ -136,6 +140,7 @@ test {
     // Child-JVM probes and launcher pin checks read the test classpath from here.
     doFirst { Test task ->
         task.systemProperty('watermedia.test.classpath', task.classpath.asPath)
+        task.systemProperty('watermedia.test.foreignJavacpp', foreignJavacpp.asPath)
     }
     testLogging {
         events 'passed', 'skipped', 'failed'
@@ -232,7 +237,7 @@ processResources {
 jar {
     manifest.attributes 'Main-Class': mainclass
     from { configurations.include.collect { zipTree(it) } }
-    // Binaries classes ship only in the Binaries jar; keep pom.properties so JavaCPP can verify preset versions.
+    // Binaries classes ship only in the Binaries jar; keep the pom.properties JavaCPP reads its version from.
     exclude 'META-INF/versions/', 'META-INF/maven/**/*.xml', 'org/watermedia/binaries/**'
     filesMatching('META-INF/*') {
         duplicatesStrategy = DuplicatesStrategy.INCLUDE

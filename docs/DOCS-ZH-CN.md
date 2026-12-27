@@ -140,10 +140,10 @@ _FFmpeg_ 原生库覆盖以下平台；图片在任何能运行 Java 的地方�
 | 架构 | Windows | Linux | macOS | Android |
 | --- | --- | --- | --- | --- |
 | x86_64 | ✅ | ✅ | ✅ | ⛔ |
-| aarch64 | ⛔ | ✅ | ✅ | ⛔ |
+| aarch64 | ✅ | ✅ | ✅ | ⛔ |
 
 > [!WARNING]
-> ARM64 上的 Windows 和 Android 都没有 _FFmpeg_ 原生库：在那里图片仍然能解码，但视频和音频无法播放，而且除非开启
+> Android 没有 _FFmpeg_ 原生库：在那里图片仍然能解码，但视频和音频无法播放，而且除非开启
 > `codecs.ffmpeg.disable`，已安装的 Binaries 会导致启动失败。
 
 ## 0.1 BINARIES 与 FFMPEG
@@ -173,10 +173,10 @@ _WATERMeDIA: Binaries_ 随 WATERMeDIA 一起加载，并在网络、编解码器
 
 - 只有库：它们使用 _WATERMeDIA: Binaries_ 的绑定运行，所以无需编译任何东西。仅适用于 Windows 和 Linux，Windows
   构建需要支持 Vulkan，并且它用到的其他 DLL 必须位于 `PATH` 中。
-- 完整的原生集：这些库加上其 JavaCPP 绑定的全部 `jni*` 文件，并且用与 WATERMeDIA 相同的 presets
-  构建。它可以在任何平台上单独加载，即使没有 Binaries。
+- 完整的原生集：这些库加上 WATERMeDIA 绑定的全部 `jniwm*` 文件，用 _WATERMeDIA: Binaries_
+  的脚本构建。它可以在任何平台上单独加载，即使没有 Binaries。
 
-缺少某个库或只有部分 `jni*` 文件的文件夹会被忽略并给出警告，然后加载内置构建。没有 WATERMeDIA
+缺少某个库或只有部分 `jniwm*` 文件的文件夹会被忽略并给出警告，然后加载内置构建。没有 WATERMeDIA
 网络补丁的构建会拒绝需要 Cookie 或登录的链接（见 [HTTPS 信任与凭据](#25-https-信任与凭据)）。WATERMeDIA
 只校验内置原生库的完整性。
 

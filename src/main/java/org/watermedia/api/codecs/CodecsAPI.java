@@ -3,13 +3,6 @@ package org.watermedia.api.codecs;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.Marker;
 import org.apache.logging.log4j.MarkerManager;
-import org.bytedeco.ffmpeg.avutil.LogCallback;
-import org.bytedeco.ffmpeg.global.avcodec;
-import org.bytedeco.ffmpeg.global.avfilter;
-import org.bytedeco.ffmpeg.global.avformat;
-import org.bytedeco.ffmpeg.global.avutil;
-import org.bytedeco.ffmpeg.global.swresample;
-import org.bytedeco.ffmpeg.global.swscale;
 import org.bytedeco.javacpp.BytePointer;
 import org.bytedeco.javacpp.Loader;
 import org.watermedia.WaterMedia;
@@ -26,6 +19,14 @@ import org.watermedia.api.codecs.readers.svg.SvgReader;
 import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.binaries.WaterMediaBinaries;
+import org.watermedia.natives.ffmpeg.avutil.AVFrame;
+import org.watermedia.natives.ffmpeg.avutil.LogCallback;
+import org.watermedia.natives.ffmpeg.global.avcodec;
+import org.watermedia.natives.ffmpeg.global.avfilter;
+import org.watermedia.natives.ffmpeg.global.avformat;
+import org.watermedia.natives.ffmpeg.global.avutil;
+import org.watermedia.natives.ffmpeg.global.swresample;
+import org.watermedia.natives.ffmpeg.global.swscale;
 import org.watermedia.tools.DataTool;
 import org.watermedia.tools.FFTool;
 import org.watermedia.tools.IOTool;
@@ -566,6 +567,14 @@ public final class CodecsAPI extends WaterMedia.Module {
 
             LOGGER.info(IT, "Configured JavaCPP bindings with: {}", paths);
 
+            // FABRIC LOADS EVERY MOD IN ONE CLASSLOADER, SO THE JAVACPP OF ANOTHER MOD CAN TAKE THE PLACE OF OURS. ONE OLDER THAN 1.5.11 FORGETS
+            // THE NAME OF OUR JNI BINDINGS ON EVERY STRUCT AND ASKS FOR THE ONES OF THE FFMPEG IT CAME WITH
+            if (!"jniwmavutil".equals(Loader.loadProperties(AVFrame.class, Loader.loadProperties(), true).getProperty("platform.library"))) {
+                final CodeSource origin = Loader.class.getProtectionDomain().getCodeSource();
+                throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_CODECS_FFMPEG_FOREIGN) + "Failed to start FFMPEG due to another module replacing JavaCPP with an older one: "
+                        + (origin == null || origin.getLocation() == null ? "unknown jar" : origin.getLocation()) + ", remove that module/mod");
+            }
+
             // THE GPU DRIVERS OF LINUX ONLY LOAD IN THE LIBVA OF THE SYSTEM, WHICH KNOWS THEIR FOLDER AND VERSION. LIBAVUTIL LOADS FIRST TO LINK THAT
             // LIBVA AND ITS LIBDRM, AND JAVACPP TAKES THE THREE NAMES AS LOADED, SO THE BUNDLED COPIES ONLY SERVE A SYSTEM THAT LACKS ANY OF THEM
             if ("linux".equals(IOTool.os())) {
@@ -585,11 +594,13 @@ public final class CodecsAPI extends WaterMedia.Module {
             for (int i = 0; i < loaded.length; i++) LOGGER.info(IT, "• {}: {}", FFMPEG_LIBRARIES[i], FFTool.parseVersion(loaded[i]));
 
             // JAVACPP TAKES A LIBRARY THAT FAILS TO LOAD FROM THE NEXT FOLDER, WHICH WOULD MIX TWO BUILDS: ALL MUST SHARE ONE FOLDER.
-            // THE LOADER KEYS ARE THE PRESET NAMES (avutil-61 ON WINDOWS, avutil@.61 ELSEWHERE), A BARE VALUE CAME FROM System.loadLibrary
+            // THE LOADER KEYS ARE THE PRESET NAMES (avutil-61 ON WINDOWS, avutil@.61 ELSEWHERE), A BARE VALUE CAME FROM System.loadLibrary.
+            // THE MAJOR LEAVES OUT THE FFMPEG THAT ANOTHER MOD LOADS THROUGH THE SAME JAVACPP
             final Path[] folders = new Path[FFMPEG_LIBRARIES.length];
             for (final Map.Entry<String, String> file: Loader.getLoadedLibraries().entrySet()) {
                 for (int i = 0; i < FFMPEG_LIBRARIES.length; i++) {
-                    if (!file.getKey().startsWith(FFMPEG_LIBRARIES[i] + "-") && !file.getKey().startsWith(FFMPEG_LIBRARIES[i] + "@")) continue;
+                    final int major = FFMPEG_VERSIONS[i] >> 16;
+                    if (!file.getKey().equals(FFMPEG_LIBRARIES[i] + "-" + major) && !file.getKey().equals(FFMPEG_LIBRARIES[i] + "@." + major)) continue;
                     final Path parent = Path.of(file.getValue()).getParent();
                     folders[i] = parent == null ? null : parent.toAbsolutePath().normalize();
                 }
@@ -604,18 +615,15 @@ public final class CodecsAPI extends WaterMedia.Module {
             if (mixed) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_CODECS_FFMPEG_MIXED) + "Failed to start FFMPEG due to libraries from different folders: "
                     + origins + ", every library of codecs.ffmpeg.customPath must load with its own dependencies");
 
-            // FABRIC LOADS EVERY MOD IN ONE CLASSLOADER, SO ANOTHER MOD THAT BUNDLES org.bytedeco CAN TAKE THE PLACE OF THESE BINDINGS, AND A
-            // CUSTOM BUILD CAN BE OLDER THAN THEIR HEADERS. ONLY THE SAME MAJOR WITH AN EQUAL OR NEWER MINOR KEEPS EVERY SYMBOL AND FIELD THEY USE
+            // THE NATIVES CAN BE OLDER THAN THE HEADERS OF THE BINDINGS: A CUSTOM BUILD OR THE BINARIES OF ANOTHER VERSION. ONLY THE SAME MAJOR
+            // WITH AN EQUAL OR NEWER MINOR KEEPS EVERY SYMBOL AND FIELD THEY USE
             for (int i = 0; i < loaded.length; i++) {
                 if (loaded[i] >> 16 == FFMPEG_VERSIONS[i] >> 16 && loaded[i] >= FFMPEG_VERSIONS[i]) continue;
+                final String versions = FFMPEG_LIBRARIES[i] + " " + FFTool.parseVersion(loaded[i]) + ", it needs " + (FFMPEG_VERSIONS[i] >> 16) + "." + (FFMPEG_VERSIONS[i] >> 8 & 0xFF)
+                        + " or a newer " + (FFMPEG_VERSIONS[i] >> 16) + ".x";
                 if (custom != null && custom.folder().equals(folder))
-                    throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_CODECS_FFMPEG_CUSTOM) + "Failed to start FFMPEG due to an incompatible build in " + custom.folder()
-                            + ": " + FFMPEG_LIBRARIES[i] + " " + FFTool.parseVersion(loaded[i]) + ", it needs " + (FFMPEG_VERSIONS[i] >> 16) + "." + (FFMPEG_VERSIONS[i] >> 8 & 0xFF)
-                            + " or a newer " + (FFMPEG_VERSIONS[i] >> 16) + ".x");
-                final CodeSource origin = avformat.class.getProtectionDomain().getCodeSource();
-                throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_CODECS_FFMPEG_FOREIGN) + "Failed to start FFMPEG due to another module replacing FFmpeg " + avutil.FFMPEG_VERSION
-                        + " with its own " + FFTool.string(avutil.av_version_info(), "unknown") + ": " + (origin == null || origin.getLocation() == null ? "unknown jar" : origin.getLocation())
-                        + ", remove that module/mod");
+                    throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_CODECS_FFMPEG_CUSTOM) + "Failed to start FFMPEG due to an incompatible build in " + custom.folder() + ": " + versions);
+                throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_CODECS_FFMPEG_OUTDATED) + "Failed to start FFMPEG due to an outdated WaterMedia Binaries: " + versions);
             }
             // ONLY THE BUNDLED BUILD IS KNOWN TO EXPORT ITS VULKAN DECODER POOLS (VKEngine.importPicture)
             FFTool.bundled(installed != null && installed.toAbsolutePath().normalize().equals(folder));
@@ -679,11 +687,11 @@ public final class CodecsAPI extends WaterMedia.Module {
         if (path == null || path.toString().isBlank()) return null;
         final String os = IOTool.os();
         final Path folder = path.toAbsolutePath().normalize();
-        // THE FILE NAMES OF THE PRESETS: A LIBRARY NAMED BY ITS MAJOR (avutil-61.dll) AND ITS JNI BINDING (jniavutil.dll)
+        // THE FILE NAMES OF THE PRESETS: A LIBRARY NAMED BY ITS MAJOR (avutil-61.dll) AND ITS JNI BINDING (jniwmavutil.dll)
         final String[] names = switch (String.valueOf(os)) {
-            case "windows" -> new String[] { "%s-%d.dll", "jni%s.dll" };
-            case "macos" -> new String[] { "lib%s.%d.dylib", "libjni%s.dylib" };
-            default -> new String[] { "lib%s.so.%d", "libjni%s.so" };
+            case "windows" -> new String[] { "%s-%d.dll", "jniwm%s.dll" };
+            case "macos" -> new String[] { "lib%s.%d.dylib", "libjniwm%s.dylib" };
+            default -> new String[] { "lib%s.so.%d", "libjniwm%s.so" };
         };
         int bindings = 0;
         for (int i = 0; i < FFMPEG_LIBRARIES.length; i++) {

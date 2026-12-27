@@ -35,6 +35,8 @@ public class BootstrapProcessTest {
     @Test @DisplayName("a client with FFmpeg disabled publishes no native state and an interrupted MRL wait keeps its load") void clientWithDisabledFFmpegPublishesNoNativeState() throws Exception { runProbe(BootstrapProbe.class, this.directory, "client", false); }
     @Test @DisplayName("enabled natives publish their verified installation and the executable paths") void enabledNativesPublishTheirInstallation() throws Exception { runProbe(BootstrapProbe.class, this.directory, "native", false); }
     @Test @EnabledOnOs(OS.LINUX) @DisplayName("on Linux the libva and libdrm of the system load instead of the bundled copies") void systemLibvaReplacesTheBundledOne() throws Exception { runProbe(BootstrapProbe.class, this.directory, "native-libva", false); }
+    @Test @DisplayName("an older JavaCPP that another mod puts before ours leaves no video and an error with its jar") void foreignJavaCPPIsNamed() throws Exception { runProbe(BootstrapProbe.class, this.directory, "native-foreign-javacpp", false, System.getProperty("watermedia.test.foreignJavacpp")); }
+    @Test @DisplayName("the FFmpeg another mod loads through the same JavaCPP never counts as part of ours") void otherFFmpegIsLeftOut() throws Exception { runProbe(BootstrapProbe.class, this.directory, "native-other-ffmpeg", false); }
     @Test @DisplayName("a failed native install ends the load before the modules behind it") void failedNativeInstallEndsTheLoad() throws Exception { runProbe(BootstrapProbe.class, this.directory, "native-failure", false); }
     @Test @DisplayName("a file server that cannot bind its port leaves the load complete and uploads working") void occupiedServerPortKeepsTheLoadComplete() throws Exception { runProbe(BootstrapProbe.class, this.directory, "optional-failure", false); }
     @Test @DisplayName("the native TLS bundle holds the truststore's authorities and keeps verification on") void nativeAuthoritiesFollowTheTruststore() throws Exception { runProbe(BootstrapProbe.class, this.directory, "tls", false); }
@@ -62,7 +64,7 @@ public class BootstrapProcessTest {
     }
 
     @Test @DisplayName("a custom folder with only part of the JNI bindings is ignored with a warning and the bundled FFmpeg loads") void partialBindingsKeepTheBundledBuild() throws Exception {
-        natives("partial", name -> !name.contains("jni") || name.contains("jniavutil"), null);
+        natives("partial", name -> !name.contains("jni") || name.contains("jniwmavutil"), null);
         runProbe(BootstrapProbe.class, this.directory, "custom-bindings", false);
     }
 

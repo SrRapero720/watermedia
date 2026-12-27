@@ -1,8 +1,8 @@
 package org.watermedia.api.codecs;
 
 import org.apache.logging.log4j.core.LogEvent;
-import org.bytedeco.ffmpeg.avutil.AVDictionary;
 import org.watermedia.WaterMedia;
+import org.watermedia.natives.ffmpeg.avutil.AVDictionary;
 import org.watermedia.test.support.LogCapture;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.tools.DataTool;
@@ -23,11 +23,11 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.TreeSet;
 
-import static org.bytedeco.ffmpeg.global.avutil.av_dict_count;
-import static org.bytedeco.ffmpeg.global.avutil.av_dict_free;
-import static org.bytedeco.ffmpeg.global.avutil.av_dict_get;
-import static org.bytedeco.ffmpeg.global.avutil.av_dict_parse_string;
-import static org.bytedeco.ffmpeg.global.avutil.av_dict_set;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_dict_count;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_dict_free;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_dict_get;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_dict_parse_string;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_dict_set;
 
 /**
  * Verifies the native TLS bundle built from the JVM truststore in a fresh JVM per scenario: a trusted store yields one

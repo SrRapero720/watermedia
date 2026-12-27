@@ -3,7 +3,6 @@ package org.watermedia;
 import me.srrapero720.waterconfig.WaterConfig;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.core.LogEvent;
-import org.bytedeco.ffmpeg.avutil.AVDictionary;
 import org.bytedeco.javacpp.Loader;
 import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.TLSLifecycleProbe;
@@ -14,6 +13,7 @@ import org.watermedia.api.player.PlayerAPI;
 import org.watermedia.api.player.ServerMediaPlayer;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.binaries.WaterMediaBinaries;
+import org.watermedia.natives.ffmpeg.avutil.AVDictionary;
 import org.watermedia.test.support.LogCapture;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.Origin;
@@ -21,7 +21,9 @@ import org.watermedia.test.support.PlayerWait;
 import org.watermedia.tools.FFTool;
 import org.watermedia.tools.IOTool;
 
+import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.URI;
@@ -33,8 +35,8 @@ import java.util.Map;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 
-import static org.bytedeco.ffmpeg.global.avutil.LIBAVUTIL_VERSION_MAJOR;
-import static org.bytedeco.ffmpeg.global.avutil.av_dict_free;
+import static org.watermedia.natives.ffmpeg.global.avutil.LIBAVUTIL_VERSION_MAJOR;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_dict_free;
 
 /** Exercises one WaterMedia load per process: the load is final, so every scenario gets its own JVM. */
 public final class BootstrapProbe {
@@ -65,6 +67,8 @@ public final class BootstrapProbe {
             case "custom-stock" -> customStock(root, Path.of(System.getenv(CUSTOM_STOCK)));
             case "native-failure" -> nativeFailure(root);
             case "native-libva" -> nativeLibva(root);
+            case "native-foreign-javacpp" -> foreignJavaCPP(root);
+            case "native-other-ffmpeg" -> otherFFmpeg(root);
             case "optional-failure" -> optionalFailure(root);
             case "server" -> server(root);
             case "native" -> nativeLoad(root);
@@ -223,6 +227,37 @@ public final class BootstrapProbe {
         return MediaBootstrap.tmp().resolve(CUSTOM).resolve(kind).toAbsolutePath().normalize();
     }
 
+    // THE CLASS PATH STARTS WITH THE OLDER JAVACPP OF ANOTHER MOD: AN ERROR NAMES ITS JAR, THERE IS NO VIDEO AND THE LOAD GOES ON
+    private static void foreignJavaCPP(final Path root) {
+        final String jar = Path.of(System.getProperty("java.class.path").split(File.pathSeparator)[0]).getFileName().toString();
+        boolean named = false;
+        try (final LogCapture capture = new LogCapture(WaterMedia.ID)) {
+            WaterMedia.start("PROBE", MediaBootstrap.tmp(), root, true);
+            for (final LogEvent event: capture.events()) {
+                final String cause = event.getThrown() == null ? "" : String.valueOf(event.getThrown().getMessage());
+                named |= event.getLevel() == Level.ERROR && cause.startsWith("(wm_err:4021) ") && cause.contains(jar);
+            }
+        }
+        if (!named) throw new AssertionError("No error named " + jar);
+        if (CodecsAPI.ffmpegLoaded() || !CodecsAPI.ffmpegError()) throw new AssertionError("FFmpeg started on the JavaCPP of another mod");
+        requireFinal(root);
+    }
+
+    // ANOTHER MOD LOADED ITS OWN FFMPEG THROUGH THE SAME JAVACPP, WHICH LISTS BOTH: OURS STILL LOADS AND COUNTS AS BUNDLED
+    private static void otherFFmpeg(final Path root) throws Exception {
+        final Field loaded = Loader.class.getDeclaredField("loadedLibraries");
+        loaded.setAccessible(true);
+        @SuppressWarnings("unchecked") final Map<String, String> libraries = (Map<String, String>) loaded.get(null);
+        for (final String name: LIBRARIES) {
+            libraries.put(name + "-1", root.resolve(name + "-1.dll").toString());
+            libraries.put(name + "@.1", root.resolve("lib" + name + ".so.1").toString());
+            libraries.put("jni" + name, root.resolve("jni" + name + ".dll").toString());
+        }
+        WaterMedia.start("PROBE", MediaBootstrap.tmp(), root, true);
+        if (!CodecsAPI.ffmpegLoaded() || !FFTool.bundled()) throw new AssertionError("The FFmpeg of another mod was taken for ours");
+        requireFinal(root);
+    }
+
     // BARE LIBRARIES LOAD INSTEAD OF THE BUNDLED ONES UNDER THE BUNDLED BINDINGS (refusal NULL); AN UNUSABLE FOLDER IS NAMED IN A
     // WARNING WITH ITS refusal AND THE BUNDLED BUILD LOADS
     private static void custom(final Path root, final Path folder, final String refusal) {
@@ -316,7 +351,7 @@ public final class BootstrapProbe {
         for (final Map.Entry<String, String> file: Loader.getLoadedLibraries().entrySet()) {
             for (final String name: LIBRARIES) {
                 final boolean library = file.getKey().startsWith(name + "-") || file.getKey().startsWith(name + "@");
-                if (!library && !file.getKey().equals("jni" + name)) continue;
+                if (!library && !file.getKey().equals("jniwm" + name)) continue;
                 final Path parent = Path.of(file.getValue()).toAbsolutePath().getParent().normalize();
                 if (!parent.equals(library ? libraries : bindings)) throw new AssertionError(file.getKey() + " loaded from " + parent + " instead of " + (library ? libraries : bindings));
                 found++;

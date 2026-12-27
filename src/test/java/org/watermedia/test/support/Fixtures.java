@@ -1,18 +1,5 @@
 package org.watermedia.test.support;
 
-import org.bytedeco.ffmpeg.avcodec.AVCodec;
-import org.bytedeco.ffmpeg.avcodec.AVCodecContext;
-import org.bytedeco.ffmpeg.avcodec.AVPacket;
-import org.bytedeco.ffmpeg.avcodec.AVPacketSideData;
-import org.bytedeco.ffmpeg.avformat.AVFormatContext;
-import org.bytedeco.ffmpeg.avformat.AVIOContext;
-import org.bytedeco.ffmpeg.avformat.AVStream;
-import org.bytedeco.ffmpeg.avutil.AVDictionary;
-import org.bytedeco.ffmpeg.avutil.AVFrame;
-import org.bytedeco.ffmpeg.avutil.AVRational;
-import org.bytedeco.ffmpeg.global.avcodec;
-import org.bytedeco.ffmpeg.global.avformat;
-import org.bytedeco.ffmpeg.global.avutil;
 import org.bytedeco.javacpp.BytePointer;
 import org.bytedeco.javacpp.IntPointer;
 import org.bytedeco.javacpp.PointerPointer;
@@ -23,6 +10,19 @@ import org.watermedia.api.codecs.Encoder;
 import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.SampleType;
+import org.watermedia.natives.ffmpeg.avcodec.AVCodec;
+import org.watermedia.natives.ffmpeg.avcodec.AVCodecContext;
+import org.watermedia.natives.ffmpeg.avcodec.AVPacket;
+import org.watermedia.natives.ffmpeg.avcodec.AVPacketSideData;
+import org.watermedia.natives.ffmpeg.avformat.AVFormatContext;
+import org.watermedia.natives.ffmpeg.avformat.AVIOContext;
+import org.watermedia.natives.ffmpeg.avformat.AVStream;
+import org.watermedia.natives.ffmpeg.avutil.AVDictionary;
+import org.watermedia.natives.ffmpeg.avutil.AVFrame;
+import org.watermedia.natives.ffmpeg.avutil.AVRational;
+import org.watermedia.natives.ffmpeg.global.avcodec;
+import org.watermedia.natives.ffmpeg.global.avformat;
+import org.watermedia.natives.ffmpeg.global.avutil;
 
 import javax.sound.sampled.AudioFileFormat;
 import javax.sound.sampled.AudioFormat;

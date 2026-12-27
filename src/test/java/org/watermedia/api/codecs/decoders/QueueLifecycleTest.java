@@ -1,10 +1,10 @@
 package org.watermedia.api.codecs.decoders;
 
-import org.bytedeco.ffmpeg.avcodec.AVPacket;
-import org.bytedeco.ffmpeg.global.avcodec;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.watermedia.natives.ffmpeg.avcodec.AVPacket;
+import org.watermedia.natives.ffmpeg.global.avcodec;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.PlayerWait;
 

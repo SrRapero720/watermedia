@@ -129,9 +129,9 @@ public final class WaterMediaConfig extends WaterMedia.Module {
             @Spec.Field(control = Control.INPUT_FOLDER)
             @Comment("Folder with your own FFmpeg 9 shared libraries (GPL builds too), used instead of the bundled ones; changing it requires a restart")
             @Comment("It needs avutil, swresample, avcodec, avformat, swscale and avfilter (avutil-61.dll, libavutil.so.61, libavutil.61.dylib...)")
-            @Comment("Without jni files they run under the bindings of WaterMedia Binaries, on Windows (builds with Vulkan) and Linux")
-            @Comment("With every jni file of those libraries it is a complete native set that loads alone, even without WaterMedia Binaries")
-            @Comment("A folder missing a library or holding only some jni files is ignored with a warning")
+            @Comment("Without jniwm files they run under the bindings of WaterMedia Binaries, on Windows (builds with Vulkan) and Linux")
+            @Comment("With every jniwm file of the WaterMedia bindings it is a complete native set that loads alone, even without WaterMedia Binaries")
+            @Comment("A folder missing a library or holding only some jniwm files is ignored with a warning")
             @Comment("Builds without the WaterMedia network patches refuse sources that need cookies or a login")
             public Path customPath = new File("").toPath();
 

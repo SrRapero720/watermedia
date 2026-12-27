@@ -163,12 +163,11 @@ Los nativos de _FFmpeg_ cubren estas plataformas; las imágenes se decodifican e
 | Arquitectura | Windows | Linux | macOS | Android |
 | --- | --- | --- | --- | --- |
 | x86_64 | ✅ | ✅ | ✅ | ⛔ |
-| aarch64 | ⛔ | ✅ | ✅ | ⛔ |
+| aarch64 | ✅ | ✅ | ✅ | ⛔ |
 
 > [!WARNING]
-> No hay nativos de _FFmpeg_ para Windows en ARM64 ni para Android: ahí las imágenes se siguen decodificando, pero el
-> video y el audio no se reproducen, y un Binaries instalado hace fallar el arranque salvo que `codecs.ffmpeg.disable`
-> esté activado.
+> No hay nativos de _FFmpeg_ para Android: ahí las imágenes se siguen decodificando, pero el video y el audio no se
+> reproducen, y un Binaries instalado hace fallar el arranque salvo que `codecs.ffmpeg.disable` esté activado.
 
 ## 0.1 BINARIES Y FFMPEG
 > [!IMPORTANT]
@@ -200,10 +199,10 @@ formas:
 
 - Sólo las bibliotecas: corren con los bindings de _WATERMeDIA: Binaries_, así que no hay nada que compilar. Funciona
   en Windows y Linux, y una compilación de Windows necesita Vulkan y cualquier otra DLL que use en el `PATH`.
-- Un conjunto nativo completo: las bibliotecas más todos los archivos `jni*` de sus bindings de JavaCPP, compilados
-  con los mismos presets que WATERMeDIA. Carga por sí solo en cualquier plataforma, incluso sin Binaries.
+- Un conjunto nativo completo: las bibliotecas más todos los archivos `jniwm*` de los bindings de WATERMeDIA,
+  compilados con los scripts de _WATERMeDIA: Binaries_. Carga por sí solo en cualquier plataforma, incluso sin Binaries.
 
-Una carpeta a la que le falta una biblioteca o que trae sólo parte de los archivos `jni*` se ignora con un aviso, y se
+Una carpeta a la que le falta una biblioteca o que trae sólo parte de los archivos `jniwm*` se ignora con un aviso, y se
 carga la compilación incluida. Las compilaciones sin los parches de red de WATERMeDIA rechazan los enlaces que piden
 cookies o un inicio de sesión (mira [Confianza HTTPS y credenciales](#25-confianza-https-y-credenciales)).
 WATERMeDIA sólo verifica la integridad de los nativos incluidos.

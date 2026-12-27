@@ -1,7 +1,7 @@
 package org.watermedia.api.codecs.decoders;
 
-import org.bytedeco.ffmpeg.avcodec.AVPacket;
-import org.bytedeco.ffmpeg.global.avcodec;
+import org.watermedia.natives.ffmpeg.avcodec.AVPacket;
+import org.watermedia.natives.ffmpeg.global.avcodec;
 
 import java.util.ArrayDeque;
 

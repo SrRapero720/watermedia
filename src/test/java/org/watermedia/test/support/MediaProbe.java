@@ -1,16 +1,16 @@
 package org.watermedia.test.support;
 
-import org.bytedeco.ffmpeg.avcodec.AVCodecParameters;
-import org.bytedeco.ffmpeg.avcodec.AVPacket;
-import org.bytedeco.ffmpeg.avcodec.AVPacketSideData;
-import org.bytedeco.ffmpeg.avformat.AVFormatContext;
-import org.bytedeco.ffmpeg.avutil.AVDictionaryEntry;
-import org.bytedeco.ffmpeg.avutil.AVRational;
-import org.bytedeco.ffmpeg.global.avcodec;
-import org.bytedeco.ffmpeg.global.avformat;
-import org.bytedeco.ffmpeg.global.avutil;
 import org.bytedeco.javacpp.IntPointer;
 import org.bytedeco.javacpp.PointerPointer;
+import org.watermedia.natives.ffmpeg.avcodec.AVCodecParameters;
+import org.watermedia.natives.ffmpeg.avcodec.AVPacket;
+import org.watermedia.natives.ffmpeg.avcodec.AVPacketSideData;
+import org.watermedia.natives.ffmpeg.avformat.AVFormatContext;
+import org.watermedia.natives.ffmpeg.avutil.AVDictionaryEntry;
+import org.watermedia.natives.ffmpeg.avutil.AVRational;
+import org.watermedia.natives.ffmpeg.global.avcodec;
+import org.watermedia.natives.ffmpeg.global.avformat;
+import org.watermedia.natives.ffmpeg.global.avutil;
 
 import java.io.IOException;
 import java.nio.file.Path;

@@ -156,11 +156,11 @@ The _FFmpeg_ natives cover these platforms; pictures decode everywhere Java runs
 | Architecture | Windows | Linux | macOS | Android |
 | --- | --- | --- | --- | --- |
 | x86_64 | ✅ | ✅ | ✅ | ⛔ |
-| aarch64 | ⛔ | ✅ | ✅ | ⛔ |
+| aarch64 | ✅ | ✅ | ✅ | ⛔ |
 
 > [!WARNING]
-> There are no _FFmpeg_ natives for Windows on ARM64 or for Android: pictures still decode there, video and audio don't
-> play, and an installed Binaries fails the startup unless `codecs.ffmpeg.disable` is on.
+> There are no _FFmpeg_ natives for Android: pictures still decode there, video and audio don't play, and an installed
+> Binaries fails the startup unless `codecs.ffmpeg.disable` is on.
 
 ## 0.1 BINARIES AND FFMPEG
 > [!IMPORTANT]
@@ -189,10 +189,10 @@ or `libavutil.61.dylib` and so on elsewhere). Then it loads in one of two ways:
 
 - Libraries alone: they run under the bindings of _WATERMeDIA: Binaries_, so nothing gets compiled. This works on
   Windows and Linux, and a Windows build needs Vulkan and every other DLL it uses on the `PATH`.
-- A complete native set: the libraries plus every `jni*` file of their JavaCPP bindings, built from the same presets as
-  WATERMeDIA. It loads on its own on any platform, even without Binaries.
+- A complete native set: the libraries plus every `jniwm*` file of the WATERMeDIA bindings, compiled with the scripts of
+  _WATERMeDIA: Binaries_. It loads on its own on any platform, even without Binaries.
 
-A folder missing a library or holding only part of the `jni*` files is skipped with a warning, and the bundled build
+A folder missing a library or holding only part of the `jniwm*` files is skipped with a warning, and the bundled build
 loads. Builds without the WATERMeDIA network patches refuse links that need cookies or a login (see
 [HTTPS trust and credentials](#25-https-trust-and-credentials)). WATERMeDIA only verifies the integrity of the bundled
 natives.

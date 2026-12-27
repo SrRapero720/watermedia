@@ -16,6 +16,7 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -86,12 +87,12 @@ public final class MediaBootstrap {
         return ffmpeg;
     }
 
-    /** Runs a lifecycle scenario in a fresh JVM with isolated files, the {@link #tmp()} of this one and optional client bindings; every failure carries the probe's log. */
-    public static void runProbe(final Class<?> type, final Path directory, final String scenario, final boolean omitBindings) throws Exception {
-        final String classpath = Arrays.stream(System.getProperty("watermedia.test.classpath", System.getProperty("java.class.path"))
-                        .split(File.pathSeparator))
+    /** Runs a lifecycle scenario in a fresh JVM with isolated files, the {@link #tmp()} of this one, optional client bindings and {@code first} before its class path; every failure carries the probe's log. */
+    public static void runProbe(final Class<?> type, final Path directory, final String scenario, final boolean omitBindings, final String... first) throws Exception {
+        final String classpath = Stream.concat(Arrays.stream(first), Arrays.stream(System.getProperty("watermedia.test.classpath", System.getProperty("java.class.path"))
+                        .split(File.pathSeparator)))
                 .filter(path -> !omitBindings || !Path.of(path).getFileName().toString().toLowerCase(Locale.ROOT)
-                        .matches("(?:lwjgl|javacpp|ffmpeg|javafx|joml).*\\.jar"))
+                        .matches("(?:lwjgl|javacpp|javafx|joml).*\\.jar"))
                 .map(path -> Path.of(path).toAbsolutePath().toString())
                 .collect(Collectors.joining(File.pathSeparator));
         final Path output = directory.resolve(scenario + ".log");

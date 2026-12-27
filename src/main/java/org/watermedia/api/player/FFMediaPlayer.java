@@ -2,14 +2,6 @@ package org.watermedia.api.player;
 
 import org.apache.logging.log4j.Marker;
 import org.apache.logging.log4j.MarkerManager;
-import org.bytedeco.ffmpeg.avcodec.AVCodecContext;
-import org.bytedeco.ffmpeg.avutil.AVBufferRef;
-import org.bytedeco.ffmpeg.avutil.AVFrame;
-import org.bytedeco.ffmpeg.avutil.AVHWFramesContext;
-import org.bytedeco.ffmpeg.avutil.AVPixFmtDescriptor;
-import org.bytedeco.ffmpeg.swscale.SwsContext;
-import org.bytedeco.ffmpeg.global.avutil;
-import org.bytedeco.ffmpeg.global.swscale;
 import org.bytedeco.javacpp.BytePointer;
 import org.bytedeco.javacpp.IntPointer;
 import org.bytedeco.javacpp.Pointer;
@@ -23,6 +15,14 @@ import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.MediaQuality;
 import org.watermedia.api.util.SampleType;
 import org.watermedia.api.util.Track;
+import org.watermedia.natives.ffmpeg.avcodec.AVCodecContext;
+import org.watermedia.natives.ffmpeg.avutil.AVBufferRef;
+import org.watermedia.natives.ffmpeg.avutil.AVFrame;
+import org.watermedia.natives.ffmpeg.avutil.AVHWFramesContext;
+import org.watermedia.natives.ffmpeg.avutil.AVPixFmtDescriptor;
+import org.watermedia.natives.ffmpeg.swscale.SwsContext;
+import org.watermedia.natives.ffmpeg.global.avutil;
+import org.watermedia.natives.ffmpeg.global.swscale;
 import org.watermedia.tools.DataTool;
 import org.watermedia.tools.FFTool;
 import org.watermedia.tools.M3UTool;
@@ -38,8 +38,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ThreadFactory;
 
-import static org.bytedeco.ffmpeg.global.avutil.*;
 import static org.watermedia.WaterMedia.LOGGER;
+import static org.watermedia.natives.ffmpeg.global.avutil.*;
 
 /**
  * MediaPlayer implementation over the FFmpeg {@link FFDecoder}.

@@ -548,6 +548,7 @@ public final class WaterMedia {
     public static final int ERR_CODECS_FFMPEG_FOREIGN = 4021;
     public static final int ERR_CODECS_FFMPEG_MIXED = 4022;
     public static final int ERR_CODECS_FFMPEG_CUSTOM = 4023;
+    public static final int ERR_CODECS_FFMPEG_OUTDATED = 4024;
     // DownscaleFilter 4040-4049
     public static final int ERR_DOWNSCALE_SCALE = 4040;
     public static final int ERR_DOWNSCALE_TARGET_SIZE = 4041;

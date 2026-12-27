@@ -1,10 +1,6 @@
 package org.watermedia.bootstrap.app;
 
 import com.sun.management.OperatingSystemMXBean;
-import org.bytedeco.ffmpeg.avcodec.AVCodec;
-import org.bytedeco.ffmpeg.global.avcodec;
-import org.bytedeco.ffmpeg.global.avformat;
-import org.bytedeco.ffmpeg.global.avutil;
 import org.bytedeco.javacpp.BytePointer;
 import org.bytedeco.javacpp.Pointer;
 import org.bytedeco.javacpp.PointerPointer;
@@ -13,6 +9,10 @@ import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.binaries.WaterMediaBinaries;
 import org.watermedia.bootstrap.AppBootstrap;
 import org.watermedia.bootstrap.app.render.RenderSystem;
+import org.watermedia.natives.ffmpeg.avcodec.AVCodec;
+import org.watermedia.natives.ffmpeg.global.avcodec;
+import org.watermedia.natives.ffmpeg.global.avformat;
+import org.watermedia.natives.ffmpeg.global.avutil;
 import org.watermedia.tools.DataTool;
 import org.watermedia.tools.FFTool;
 import org.watermedia.tools.IOTool;

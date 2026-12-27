@@ -161,12 +161,11 @@ Los nativos de _FFmpeg_ cubren estas plataformas; las imágenes se decodifican e
 | Arquitectura | Windows | Linux | macOS | Android |
 | --- | --- | --- | --- | --- |
 | x86_64 | ✅ | ✅ | ✅ | ⛔ |
-| aarch64 | ⛔ | ✅ | ✅ | ⛔ |
+| aarch64 | ✅ | ✅ | ✅ | ⛔ |
 
 > [!WARNING]
-> No hay nativos de _FFmpeg_ para Windows en ARM64 ni para Android: ahí las imágenes se siguen decodificando, pero el
-> video y el audio no se reproducen, y un Binaries instalado hace fallar el arranque salvo que `codecs.ffmpeg.disable`
-> esté activado.
+> No hay nativos de _FFmpeg_ para Android: ahí las imágenes se siguen decodificando, pero el video y el audio no se
+> reproducen, y un Binaries instalado hace fallar el arranque salvo que `codecs.ffmpeg.disable` esté activado.
 
 ## 0.1 BINARIES Y FFMPEG
 > [!IMPORTANT]
@@ -197,13 +196,13 @@ Para tu propia build de _FFmpeg_ (una _GPL_ con _x264_, por ejemplo), poné la c
 
 - Solo las librerías: corren con los bindings de _WATERMeDIA: Binaries_, así que no tenés que compilar nada. Anda en
   Windows y Linux, y una build de Windows necesita Vulkan y cualquier otra DLL que use en el `PATH`.
-- Un set nativo completo: las librerías más todos los archivos `jni*` de sus bindings de JavaCPP, compilados con los
-  mismos presets que WATERMeDIA. Carga por su cuenta en cualquier plataforma, incluso sin Binaries.
+- Un set nativo completo: las librerías más todos los archivos `jniwm*` de los bindings de WATERMeDIA, compilados con
+  los scripts de _WATERMeDIA: Binaries_. Carga por su cuenta en cualquier plataforma, incluso sin Binaries.
 
-Una carpeta a la que le falta una librería o que trae solo parte de los archivos `jni*` se ignora con un aviso, y carga
-la build incluida. Las builds sin los parches de red de WATERMeDIA rechazan los links que piden cookies o login (mirá
-[Confianza HTTPS y credenciales](#25-confianza-https-y-credenciales)). WATERMeDIA solo verifica la integridad de los
-nativos incluidos.
+Una carpeta a la que le falta una librería o que trae solo parte de los archivos `jniwm*` se ignora con un aviso, y
+carga la build incluida. Las builds sin los parches de red de WATERMeDIA rechazan los links que piden cookies o login
+(mirá [Confianza HTTPS y credenciales](#25-confianza-https-y-credenciales)). WATERMeDIA solo verifica la integridad de
+los nativos incluidos.
 
 ## 0.2 CONFIGURACIÓN
 > [!NOTE]

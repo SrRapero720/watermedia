@@ -24,7 +24,7 @@ any Java app can embed the API.
 <h1 style="color: #EB622B;"><strong>🛠️ FEATURES</strong></h1>
 Depends on the mod you're using and only works when its developer wires it in. Ask its author.
 
-- 🎬 Videos and music play with _FFmpeg_ 9, bundled in _WATERMeDIA: Binaries_ for Windows (x64), Linux (x64,
+- 🎬 Videos and music play with _FFmpeg_ 9, bundled in _WATERMeDIA: Binaries_ for Windows and Linux (x64,
   ARM64) and macOS (Intel, Apple Silicon)
 - 🖼️ Our own pure-Java picture decoders: PNG, APNG, JPEG, GIF, WebP (animated too), SVG and Netpbm. Safe by
   design, they use far less CPU and VRAM, and many animations can play at once without stuttering the game
@@ -116,7 +116,7 @@ _FFmpeg_ natives and a few extra shared libraries ship in the companion mod
 <img src="https://raw.githubusercontent.com/SrRapero720/watermedia/master/docs/assets/linux64.png" width="64" height="64" alt="Linux x64" title="Linux x64">
 <img src="https://raw.githubusercontent.com/SrRapero720/watermedia/master/docs/assets/linuxarm.png" width="64" height="64" alt="Linux ARM" title="Linux ARM">
 <br>
-Windows ARM and Android aren't supported.
+Windows ARM64 works too. Android isn't supported.
 </p>
 
 

@@ -1,8 +1,5 @@
 package org.watermedia.tools;
 
-import org.bytedeco.ffmpeg.avutil.AVClass;
-import org.bytedeco.ffmpeg.avutil.AVDictionary;
-import org.bytedeco.ffmpeg.global.avformat;
 import org.bytedeco.javacpp.BytePointer;
 import org.bytedeco.javacpp.IntPointer;
 import org.bytedeco.javacpp.Pointer;
@@ -10,6 +7,9 @@ import org.bytedeco.javacpp.PointerPointer;
 import org.watermedia.WaterMedia;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.SampleType;
+import org.watermedia.natives.ffmpeg.avutil.AVClass;
+import org.watermedia.natives.ffmpeg.avutil.AVDictionary;
+import org.watermedia.natives.ffmpeg.global.avformat;
 
 import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
@@ -29,7 +29,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.TreeSet;
 
-import static org.bytedeco.ffmpeg.global.avutil.*;
+import static org.watermedia.natives.ffmpeg.global.avutil.*;
 
 /** FFmpeg helpers shared by the codecs and the FFmpeg player: pixel formats, native errors and strings, native origin and TLS. */
 public final class FFTool {

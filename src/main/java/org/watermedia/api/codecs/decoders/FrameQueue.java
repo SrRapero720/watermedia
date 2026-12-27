@@ -1,8 +1,8 @@
 package org.watermedia.api.codecs.decoders;
 
-import org.bytedeco.ffmpeg.avutil.AVFrame;
-import org.bytedeco.ffmpeg.global.avutil;
 import org.watermedia.WaterMedia;
+import org.watermedia.natives.ffmpeg.avutil.AVFrame;
+import org.watermedia.natives.ffmpeg.global.avutil;
 import org.watermedia.tools.DataTool;
 
 /**

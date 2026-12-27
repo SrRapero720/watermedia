@@ -1,7 +1,5 @@
 package org.watermedia.api.codecs.encoders;
 
-import org.bytedeco.ffmpeg.global.avcodec;
-import org.bytedeco.ffmpeg.global.avutil;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -19,6 +17,8 @@ import org.watermedia.api.codecs.encoders.FFTranscoder.Info;
 import org.watermedia.api.codecs.encoders.FFTranscoder.Job;
 import org.watermedia.api.codecs.encoders.FFTranscoder.Video;
 import org.watermedia.api.util.HttpHeaders;
+import org.watermedia.natives.ffmpeg.global.avcodec;
+import org.watermedia.natives.ffmpeg.global.avutil;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.MediaProbe;

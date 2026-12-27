@@ -2,15 +2,6 @@ package org.watermedia.api.codecs.decoders;
 
 import org.apache.logging.log4j.Marker;
 import org.apache.logging.log4j.MarkerManager;
-import org.bytedeco.ffmpeg.avcodec.*;
-import org.bytedeco.ffmpeg.avformat.*;
-import org.bytedeco.ffmpeg.avformat.AVIOInterruptCB.Callback_Pointer;
-import org.bytedeco.ffmpeg.avutil.*;
-import org.bytedeco.ffmpeg.swresample.*;
-import org.bytedeco.ffmpeg.global.avcodec;
-import org.bytedeco.ffmpeg.global.avformat;
-import org.bytedeco.ffmpeg.global.avutil;
-import org.bytedeco.ffmpeg.global.swresample;
 import org.bytedeco.javacpp.BytePointer;
 import org.bytedeco.javacpp.IntPointer;
 import org.bytedeco.javacpp.Pointer;
@@ -21,6 +12,15 @@ import org.watermedia.api.network.NetworkAPI;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.SampleType;
 import org.watermedia.api.util.Track;
+import org.watermedia.natives.ffmpeg.avcodec.*;
+import org.watermedia.natives.ffmpeg.avformat.*;
+import org.watermedia.natives.ffmpeg.avformat.AVIOInterruptCB.Callback_Pointer;
+import org.watermedia.natives.ffmpeg.avutil.*;
+import org.watermedia.natives.ffmpeg.swresample.*;
+import org.watermedia.natives.ffmpeg.global.avcodec;
+import org.watermedia.natives.ffmpeg.global.avformat;
+import org.watermedia.natives.ffmpeg.global.avutil;
+import org.watermedia.natives.ffmpeg.global.swresample;
 import org.watermedia.tools.DataTool;
 import org.watermedia.tools.FFTool;
 import org.watermedia.tools.IOTool;
@@ -38,9 +38,9 @@ import java.util.MissingResourceException;
 import java.util.Objects;
 import java.util.concurrent.ThreadFactory;
 
-import static org.bytedeco.ffmpeg.global.avcodec.*;
-import static org.bytedeco.ffmpeg.global.avutil.*;
 import static org.watermedia.WaterMedia.LOGGER;
+import static org.watermedia.natives.ffmpeg.global.avcodec.*;
+import static org.watermedia.natives.ffmpeg.global.avutil.*;
 
 /**
  * FFmpeg demuxer and decoders of one input. A reader thread per input (the main one, and a separate audio track when

@@ -2,13 +2,6 @@ package org.watermedia.api.player;
 
 import org.apache.logging.log4j.Marker;
 import org.apache.logging.log4j.MarkerManager;
-import org.bytedeco.ffmpeg.avutil.AVBufferRef;
-import org.bytedeco.ffmpeg.avutil.AVFrame;
-import org.bytedeco.ffmpeg.avutil.AVHWDeviceContext;
-import org.bytedeco.ffmpeg.avutil.AVHWFramesContext;
-import org.bytedeco.ffmpeg.avutil.AVVkFrame;
-import org.bytedeco.ffmpeg.avutil.AVVulkanDeviceContext;
-import org.bytedeco.ffmpeg.avutil.AVVulkanFramesContext;
 import org.bytedeco.javacpp.BytePointer;
 import org.bytedeco.javacpp.Pointer;
 import org.bytedeco.javacpp.PointerPointer;
@@ -22,6 +15,13 @@ import org.lwjgl.vulkan.*;
 import org.watermedia.WaterMedia;
 import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.util.PixelFormat;
+import org.watermedia.natives.ffmpeg.avutil.AVBufferRef;
+import org.watermedia.natives.ffmpeg.avutil.AVFrame;
+import org.watermedia.natives.ffmpeg.avutil.AVHWDeviceContext;
+import org.watermedia.natives.ffmpeg.avutil.AVHWFramesContext;
+import org.watermedia.natives.ffmpeg.avutil.AVVkFrame;
+import org.watermedia.natives.ffmpeg.avutil.AVVulkanDeviceContext;
+import org.watermedia.natives.ffmpeg.avutil.AVVulkanFramesContext;
 import org.watermedia.tools.DataTool;
 import org.watermedia.tools.FFTool;
 import org.watermedia.tools.IOTool;
@@ -41,11 +41,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import static org.bytedeco.ffmpeg.global.avcodec.AV_CODEC_ID_AV1;
-import static org.bytedeco.ffmpeg.global.avcodec.AV_CODEC_ID_H264;
-import static org.bytedeco.ffmpeg.global.avcodec.AV_CODEC_ID_HEVC;
-import static org.bytedeco.ffmpeg.global.avfilter.avfilter_get_by_name;
-import static org.bytedeco.ffmpeg.global.avutil.*;
 import static org.lwjgl.system.MemoryStack.stackPush;
 import static org.lwjgl.system.MemoryUtil.memAddress;
 import static org.lwjgl.system.MemoryUtil.memCopy;
@@ -84,6 +79,11 @@ import static org.lwjgl.vulkan.VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANC
 import static org.lwjgl.vulkan.VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES;
 import static org.lwjgl.vulkan.VK13.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
 import static org.watermedia.WaterMedia.LOGGER;
+import static org.watermedia.natives.ffmpeg.global.avcodec.AV_CODEC_ID_AV1;
+import static org.watermedia.natives.ffmpeg.global.avcodec.AV_CODEC_ID_H264;
+import static org.watermedia.natives.ffmpeg.global.avcodec.AV_CODEC_ID_HEVC;
+import static org.watermedia.natives.ffmpeg.global.avfilter.avfilter_get_by_name;
+import static org.watermedia.natives.ffmpeg.global.avutil.*;
 
 /**
  * Vulkan implementation of {@link GFXEngine}: it uploads decoded video/image planes into an

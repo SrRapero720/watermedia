@@ -24,13 +24,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 
-import static org.bytedeco.ffmpeg.global.avutil.*;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.watermedia.natives.ffmpeg.global.avutil.*;
 
 /** Verifies {@link Colorimetry}: untagged guesses, shader constants, FFmpeg tag mapping and the tags a stream hands the engine. */
 @DisplayName("Colorimetry")

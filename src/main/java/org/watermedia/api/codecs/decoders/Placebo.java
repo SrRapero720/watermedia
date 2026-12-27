@@ -1,20 +1,20 @@
 package org.watermedia.api.codecs.decoders;
 
-import org.bytedeco.ffmpeg.avfilter.AVBufferSrcParameters;
-import org.bytedeco.ffmpeg.avfilter.AVFilterContext;
-import org.bytedeco.ffmpeg.avfilter.AVFilterGraph;
-import org.bytedeco.ffmpeg.avutil.AVBufferRef;
-import org.bytedeco.ffmpeg.avutil.AVFrame;
-import org.bytedeco.ffmpeg.avutil.AVRational;
-import org.bytedeco.ffmpeg.global.avfilter;
 import org.watermedia.WaterMedia;
+import org.watermedia.natives.ffmpeg.avfilter.AVBufferSrcParameters;
+import org.watermedia.natives.ffmpeg.avfilter.AVFilterContext;
+import org.watermedia.natives.ffmpeg.avfilter.AVFilterGraph;
+import org.watermedia.natives.ffmpeg.avutil.AVBufferRef;
+import org.watermedia.natives.ffmpeg.avutil.AVFrame;
+import org.watermedia.natives.ffmpeg.avutil.AVRational;
+import org.watermedia.natives.ffmpeg.global.avfilter;
 import org.watermedia.tools.DataTool;
 import org.watermedia.tools.FFTool;
 
-import static org.bytedeco.ffmpeg.global.avutil.AV_PIX_FMT_VULKAN;
-import static org.bytedeco.ffmpeg.global.avutil.av_buffer_ref;
-import static org.bytedeco.ffmpeg.global.avutil.av_free;
-import static org.bytedeco.ffmpeg.global.avutil.av_q2d;
+import static org.watermedia.natives.ffmpeg.global.avutil.AV_PIX_FMT_VULKAN;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_buffer_ref;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_free;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_q2d;
 
 /**
  * Runs decoded Vulkan frames through a {@code buffer → libplacebo → buffersink} graph over one decoder pool: they leave

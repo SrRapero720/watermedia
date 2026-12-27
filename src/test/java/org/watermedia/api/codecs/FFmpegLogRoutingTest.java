@@ -25,14 +25,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 
-import static org.bytedeco.ffmpeg.global.avutil.AV_LOG_ERROR;
-import static org.bytedeco.ffmpeg.global.avutil.AV_LOG_INFO;
-import static org.bytedeco.ffmpeg.global.avutil.AV_LOG_WARNING;
-import static org.bytedeco.ffmpeg.global.avutil.av_log;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.watermedia.natives.ffmpeg.global.avutil.AV_LOG_ERROR;
+import static org.watermedia.natives.ffmpeg.global.avutil.AV_LOG_INFO;
+import static org.watermedia.natives.ffmpeg.global.avutil.AV_LOG_WARNING;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_log;
 import static org.watermedia.test.support.MediaBootstrap.runProbe;
 
 /**
