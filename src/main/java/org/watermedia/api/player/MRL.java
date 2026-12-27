@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,6 +39,9 @@ import static org.watermedia.WaterMedia.LOGGER;
 public final class MRL {
     private static final Marker IT = MarkerManager.getMarker(MRL.class.getSimpleName());
     private static volatile Session session;
+
+    // CONSTANTS
+    private static final Duration MASTER_TTL = Duration.ofMinutes(30); // THE VARIANTS READ FROM AN HLS MASTER LINK
 
     // INSTANCE FIELDS
     private final URI uri;
@@ -342,8 +346,8 @@ public final class MRL {
 
                     if (m3uShape) {
                         final String body = req.text();
-                        // IPTV LISTS EXPAND INTO N CHANNELS; HLS MASTER/MEDIA (AND ANYTHING THAT
-                        // FAILS TO PARSE) COLLAPSE TO A SINGLE VIDEO SOURCE THE PLAYER DRIVES ITSELF.
+                        // IPTV LISTS EXPAND INTO N CHANNELS AND AN HLS MASTER INTO ITS QUALITIES; A MEDIA PLAYLIST (AND ANYTHING
+                        // THAT FAILS TO PARSE) IS A SINGLE VIDEO SOURCE THE PLAYER DRIVES ITSELF.
                         M3UTool.Playlist parsed;
                         try {
                             parsed = M3UTool.parse(body, this.uri);
@@ -370,6 +374,11 @@ public final class MRL {
                                         null, null));
                             }
                             data = new Platform.Resolution(null, sources);
+                        } else if (parsed instanceof final M3UTool.Master master && !master.ladder().isEmpty()) {
+                            // THE MASTER MAY SIGN ITS VARIANTS FOR A WHILE, SO THEY EXPIRE AND THE NEXT LOOKUP READS IT AGAIN
+                            data = new Platform.Resolution(Instant.now().plus(MASTER_TTL), new Platform.Source(MediaType.VIDEO, null, null, HttpHeaders.defaults(this.uri),
+                                    master.ladder().stream().map(v -> new Platform.Quality(v.uri(), v.width(), v.height(), (float) v.fps())).toList(),
+                                    master.audioTracks(), null));
                         } else {
                             data = new Platform.Resolution(null, List.of(new Platform.Source(MediaType.VIDEO, null, null, HttpHeaders.defaults(this.uri),
                                     List.of(new Platform.Quality(this.uri, 0, 0)),

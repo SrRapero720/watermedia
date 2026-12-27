@@ -1121,7 +1121,8 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 - `doLoad()`: `MediaPlayer.checkSite(uri)`, then `PlatformAPI.fetch(uri)`. A null answer → direct probe with
   `NetRequest.accept(ACCEPT_MEDIA)`:
   - HTTP ≥ 400 fails and document content types (HTML, CSS, JavaScript, JSON) are rejected.
-  - M3U shapes are parsed with `M3UTool` (IPTV → one source per channel, HLS → one VIDEO source).
+  - M3U shapes are parsed with `M3UTool`: IPTV → one source per channel, an HLS master → one VIDEO source with its
+    `ladder()` and `audioTracks()` (expires after `MASTER_TTL`, 30 min), any other HLS → one VIDEO source with the link.
   - Otherwise one source typed by `MediaType.of(contentType)` → `CodecsAPI.sniff(stream)` → `MediaType.ofExtension`.
   - Qualities are bucketed per `MediaQuality.of(width, height)`, one URL per bucket.
   - `MatureContentException`, `WhitelistException` and `BlacklistException` → BLOCKED, any other Throwable → ERROR.

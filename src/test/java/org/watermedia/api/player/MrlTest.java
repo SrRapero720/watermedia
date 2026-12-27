@@ -12,6 +12,7 @@ import org.watermedia.api.platform.PlatformAPI;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.MediaQuality;
 import org.watermedia.api.util.MediaType;
+import org.watermedia.api.util.Track;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.LocalHttp;
 import org.watermedia.test.support.MediaBootstrap;
@@ -20,6 +21,7 @@ import org.watermedia.test.support.PlayerWait;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -272,6 +274,45 @@ public class MrlTest {
             assertEquals("https://logo.example/one.png", String.valueOf(first.thumbnail()));
             // THE CHANNEL TYPE STAYS UNKNOWN AT MRL TIME; A PLAYER RESOLVES IT WHEN IT CONNECTS TO THE STREAM
             assertEquals(MediaType.UNKNOWN, first.type());
+        }
+    }
+
+    @Nested
+    @DisplayName("HLS master links")
+    class HlsMasters {
+        private static final String MASTER = """
+                #EXTM3U
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",LANGUAGE="en",DEFAULT=YES,URI="en.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=1000000%s,AUDIO="a"
+                low.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=5000000%s,AUDIO="a"
+                high.m3u8
+                """;
+
+        @Test
+        @DisplayName("A master link gives one quality per variant and its separate audio")
+        void ladder() {
+            try (final Origin origin = Origin.of(MASTER.formatted(",RESOLUTION=640x360", ",RESOLUTION=1920x1080").getBytes(StandardCharsets.UTF_8), "application/vnd.apple.mpegurl")) {
+                final URI link = origin.uri(".m3u8");
+                final MRL mrl = settled(PlayerAPI.mrl(link));
+                assertSame(MRL.Status.LOADED, mrl.status(), () -> "the master did not load: " + mrl.exception());
+                final MRL.Source source = mrl.source(0);
+                assertEquals(MediaType.VIDEO, source.type());
+                assertEquals(link.resolve("low.m3u8"), source.uri(MediaQuality.LOW));
+                assertEquals(link.resolve("high.m3u8"), source.uri(MediaQuality.HIGHEST));
+                assertEquals(List.of(new Track("English", "en", link.resolve("en.m3u8"))), source.audioTracks());
+            }
+        }
+
+        @Test
+        @DisplayName("A master that names no resolution stays one link for the player to open")
+        void withoutResolutions() {
+            try (final Origin origin = Origin.of(MASTER.formatted("", "").getBytes(StandardCharsets.UTF_8), "application/vnd.apple.mpegurl")) {
+                final URI link = origin.uri(".m3u8");
+                final MRL mrl = settled(PlayerAPI.mrl(link));
+                assertSame(MRL.Status.LOADED, mrl.status(), () -> "the master did not load: " + mrl.exception());
+                assertEquals(link, mrl.source(0).uri(MediaQuality.HIGHEST));
+            }
         }
     }
 
