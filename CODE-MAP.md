@@ -77,11 +77,6 @@ Quick notes, pending tasks and reminders of the owner and the agents. The owner 
   `FFDecoder.initVideo` still routes around it (§6.4).
 - FFmpeg stays on 9.0.3 (owner 2026-11-28: 9.1 lacks the fix of watermedia#280). The 9.1 port waits unpushed as
   `git am` patches of the presets fork in `A:\dev\cpp\ffmpeg-9.1-recipe`: they go into `binaries/ffmpeg` by hand.
-- Bug found on 2026-12-27, not fixed: on an Intel Arc 140V a ProRes video never plays with hardware decoding. FFmpeg's
-  Vulkan decoder fails to allocate its frames (`VK_ERROR_OUT_OF_HOST_MEMORY`), every packet returns -12 and the player ends
-  in ERROR (`wm_err:1023`) instead of falling back to software, which `FFDecoder` only does when a transfer from the GPU
-  fails. It fails the three `FFFollowerTest` there. `VKEngineTest$Filtered.placeboOnTheDevice` fails there too: that GPU has
-  one graphics queue and the test expects a second one. Both already failed with the 3.0.4 natives.
 - The 3.0.5 bump waits for the `CodecsAPI` rework (owner 2026-12-25). It stays staged in both repositories.
 - Reply for watermedia#287, the owner posts it (fixed in 3.0.5, §6.1):
 
@@ -986,6 +981,9 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   is YUV420P/YUVJ420P/YUV420P10LE), then CUDA, QSV, AMF, OHCODEC, D3D11VA, D3D12VA, VIDEOTOOLBOX, VAAPI, VDPAU, DRM,
   MEDIACODEC, VULKAN (own device, downloads), then software (`libdav1d` > `libaom-av1` for AV1, the bundled natives carry only dav1d). A hwaccel that
   fails its GPU→RAM transfers or runs too slow falls back to software (`codecs.ffmpeg.hardwareAccel` turns it off).
+  A device error on a packet does it too: at once, resending that packet, when the device never gave a frame, or after
+  `HW_DECODE_FAIL_LIMIT` in a row. `AVERROR_INVALIDDATA` never counts, a live stream joined between keyframes returns it.
+  Seen on an Intel Arc 140V, whose driver refuses the frames of FFmpeg's Vulkan ProRes decoder.
   ⚠ Covers (`videoCover`) and MJPEG streams whose profile is not baseline always decode in software: NVDEC and
   VA-API take baseline JPEG only, yet FFmpeg hands them progressive frames, which fail with AVERROR_EXTERNAL. The
   `mjpegdec` patch of the NOTEPAD is the real fix.

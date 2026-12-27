@@ -13,6 +13,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.codecs.AudioCodec;
 import org.watermedia.api.codecs.Container;
+import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.codecs.decoders.FFDecoder.AudioChoice;
 import org.watermedia.api.codecs.decoders.FFDecoder.AudioStream;
 import org.watermedia.api.util.HttpHeaders;
@@ -1193,6 +1194,28 @@ public class FFDecoderTest {
                 assertNull(host.failure, "the input must open without a failure");
                 assertEquals(3, videoFrames(decoder, 3, OPEN_TIMEOUT_MS), "every frame must decode");
                 assertFalse(decoder.hardware(), "the stream decodes in software");
+            } finally {
+                decoder.close();
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Hardware failures")
+    class HardwareFailures {
+        // SOME GPUS (INTEL ARC) TAKE A PRORES STREAM ON FFMPEG'S VULKAN DECODER AND THEN REFUSE THE MEMORY OF EVERY FRAME
+        @Test
+        @DisplayName("A ProRes stream decodes every frame, on the GPU or in software when the GPU refuses them")
+        void refusedFramesDecodeInSoftware(@TempDir final Path directory) throws Exception {
+            final Path file = directory.resolve("clip.mov");
+            Fixtures.clip(file, Container.MOV, VideoCodec.PRORES, null, 320, 180, FPS, SECONDS);
+            final Recorder host = new Recorder(null);
+            final FFDecoder decoder = new FFDecoder("FFThread-Prores", file.toUri(), new HttpHeaders(), true, null, host);
+            try {
+                decoder.start();
+                assertTrue(host.opened.await(OPEN_TIMEOUT_MS, TimeUnit.MILLISECONDS), "the input must open");
+                assertNull(host.failure, "the input must open without a failure");
+                assertEquals(SECONDS * FPS, videoFrames(decoder, SECONDS * FPS, OPEN_TIMEOUT_MS), "every frame must decode, the first ones included");
             } finally {
                 decoder.close();
             }

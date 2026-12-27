@@ -100,6 +100,7 @@ public final class FFDecoder {
 
     // HW DECODE HEALTH: FALL BACK TO SOFTWARE WHEN THE GPU PATH MISBEHAVES; SOME DRIVERS (NOTABLY AMD D3D11VA) DECODE FINE
     // BUT STALL ON THE GPU→CPU FRAME TRANSFER, MAKING HW DECODE SLOWER THAN SOFTWARE
+    private static final int HW_DECODE_FAIL_LIMIT = 30;         // CONSECUTIVE DEVICE ERRORS ONCE IT DECODED, BEFORE THAT THE FIRST ONE IS ENOUGH
     private static final int HW_TRANSFER_FAIL_LIMIT = 30;       // CONSECUTIVE av_hwframe_transfer_data FAILURES
     private static final int HW_TRANSFER_PERF_WINDOW = 120;     // FRAMES PER PERFORMANCE EVALUATION
     private static final double HW_TRANSFER_BUDGET_RATIO = 0.75; // MAX AVG TRANSFER TIME VS FRAME DURATION
@@ -718,6 +719,7 @@ public final class FFDecoder {
         long receiveFailures = 0;
 
         // HW DECODE HEALTH TRACKING (SEE HW_TRANSFER_* CONSTANTS)
+        int hwDecodeFails = 0;
         int hwFailStreak = 0;
         long hwTransferNs = 0;
         int hwTransferCount = 0;
@@ -757,7 +759,11 @@ public final class FFDecoder {
                     }
 
                     // A null PACKET PUTS THE DECODER INTO DRAIN MODE; A REAL send FAILURE SKIPS ONLY THAT PACKET
-                    final int sent = avcodec.avcodec_send_packet(this.videoCodecContext, packet);
+                    int sent = avcodec.avcodec_send_packet(this.videoCodecContext, packet);
+                    if (this.deviceError(sent) && this.leaveHardware(sent, ++hwDecodeFails, framesDecoded)) {
+                        hwGaveUp = true;
+                        sent = avcodec.avcodec_send_packet(this.videoCodecContext, packet);
+                    }
                     if (sent < 0 && sent != again && sent != AVERROR_EOF && ++sendFailures == 1)
                         logCodecError("video", "send packet", this.videoCodecContext, this.videoStreamIndex, sent);
                     if (sent < 0 && !eof) continue;
@@ -765,11 +771,17 @@ public final class FFDecoder {
                     while (true) {
                         final int received = avcodec.avcodec_receive_frame(this.videoCodecContext, tempFrame);
                         if (received < 0) {
+                            // THE SOFTWARE DECODER GETS THE PACKET THE DEVICE FAILED, SO ITS FRAMES ARE NOT LOST
+                            if (this.deviceError(received) && this.leaveHardware(received, ++hwDecodeFails, framesDecoded)) {
+                                hwGaveUp = true;
+                                if (avcodec.avcodec_send_packet(this.videoCodecContext, packet) >= 0) continue;
+                            }
                             if (received != again && received != AVERROR_EOF && ++receiveFailures == 1)
                                 logCodecError("video", "receive frame", this.videoCodecContext, this.videoStreamIndex, received);
                             break;
                         }
                         this.videoDecoded = ++framesDecoded;
+                        hwDecodeFails = 0;
                         // A SEEK CAME WHILE THE PACKET DECODED: THE REST OF ITS FRAMES BELONG TO THE OLD POSITION AND THE NEXT ENTRY FLUSHES THEM
                         if (generation != this.generation) {
                             av_frame_unref(tempFrame);
@@ -1569,6 +1581,19 @@ public final class FFDecoder {
         }
         this.hwPixelFormat = AV_PIX_FMT_NONE;
         this.vulkanFrames = false;
+    }
+
+    // WHETHER THE HARDWARE DECODER FAILED FOR A REASON OF ITS OWN (NO MEMORY, A DRIVER ERROR). INVALID DATA IS THE STREAM'S FAULT: A LIVE
+    // ONE JOINED BETWEEN KEYFRAMES GIVES IT UNTIL THE NEXT, AND THE DEVICE DECODES IT FROM THERE
+    private boolean deviceError(final int code) {
+        return code < 0 && this.hwDeviceCtx != null && code != avutil.AVERROR_EAGAIN() && code != AVERROR_EOF && code != AVERROR_INVALIDDATA;
+    }
+
+    // FALLS BACK TO SOFTWARE AFTER A DEVICE ERROR, AT ONCE WHEN THE DEVICE NEVER DECODED A FRAME; FALSE KEEPS THE HARDWARE DECODER
+    private boolean leaveHardware(final int code, final int fails, final long decoded) {
+        if (fails != (decoded == 0 ? 1 : HW_DECODE_FAIL_LIMIT)) return false;
+        LOGGER.warn(IT, "The GPU failed to decode ({}) after {} frames, falling back to software decoding", FFTool.error(code), decoded);
+        return this.reinitVideoCodecSoftware();
     }
 
     // REPLACES A MISBEHAVING HARDWARE DECODER WITH A SOFTWARE ONE IN PLACE, ON THE VIDEO DECODE THREAD; videoCodecContext IS

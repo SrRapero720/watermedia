@@ -1175,6 +1175,7 @@ public class VKEngineTest {
             try {
                 assumeTrue(deviceRef != null, "the test device cannot decode H.264 (" + name + ")");
                 assumeTrue(filters, "the GPU lacks the features libplacebo and FFmpeg's filter shaders need (" + name + ")");
+                assumeTrue(renderer.deviceInfo().queueCounts()[family] >= 2, "the GPU has a single graphics queue, the render one (" + name + ")");
                 assertTrue(engine.placebo(), "a device with those features and a graphics queue of FFmpeg's own runs libplacebo");
                 placeboFrame(renderer, engine, deviceRef);
                 assertEquals(0L, (long) field(engine, "importedFrames"), "the RGBA frames were sampled in place");
