@@ -1,14 +1,12 @@
 #Requires -Version 7
-# REFLOWS THE PROSE OF docs/DOCS-*.md AT 120 COLUMNS (CODE-MAP §0); WITH -Wiki THE WIKI PAGES GET THE SAME LINE BREAKS
-# READS THE REPO ONLY: RESULTS LAND IN -Out (docs/ AND wiki/ MIRRORS) AND THE REPORT NAMES EVERY FILE THAT CHANGES;
-# COPY THOSE WITH THE WRITE TOOL, NEVER WITH A SHELL WRITE. EXIT CODE 1 WHEN A FILE CAN'T BE MAPPED SAFELY
-# USAGE: pwsh scripts/ai/wrap-docs.ps1 -Out <scratch folder> [-Wiki] [-Width 120]
+# REFLOWS THE PROSE OF docs/DOCS-*.md AT 120 COLUMNS (CODE-MAP §0)
+# READS THE REPO ONLY: RESULTS LAND IN -Out (A docs/ MIRROR) AND THE REPORT NAMES EVERY FILE THAT CHANGES;
+# COPY THOSE WITH THE WRITE TOOL, NEVER WITH A SHELL WRITE. EXIT CODE 1 WHEN A PARAGRAPH CAN'T BE REFLOWED SAFELY
+# USAGE: pwsh scripts/ai/wrap-docs.ps1 -Out <scratch folder> [-Width 120]
 param(
     [Parameter(Mandatory)][string]$Out,
-    [switch]$Wiki,
     [int]$Width = 120,
-    [string]$Docs = (Join-Path $PSScriptRoot '../../docs'),
-    [string]$WikiDir = (Join-Path $PSScriptRoot '../../documentation')
+    [string]$Docs = (Join-Path $PSScriptRoot '../../docs')
 )
 
 $utf8 = [Text.UTF8Encoding]::new($false)
@@ -154,24 +152,6 @@ function Reflow($u) {
     }
 }
 
-# TOKEN INDEXES WHERE A PARAGRAPH'S LINES START, SO ANOTHER COPY OF IT (A WIKI PAGE) CAN TAKE THE SAME BREAKS
-function Starts($u, $lines) {
-    $lines = @($lines)
-    $all = Tokens $u.Body $true
-    if ($null -eq $all) { return $null }
-    $starts = @(); $count = 0
-    for ($n = 0; $n -lt $lines.Count; $n++) {
-        if ($n) { $starts += $count }
-        $part = Tokens $lines[$n].Substring($(if ($n) { $u.Cont.Length } else { $u.First.Length })).TrimEnd() $true
-        if ($null -eq $part) { return $null }
-        $count += $part.Count
-    }
-    if ($count -ne $all.Count) { return $null }
-    $check = Render $u.First $u.Cont $all $starts
-    for ($n = 0; $n -lt $lines.Count; $n++) { if ($check[$n] -cne $lines[$n].TrimEnd()) { return $null } }
-    return , $starts
-}
-
 function ReadLines([string]$path) {
     $raw = [IO.File]::ReadAllText($path)
     $lines = $raw -split "`r?`n"
@@ -184,56 +164,17 @@ function Save([string]$path, $lines, [bool]$endsNl) {
     [IO.File]::WriteAllBytes($path, $utf8.GetBytes(($lines -join "`n") + $(if ($endsNl) { "`n" } else { '' })))
 }
 
-$failed = 0
-$norm = { param($s) [regex]::Replace($s, '\]\([^)]*\)', ']()') }
 foreach ($doc in Get-ChildItem -Path $Docs -Filter 'DOCS-*.md') {
     $lang = $doc.BaseName.Substring(5)
     $read = ReadLines $doc.FullName
     $units = Units $read.Lines
     $outLines = [Collections.Generic.List[string]]::new()
-    $plans = [Collections.Generic.List[object]]::new()
     $long = 0
     foreach ($u in $units) {
         $final = @(if ($u.Text) { Reflow $u } else { $u.Lines })
         foreach ($l in $final) { $outLines.Add($l); if ($u.Text -and (DisplayWidth $l) -gt $Width) { $long++ } }
-        $plans.Add(@{ Unit = $u; Final = $final })
     }
     Save (Join-Path $Out "docs/$($doc.Name)") $outLines $read.EndsNl
     $changed = -not (($outLines -join "`n") -ceq ($read.Lines -join "`n"))
     "$(if ($changed) { 'CHANGED  ' } else { 'unchanged' }) docs/$($doc.Name) ($($outLines.Count) lines, $long prose lines still over $Width columns)"
-    if (-not $Wiki) { continue }
-
-    # WIKI PAGES OF THIS LANGUAGE HOLD THE SAME PARAGRAPHS (LINK TARGETS ASIDE): GIVE THEM THE DOC'S FINAL BREAKS
-    $prefixRe = [regex]::Escape($lang)
-    $pageFiles = @(Get-ChildItem -Path $WikiDir -Recurse -Filter "$lang-*.md" | Where-Object { $_.BaseName -match "^$prefixRe-(Home|\d+-.+)$" })
-    $ordered = @($pageFiles | Where-Object { $_.BaseName -eq "$lang-Home" }) + @($pageFiles | Where-Object { $_.BaseName -ne "$lang-Home" } |
-        Sort-Object { [int]($_.BaseName -replace "^$prefixRe-(\d+)-.*$", '$1') })
-    $docText = @($plans | Where-Object { $_.Unit.Lines[0].Trim() })
-    $cursor = 0
-    try {
-        foreach ($page in $ordered) {
-            $pread = ReadLines $page.FullName
-            $pout = [Collections.Generic.List[string]]::new()
-            foreach ($pu in (Units $pread.Lines)) {
-                if (-not $pu.Lines[0].Trim()) { foreach ($l in $pu.Lines) { $pout.Add($l) }; continue }
-                if ($cursor -ge $docText.Count) { throw "$($page.Name) runs past the end of $($doc.Name)" }
-                $p = $docText[$cursor]; $cursor++
-                if (-not $pu.Text -or -not $p.Unit.Text) {
-                    if ((& $norm ($pu.Lines -join "`n")) -cne (& $norm ($p.Unit.Lines -join "`n"))) { throw "$($page.Name) differs from $($doc.Name) at: $($pu.Lines[0])" }
-                    foreach ($l in $pu.Lines) { $pout.Add($l) }; continue
-                }
-                if ((& $norm $pu.Body) -cne (& $norm $p.Unit.Body)) { throw "$($page.Name) differs from $($doc.Name) at: $($pu.Lines[0])" }
-                $starts = Starts $p.Unit $p.Final
-                $tokens = Tokens $pu.Body $true
-                if ($null -eq $starts -or $null -eq $tokens) { throw "$($page.Name): can't map the line breaks of: $($pu.Lines[0])" }
-                foreach ($l in (Render $pu.First $pu.Cont $tokens $starts)) { $pout.Add($l) }
-            }
-            $rel = [IO.Path]::GetRelativePath($WikiDir, $page.FullName)
-            Save (Join-Path $Out "wiki/$rel") $pout $pread.EndsNl
-            $pchanged = -not (($pout -join "`n") -ceq ($pread.Lines -join "`n"))
-            "$(if ($pchanged) { 'CHANGED  ' } else { 'unchanged' }) wiki/$($rel.Replace('\', '/'))"
-        }
-        if ($cursor -ne $docText.Count) { throw "the $lang pages cover $cursor of $($docText.Count) blocks of $($doc.Name)" }
-    } catch { "FAIL $lang wiki: $($_.Exception.Message) (re-cut the pages from the doc first)"; $failed++ }
 }
-if ($failed) { exit 1 }
