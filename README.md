@@ -259,7 +259,8 @@ Choose which sites can play under `[player.whitelist]` and `[player.blacklist]`:
 - Both lists start off. The whitelist already names YouTube, Twitch, Imgur and Kick, sites that mark their mature
   content.
 - A config file from an older version doesn't get these tables by itself: copy them from the example above.
-- `sites` takes hostnames or IPs only, like `website.com` or `192.168.0.1`: no `https://`, paths or `*`.
+- `sites` takes hostnames, IPs or IP ranges, like `website.com`, `192.168.0.1` or `192.168.0.0/16`. Only the hostname of a
+  pasted link counts, never its path.
 - `website.com` covers the whole site, subdomains included (`some.website.com`, `another.website.com`), while
   `some.website.com` covers only that subdomain and never `website.com` itself.
 - Only the link you paste is checked: short links need their own entry (`youtu.be` next to `youtube.com`), and the

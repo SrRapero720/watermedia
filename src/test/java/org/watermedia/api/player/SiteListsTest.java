@@ -467,6 +467,26 @@ public class SiteListsTest {
         }
 
         @Test
+        @DisplayName("IP range entries cover their addresses, and only addresses")
+        void ipRangesCoverTheirAddresses() {
+            blacklist("10.0.0.0/8", "192.168.4.0/22", "2001:db8::/32", "[fd00::]/9");
+            forbidden("http://10.0.0.0/", "http://10.255.3.4:8080/x", "http://192.168.7.255/", "http://[::ffff:10.1.2.3]/", "http://[2001:db8:ffff::1]/", "http://[fd7f::1]/");
+            plays("http://11.0.0.1/", "http://192.168.8.0/", "http://192.168.3.255/", "http://[2001:db9::1]/", "http://[fd80::1]/", "http://10.example.com/");
+            blacklist("10.0.0.7/32");
+            forbidden("http://10.0.0.7/");
+            plays("http://10.0.0.6/");
+            blacklist("10.0.0.0/33", "2001:db8::/129");
+            plays("http://10.0.0.0/", "http://[2001:db8::1]/");
+            blacklist("0.0.0.0/0");
+            forbidden("http://8.8.8.8/");
+            plays("http://[2001:db8::1]/", "https://example.com/");
+            WaterMediaConfig.player.blacklist.enable = false;
+            whitelist(false, "192.168.0.0/16");
+            plays("http://192.168.200.1/");
+            notAllowed("http://192.169.0.1/", "https://example.com/");
+        }
+
+        @Test
         @DisplayName("Bracketed IPv6 entries match any spelling of the address, mapped IPv4 and zones included")
         void ipv6SpellingsMatch() {
             blacklist("[2001:db8::1]");

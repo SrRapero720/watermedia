@@ -65,6 +65,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     // PARSERS READ DIFFERENTLY (@, %, ?), IT IS THE IPv6 ALIAS OF WINDOWS, OR ITS LAST LABEL IS A NUMBER, WHICH NO DOMAIN
     // HAS, SO IT IS AN ADDRESS WRITTEN AS ONE NUMBER, IN HEX OR SHORTENED (2130706433, 0x7f.1, 127.1)
     private static final Pattern IPV4 = Pattern.compile("(?:(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)");
+    private static final Pattern RANGE = Pattern.compile("\\[?(" + IPV4.pattern() + "|[0-9a-fA-F:.]*:[0-9a-fA-F:.]*)]?/(\\d{1,3})");
     private static final Pattern DISGUISED = Pattern.compile(".*[@%?].*|.*\\.ipv6-literal\\.net|(?:.*\\.)?(?:\\d+|0x[0-9a-f]*)");
     private static final Pattern SHARE = Pattern.compile("[/\\\\]{2,}([^/\\\\]*)"); // THE SERVER OF A WINDOWS SHARE PATH (//server/share)
 
@@ -1125,7 +1126,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         catch (final IllegalArgumentException e) { return host; }
     }
 
-    // WHETHER A LIST NAMES host: A SITE COVERS ITS SUBDOMAINS, AN ADDRESS ONLY ITSELF
+    // WHETHER A LIST NAMES host: A SITE COVERS ITS SUBDOMAINS, AN ADDRESS ONLY ITSELF AND A RANGE (10.0.0.0/8) ITS ADDRESSES
     private static boolean listed(final String host, final String[] sites) {
         final boolean address = host.indexOf(':') >= 0 || IPV4.matcher(host).matches();
         for (final String site: sites) {
@@ -1133,6 +1134,11 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
             // TWO COLONS WITHOUT BRACKETS CAN ONLY BE A BARE IPv6 (::1)
             String entry = site.strip();
             while (entry.startsWith("*.") || entry.startsWith(".")) entry = entry.substring(entry.indexOf('.') + 1);
+            final Matcher range = RANGE.matcher(entry);
+            if (range.matches()) {
+                if (address && within(host, range.group(1), Integer.parseInt(range.group(2)))) return true;
+                continue;
+            }
             if (!entry.contains("://")) entry = "x://" + (entry.indexOf(':') != entry.lastIndexOf(':') && !entry.startsWith("[") ? "[" + entry + "]" : entry);
             final String name;
             try { name = host(URI.create(entry)); }
@@ -1140,6 +1146,18 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
             if (host.equals(name) || !address && name != null && host.endsWith("." + name)) return true;
         }
         return false;
+    }
+
+    // WHETHER THE ADDRESS host SHARES ITS FIRST bits WITH network; BETWEEN BRACKETS OR AS IPv4 InetAddress NEVER ASKS THE DNS
+    private static boolean within(final String host, final String network, final int bits) {
+        try {
+            final byte[] address = InetAddress.getByName(host.indexOf(':') >= 0 ? "[" + host + "]" : host).getAddress();
+            final byte[] base = InetAddress.getByName(network.indexOf(':') >= 0 ? "[" + network + "]" : network).getAddress();
+            final int size = address.length * Byte.SIZE;
+            return address.length == base.length && bits <= size && new BigInteger(1, address).xor(new BigInteger(1, base)).shiftRight(size - bits).signum() == 0;
+        } catch (final UnknownHostException e) {
+            return false;
+        }
     }
 
     // WHETHER host IS THIS MACHINE OR ITS OWN NETWORK: localhost, mDNS NAMES (.local) AND LOOPBACK, PRIVATE OR LINK-LOCAL ADDRESSES

@@ -1076,7 +1076,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
     (`ERR_PLAYER_SITE_NOT_ALLOWED`), both `IOException`s. A list is on with `enable` and something to judge by.
   - `water://global` always passes. `trustLocal` covers the rest of `water://`, `file:` without a host, `localhost`,
     `*.local` and loopback, private and link-local addresses.
-  - A site covers its subdomains at a dot boundary, an address only itself. An entry is read like a link, so a
+  - A site covers its subdomains at a dot boundary, an address only itself and a range (`10.0.0.0/8`, IPv6 too) its addresses. An entry is read like a link, so a
     pasted URL or a port still names its site. `jar:` links are judged by the link they wrap.
   - ⚠ A `file:` path starting with two separators is a Windows share: its server is the host and is judged like any
     other, so the link is never local just for being a `file:`.

@@ -225,7 +225,7 @@ public final class WaterMediaConfig extends WaterMedia.Module {
             public boolean enable = false;
 
             @Spec.Field
-            @Comment("Hostnames or IPs only, like website.com or 192.168.0.1: no https://, paths or *")
+            @Comment("Hostnames, IPs or IP ranges, like website.com, 192.168.0.1 or 192.168.0.0/16; only the hostname of a pasted link counts")
             @Comment("website.com covers its subdomains too, some.website.com covers only that subdomain")
             @Comment("Only the link as written is checked, so short links need their own entry (youtu.be)")
             public String[] sites = { "youtube.com", "youtu.be", "twitch.tv", "imgur.com", "kick.com" };
@@ -244,7 +244,7 @@ public final class WaterMediaConfig extends WaterMedia.Module {
             public boolean enable = false;
 
             @Spec.Field
-            @Comment("Hostnames or IPs only, like website.com or 192.168.0.1: no https://, paths or *")
+            @Comment("Hostnames, IPs or IP ranges, like website.com, 192.168.0.1 or 192.168.0.0/16; only the hostname of a pasted link counts")
             @Comment("website.com covers its subdomains too, some.website.com covers only that subdomain")
             public String[] sites = {};
         }
