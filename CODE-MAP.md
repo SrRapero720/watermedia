@@ -77,6 +77,11 @@ Quick notes, pending tasks and reminders of the owner and the agents. The owner 
   `FFDecoder.initVideo` still routes around it (§6.4).
 - FFmpeg stays on 9.0.3 (owner 2026-11-28: 9.1 lacks the fix of watermedia#280). The 9.1 port waits unpushed as
   `git am` patches of the presets fork in `A:\dev\cpp\ffmpeg-9.1-recipe`: they go into `binaries/ffmpeg` by hand.
+- Bug found on 2026-12-27, not fixed: on an Intel Arc 140V a ProRes video never plays with hardware decoding. FFmpeg's
+  Vulkan decoder fails to allocate its frames (`VK_ERROR_OUT_OF_HOST_MEMORY`), every packet returns -12 and the player ends
+  in ERROR (`wm_err:1023`) instead of falling back to software, which `FFDecoder` only does when a transfer from the GPU
+  fails. It fails the three `FFFollowerTest` there. `VKEngineTest$Filtered.placeboOnTheDevice` fails there too: that GPU has
+  one graphics queue and the test expects a second one. Both already failed with the 3.0.4 natives.
 - The 3.0.5 bump waits for the `CodecsAPI` rework (owner 2026-12-25). It stays staged in both repositories.
 - Reply for watermedia#287, the owner posts it (fixed in 3.0.5, §6.1):
 
@@ -176,10 +181,10 @@ Where to look (task → section → entry point):
   - Issue replies are short and natural, in the reporter's language.
   - The staged bump covers both builds: the `version`/`versiontype` lines of `gradle.properties` and
     `binaries/gradle.properties` plus `CHANGELOG.md` and `binaries/CHANGELOG.md` stay staged until the bump commit.
-  - Natives are reproducible artifacts: `binaries/src/main/resources/libs/ffmpeg-<platform>.zip.xz` and
-    `binaries/tools/ffmpeg-manifest.properties` are written only by `RepackFFmpeg.java` after the `FFmpeg Rebuild`
-    workflow. Never edit them by hand. The ISPC natives are the opposite: never committed, the Binaries CI compiles them
-    before each build (§4).
+  - No native is committed (owner 2026-12-27). FFmpeg is compiled only when it or its recipe changes: `FFmpeg Rebuild`
+    publishes the archives as the prerelease that `ffmpeg_natives` of `binaries/gradle.properties` names, and git keeps
+    `binaries/tools/ffmpeg-manifest.properties`, written only by `RepackFFmpeg.java`. The Binaries CI compiles the ISPC
+    ones before each build (§4). From 3.0.5 on, Binaries gets a release only to update FFmpeg.
   - The sources of FFmpeg are never committed nor added as a submodule (owner 2026-12-26): the recipe downloads its
     release, pinned by `ffmpeg_sha256`.
   - `LICENSE.md` and `binaries/LICENSE.md` are copies of upstream `SrRapero720/licenses`, never edited here. The
@@ -280,7 +285,7 @@ Only what this codebase adds to the generic code pattern.
 | `src/main/java/org/watermedia/` | `WaterMedia` (entry), `WaterMediaConfig` (TOML spec), `api/` (public API), `bootstrap/` (loader entry points, launcher, app), `tools/` (internal utilities), `natives/` (JavaCPP bindings written in the tree, §11) |
 | `src/main/resources/` | `META-INF/mods.toml`, `META-INF/neoforge.mods.toml`, `fabric.mod.json`, `pack.mcmeta`, `icon.png` (window icon), `pack.png` (on-screen logo), `assets/watermedia/{shaders,font,textures,sounds,catalog}`, `META-INF/licenses/` (§17) |
 | `src/test/` | Tests mirroring the main packages, child-JVM probes, `test/support` helpers, `resources` fixtures, `tools/` reference generators (§16) |
-| `binaries/` | Submodule `SrRapero720/watermedia-binaries`, included build of "WaterMedia: Binaries": `src/main/java/org/watermedia/binaries` (module, provisioning, empty loader bootstraps), `src/main/resources/libs/ffmpeg-*.zip.xz`, `ffmpeg/` (the FFmpeg recipe and its patches), `tools/` (rebuild and verification), its own submodule `ISPCTextureCompressor/` (§4 "ISPC natives"), `gradle/verification-metadata.xml`, own `settings.gradle`, `gradle.properties`, `jitpack.yml`, `CHANGELOG.md`, `README.md`, `LICENSE.md`, `.github/workflows`, `docs/assets` |
+| `binaries/` | Submodule `SrRapero720/watermedia-binaries`, included build of "WaterMedia: Binaries": `src/main/java/org/watermedia/binaries` (module, provisioning, empty loader bootstraps), `ffmpeg/` (the FFmpeg recipe and its patches), `tools/` (rebuild and verification), its own submodule `ISPCTextureCompressor/` (§4 "ISPC natives"), `gradle/verification-metadata.xml`, own `settings.gradle`, `gradle.properties`, `jitpack.yml`, `CHANGELOG.md`, `README.md`, `LICENSE.md`, `.github/workflows`, `docs/assets` |
 | `modloaders/` | Compile-only stubs of the Forge/NeoForge/Fabric loader classes the bootstraps touch (annotations, enums, methods that throw "Stub!"), never shipped |
 | `gradle/common.gradle` | Shared Java/JUnit setup, loader range math, `processResources` expansion, jar manifest, `publishMods` validation, store description sync |
 | `docs/` | `DOCS-EN-US.md` (API guide) and its five translations, `animated-picture-stream-spec.md` (APS draft spec), `specs/` (third-party format specs, see NOTEPAD), `assets/` (README icons) (§18) |
@@ -400,8 +405,11 @@ Package map (`src/main/java/org/watermedia`):
   bindings), `implementation` only reaches `main`.
 - `shadowJar` (the only distributed jar): the core's `org/watermedia/binaries/**` classes + `org.tukaani:xz` relocated
   to `org.watermedia.libs.xz`. `jar` is disabled. `processResources` adds `tools/ffmpeg-manifest.properties` under
-  `META-INF` and the ISPC archives and manifests it finds in `build/ispc` (`-Prequire_ispc=true` fails without the five
-  platforms). Publication `binaries`: the `shadowJar` alone, artifactId `slug` (`watermedia-binaries`).
+  `META-INF`, the FFmpeg archives of `build/ffmpeg` and the ISPC archives and manifests it finds in `build/ispc`
+  (`-Prequire_ispc=true` fails without the five platforms). Publication `binaries`: the `shadowJar` alone, artifactId `slug` (`watermedia-binaries`).
+- `downloadFFmpeg` (before `processResources`, so the core's tests and app run it too) brings to `binaries/build/ffmpeg` the
+  archives missing there or with another SHA-256 than the manifest, 105 MB the first time. ⚠ It declares no output: Gradle
+  deletes what it finds in a declared one before the first run, local archives included.
 - `binaries/gradle.properties`: id `watermedia_binaries`, `watermediaversions`, `openranges`, FFmpeg provenance
   (`ffmpeg_version` `9.0.3-1.5.14`, `ffmpeg_variant=lgpl`, SHA pins of FFmpeg, libxml2, OpenSSL, Vulkan headers, dav1d,
   JavaCPP, CMake, Meson, MSYS2 for the Windows ARM64 runner, the Microsoft JDK per platform and `xz_sha256` of the XZ for
@@ -437,15 +445,18 @@ runs only by `workflow_dispatch` (input `platform`: all or one of the six) and r
 3. Job `repack`: `java -cp build/xz.jar tools/RepackFFmpeg.java . build/rebuilt` (XZ for Java pinned by `xz_sha256`)
    verifies the six candidates, refuses other Java bindings on any of them, libavdevice or ALSA, and writes
    `ffmpeg-<platform>.zip.xz` (a ZIP of stored natives in one XZ stream: BCJ filter of the CPU, LZMA2 preset 9, 32 MiB
-   dictionary) and `ffmpeg-manifest.properties` (`compression=XZ`, SHA-256 per native).
+   dictionary) into `build/ffmpeg` and `ffmpeg-manifest.properties` (`compression=XZ`, SHA-256 per native and archive).
+4. The same job publishes them as the prerelease `ffmpeg_natives` (tag `ffmpeg-<version>-r<n>`, which `building-release.yml`
+   ignores). Job `prerelease` fails first when the tag exists. ↪ To use a new one: raise `ffmpeg_natives`, push, run the
+   workflow, commit its manifest. ⚠ Never delete a prerelease, the commits that name it need it.
 - Trims against the upstream recipe: AV1 decodes with dav1d 1.5.5 (no libaom), and speex, OpenCORE AMR, VisualOn AMR-WB,
   libwebp, FreeType, HarfBuzz and zimg are out, as the PNG, APNG, GIF, JPEG, WebP and Netpbm components WaterMedia
   replaces and the libvpx, OpenH264 and Opus decoders the native ones shadow. `random_seed.c` loses its OpenSSL fallback,
   so libcrypto lives only in libavformat. ⚠ The `png` and `mjpeg` decoders stay: video streams, cover art
   (`FFDecoder.videoCover`) and the decoders that select mjpeg (tiff, jpegls, mjpegb, thp...).
 - Windows ARM64 (bytedeco PR 1827, clang of MSYS2 CLANGARM64): no NVENC, NVDEC, AMF or QSV, the rest as on the others,
-  Vulkan, libplacebo and Kvazaar included. Cross compiled whole with llvm-mingw on 2026-12-26, never run on a real ARM64
-  Windows before its first `FFmpeg Rebuild`.
+  Vulkan, libplacebo and Kvazaar included. First built and verified on a real
+  ARM64 Windows on 2026-12-27 (`FFmpeg Rebuild` run 52070357979).
 - `ffmpeg-headers.patch` (option `header_origin`): libavformat sends `Authorization`, `Proxy-Authorization`,
   `Cookie`, `Cookie2`, `X-WaterMedia-Token` and a custom `Host` only to the original origin across redirects and
   nested HLS/DASH reads.
@@ -518,13 +529,13 @@ runs only by `workflow_dispatch` (input `platform`: all or one of the six) and r
     `CURSEFORGE_TOKEN`, `MODRINTH_TOKEN` (needs "Write projects"), `CURSEFORGE_SESSION` and
     `CURSEFORGE_AUTHORS_USER` (the authors site cookies, renew both together), `DISCORD_WEBHOOK` (core only).
 - `FFmpeg Rebuild` and Binaries CI check out the core's master too: new bindings go to the core first, without callers, so
-  both masters stay green until the natives that speak them exist. Then the natives go to Binaries and the imports that
+  both masters stay green until the natives that speak them exist. Then their manifest goes to Binaries and the imports that
   use them to the core, with the gitlink in the same commit.
 - Binaries CI (`binaries/.github/workflows/building-*.yml`, push/PR on `master`, `3.0.x` and tags): checks out the core
   `SrRapero720/watermedia@master` and the Binaries revision into its `binaries/` folder, compiles the ISPC natives, then
   builds Binaries as root. `building-release.yml` mirrors the core release jobs (`-x shadowJar`) and never announces.
   - ⚠ Push order: core code, then Binaries, then the core gitlink (Binaries CI builds the core's master, core CI
-    checks out the submodule). When the core needs new Binaries files (natives) and Binaries needs nothing new from the
+    checks out the submodule). The prerelease a manifest names has to exist before any build runs. When the core needs new Binaries files (natives) and Binaries needs nothing new from the
     core, push Binaries first and put the gitlink in the same core commit.
 - JitPack (`jitpack.yml` in each repository, JDK 25): ⚠ a custom `install` runs `publishToMavenLocal`, because the
   default command passes `-Pversion=<branch>-<hash>-1` and the `versiontype` check rejects it. JitPack serves the
@@ -1956,8 +1967,8 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   channels[]}`), `META-INF/licenses/javacpp-LICENSE.txt` and `jetbrainsmono-LICENSE.txt` (SIL OFL 1.1).
 - Binaries resources: `libs/ffmpeg-{windows,windows-arm64,linux,linux-arm64,macos,macos-arm64}.zip.xz`,
   `libs/ispc-<platform>.zip.xz` with `META-INF/ispc-<platform>.properties` (from `build/ispc`, when compiled),
-  `META-INF/botguard-pins.properties`, `META-INF/ffmpeg-manifest.properties` (from `tools/`), 11 license texts under
-  `META-INF/licenses/`, loader metadata.
+  `META-INF/botguard-pins.properties`, `META-INF/ffmpeg-manifest.properties` (from `tools/`, its archives from
+  `build/ffmpeg`), 11 license texts under `META-INF/licenses/`, loader metadata.
 
 ## 18. Documentation map
 - `docs/DOCS-EN-US.md`: the API guide (introduction, version schema, use-case indexes incl. hard rules for AI
