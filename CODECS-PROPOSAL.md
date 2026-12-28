@@ -1,63 +1,85 @@
-# CodecsAPI: propuesta de rediseño v3 (2026-12-16)
+# CodecsAPI: propuesta de rediseño v3 (base: 2026-12-16; revisada: 2026-12-25)
 
-Borrador para evaluar, nada está implementado. La v3 aplica tus respuestas del 2026-12-16 y ordena el documento por
-clase: árbol (§1), cómo funciona (§2) y una ficha por clase (§3). Desde el 2026-12-25 BCn se codifica solo con ISPC y un
-DDS es un búfer directo (§5.2). Tus observaciones y respuestas están textuales en el Anexo C. "(hoy X)" marca lo que
-cada pieza reemplaza.
+Borrador para evaluación; nada de lo descrito está implementado todavía. La v3 incorpora las respuestas del owner del
+2026-12-16 y organiza el diseño por clase: árbol de paquetes (§1), flujo general (§2) y ficha por clase (§3). Desde la
+actualización del 2026-12-25, BCn se codifica únicamente con ISPC y un DDS se trata como búfer directo (§5.2). Las
+observaciones y respuestas textuales del owner figuran en el Anexo C. La marca `(hoy X)` indica qué pieza actual
+reemplaza cada elemento propuesto.
+
+## Índice
+
+- [0. Resumen](#0-resumen)
+- [1. Árbol de clases](#1-árbol-de-clases)
+- [2. Cómo funciona](#2-cómo-funciona)
+- [3. Clases](#3-clases) (`CodecsAPI`, `Muldex`, `Codec`/`Decoder`/`Encoder`, `Demuxer`, `Muxer`, `Transmuxer`, `Resampler`, `Encoding`, portadores, `MediaInfo`/`MediaMetadata`, fuentes/propiedad/errores, implementaciones)
+- [4. Casos de uso](#4-casos-de-uso)
+- [5. PlayerAPI sobre CodecsAPI](#5-playerapi-sobre-codecsapi)
+- [6. Migración](#6-migración)
+- [7. Fases](#7-fases)
+- [8. Ideas sueltas](#8-ideas-sueltas)
+- [9. Preguntas abiertas](#9-preguntas-abiertas)
+- [10. Decisiones del owner](#10-decisiones-del-owner)
+- [Anexo A: diagnóstico e inventario actual (2026-12-08)](#anexo-a-diagnóstico-e-inventario-actual-2026-12-08)
+- [Anexo B: ReplayMod en CodecsAPI (2026-12-13)](#anexo-b-replaymod-en-codecsapi-2026-12-13)
+- [Anexo C: observaciones y respuestas del owner, textuales](#anexo-c-observaciones-y-respuestas-del-owner-textuales)
 
 ## 0. Resumen
 
-- Una sola ruta en los dos sentidos. Entrada: `Demuxer → Packet → Decoder → Frame/Samples`. Salida: la misma al revés,
-  `Frame/Samples → Encoder → Packet → Muxer`. Un `Muldex` (hoy `Container`) abre las dos.
-- Los cuatro objetos de la ruta usan los mismos tres nombres: `packet`, `frame` y `samples`. Con argumento entra, sin
-  argumento sale.
-- Un codec es un nombre (`String`) sin división por tipo: VP8 es el mismo en WEBM y en WEBP. Codecs y formatos propios
-  se registran por clase.
-- El tiempo va siempre en ms. Las pistas de un Muxer se declaran antes del primer dato.
-- Un frame puede vivir fuera de la RAM (`VirtualFrame`, por ejemplo una imagen de Vulkan).
-- Un DDS (BCn) no se demuxea ni se decodifica: su búfer va directo a la GPU. PlayerAPI lo usa para mostrar y como caché.
-  Codificar BCn exige los nativos ISPC, que solo da WaterMedia: Binaries.
-- Reproductores y miniaturas viven en PlayerAPI sobre estas piezas, con paridad completa con `FFDecoder`.
+- **Una sola ruta simétrica.** Entrada: `Demuxer → Packet → Decoder → Frame/Samples`. Salida (inversa):
+  `Frame/Samples → Encoder → Packet → Muxer`. Un `Muldex` (hoy `Container`) abre ambos sentidos.
+- **Nomenclatura uniforme.** Los cuatro componentes de la ruta comparten los tres nombres `packet`, `frame` y `samples`:
+  con argumento reciben datos; sin argumento los entregan.
+- **Identidad única por codec.** Cada codec es un nombre (`String`) sin separación por tipo de medio: VP8 es el mismo
+  identificador en WEBM y en WEBP. Los codecs y contenedores de terceros se registran por clase.
+- **Tiempo y declaración de pistas.** Todas las marcas de tiempo se expresan en milisegundos (`ms`). Las pistas de un
+  `Muxer` se declaran antes de escribir el primer dato.
+- **Frames fuera de RAM.** Un frame puede residir fuera de la memoria principal (`VirtualFrame`, por ejemplo una imagen
+  de Vulkan).
+- **DDS (BCn) como búfer directo.** Un DDS no se demultiplexa ni se decodifica: su búfer pasa directo a la GPU.
+  PlayerAPI lo emplea tanto para presentación como para caché. Codificar BCn exige los nativos ISPC, provistos
+  exclusivamente por WaterMedia: Binaries.
+- **Reproductores y miniaturas en PlayerAPI.** Se construyen sobre estas piezas con paridad completa respecto de
+  `FFDecoder`.
 
 ## 1. Árbol de clases
 
-Solo `org.watermedia.api.codecs` es API pública (`public_packages`). Los subpaquetes son internos.
+Solo `org.watermedia.api.codecs` es API pública (`public_packages`); los subpaquetes son internos.
 
 ```
 api/codecs/
 ├─ CodecsAPI           fachada: sniff, probe, decode, encode, openDemuxer, openMuxer, openTransmuxer, register
-├─ Muldex              formato: nombre y codecs que lleva, abre su Demuxer y su Muxer         (hoy Container)
-├─ Codec               nombres de los codecs y base de Decoder y Encoder           (hoy VideoCodec, AudioCodec)
-├─ Decoder             Packet → IFrame o Samples, uno por pista
-├─ Encoder             IFrame o Samples → Packet, uno por pista
-├─ Demuxer             fuente → Packet, más frame() y samples() que decodifican por ti        (hoy ImageReader)
-├─ Muxer               Packet → destino, más frame() y samples() que codifican por ti         (hoy Encoder)
-├─ Transmuxer          cambia el formato: copia las pistas que el destino lleva, recodifica el resto (hoy FFTranscoder)
-├─ Resampler           convierte layout, tamaño, tipo, tasa y canales      (hoy ReaderFilter, DownscaleFilter)
-├─ Encoding            ajustes de codificación, con Encoding.Effort de 10 niveles  (hoy Encoder.Video/Audio)
-├─ Packet              una unidad comprimida de una pista                                     (hoy BcReader.Block)
-├─ IFrame              lo común de un frame: tamaño, layout, tiempo y download()
-├─ Frame               un frame en RAM                                                        (hoy ReaderFilter.Frame)
-├─ VirtualFrame        un frame que vive en otro lado (GPU)
-├─ Samples             un bloque de PCM
-├─ ImageData           todos los frames de una fuente chica
-├─ MediaInfo           formato, duración, pistas (MediaInfo.Track) y metadata                 (hoy ImageData.Scan)
-├─ MediaMetadata       metadata de cualquier medio                                            (hoy ImageMetadata)
+├─ Muldex              contenedor: nombre y codecs admitidos; abre su Demuxer y su Muxer       (hoy Container)
+├─ Codec               constantes de nombres y base común de Decoder y Encoder     (hoy VideoCodec, AudioCodec)
+├─ Decoder             Packet → IFrame o Samples (una instancia por pista)
+├─ Encoder             IFrame o Samples → Packet (una instancia por pista)
+├─ Demuxer             fuente → Packet, además de frame() y samples() integrados              (hoy ImageReader)
+├─ Muxer               Packet → destino, además de frame() y samples() integrados                 (hoy Encoder)
+├─ Transmuxer          cambia de contenedor: copia pistas compatibles y recodifica el resto  (hoy FFTranscoder)
+├─ Resampler           convierte layout, tamaño, tipo, tasa y canales     (hoy ReaderFilter, DownscaleFilter)
+├─ Encoding            ajustes de codificación, con Encoding.Effort de 10 niveles         (hoy Encoder.Video/Audio)
+├─ Packet              unidad comprimida de una pista                                       (hoy BcReader.Block)
+├─ IFrame              contrato común de un frame: tamaño, layout, tiempo y download()
+├─ Frame               frame en RAM                                                      (hoy ReaderFilter.Frame)
+├─ VirtualFrame        frame residente fuera de RAM (GPU)
+├─ Samples             bloque de audio PCM
+├─ ImageData           todos los frames de una fuente pequeña
+├─ MediaInfo           contenedor, duración, pistas (MediaInfo.Track) y metadatos            (hoy ImageData.Scan)
+├─ MediaMetadata       metadatos de cualquier medio                                          (hoy ImageMetadata)
 ├─ CodecException, UnsupportedFormatException
-├─ common/             piezas compartidas: Canvas, Limits, Lookahead, Tiff, Xmp
-├─ png/                PngDemuxer, PngMuxer, PngDecoder, PngEncoder y los records de chunks
-├─ gif/                GifDemuxer, GifMuxer, GifDecoder, GifEncoder y los records de bloques
+├─ common/             utilidades compartidas: Canvas, Limits, Lookahead, Tiff, Xmp
+├─ png/                PngDemuxer, PngMuxer, PngDecoder, PngEncoder y records de chunks
+├─ gif/                GifDemuxer, GifMuxer, GifDecoder, GifEncoder y records de bloques
 ├─ webp/               WebPDemuxer, VP8Decoder, VP8LDecoder (lossy/ y lossless/ como hoy)
 ├─ jpeg/               JpegDemuxer, JpegDecoder
 ├─ netpbm/             NetpbmDemuxer, NetpbmDecoder
 ├─ svg/                SvgDemuxer, SvgDecoder (parser y rasterizador como hoy)
-├─ dds/                DdsHeader, DdsMuxer y BcEncoder (BC1, BC3 y BC7 con ISPC). Sin Demuxer ni Decoder
+├─ dds/                DdsHeader, DdsMuxer y BcEncoder (BC1, BC3 y BC7 con ISPC); sin Demuxer ni Decoder
 └─ ffmpeg/
-   ├─ FFDemuxer        cualquier formato que FFmpeg abra
+   ├─ FFDemuxer        cualquier contenedor soportado por FFmpeg
    ├─ FFMuxer          MP4, MOV, MKV, WEBM, OGG, MP3, M4A
-   ├─ FFDecoder        un codec de FFmpeg por pista, con hardware y Vulkan
-   ├─ FFEncoder        un codec de FFmpeg por pista, con hardware
-   ├─ FFTransmuxer     copia paquetes con la base de tiempo nativa
+   ├─ FFDecoder        un codec de FFmpeg por pista, con aceleración por hardware y Vulkan
+   ├─ FFEncoder        un codec de FFmpeg por pista, con aceleración por hardware
+   ├─ FFTransmuxer     copia paquetes conservando la base de tiempo nativa
    ├─ FFResampler      swscale y swresample
    ├─ FFSource         AVIO propio sobre byte[], ByteBuffer e InputStream
    ├─ VkFrame          VirtualFrame de Vulkan (AVVkFrame)
@@ -71,11 +93,11 @@ api/player/            recibe PacketQueue y FrameQueue (hoy en api/codecs/decode
 ```
 fuente ─▶ Demuxer ─▶ Packet ─▶ Decoder ─▶ IFrame / Samples ─▶ Resampler ─▶ Encoder ─▶ Packet ─▶ Muxer ─▶ destino
                        │                                                                   ▲
-                       └──────── Transmuxer: copia la pista que el destino lleva ──────────┘
+                       └──────── Transmuxer: copia las pistas compatibles ─────────────────┘
 ```
 
-Un DDS se salta la ruta de entrada: sus bloques BCn ya son lo que la GPU muestrea, así que `decode` entrega ese búfer
-tal cual (§5.2).
+Un DDS omite la ruta de entrada: sus bloques BCn ya están en el formato que muestrea la GPU, de modo que `decode`
+entrega ese búfer directamente (§5.2).
 
 | Entrada | Salida |
 |---|---|
@@ -88,36 +110,43 @@ tal cual (§5.2).
 | `Muldex.WEBM.decoders()` | `Muldex.WEBM.encoders()` |
 | `CodecsAPI.decode(src)` → `ImageData` | `CodecsAPI.encode(muldex, target, image)` |
 
-Dos capas sobre las mismas piezas:
-- Capa alta: `demuxer.frame()` y `muxer.frame(frame)` decodifican y codifican por ti, en el hilo que llama. Por dentro
-  es pull: el codec le pide paquetes a su Demuxer.
-- Capa baja: `packet()` y un `Decoder` o `Encoder` por pista, para quien maneja sus hilos (los reproductores). Es push:
-  el hilo de demux reparte paquetes a las colas de los hilos de decode.
-- El `Resampler` va en medio cuando el layout, tamaño, tipo, tasa o canales no coinciden. El Muxer lo aplica solo.
+Dos capas de uso sobre las mismas piezas:
+- **Capa alta:** `demuxer.frame()` y `muxer.frame(frame)` decodifican y codifican en el hilo del llamador. Internamente
+  opera en modo *pull*: el codec solicita paquetes a su `Demuxer`.
+- **Capa baja:** `packet()` junto con un `Decoder` o `Encoder` por pista, orientada a quien gestiona sus propios hilos
+  (por ejemplo, los reproductores). Opera en modo *push*: el hilo de demultiplexación reparte paquetes a las colas de
+  los hilos de decodificación.
+- **Adaptación:** `Resampler` interviene cuando no coinciden layout, tamaño, tipo de muestra, tasa o canales. `Muxer`
+  lo aplica automáticamente.
 
-Reglas para que un modelo sencillo no falle:
-1. Una sola ruta: la salida es la entrada al revés.
-2. Tres nombres en los cuatro objetos: `packet`, `frame`, `samples`.
-3. Los nombres de codec son constantes de `Codec`, nunca literales.
-4. Ningún `boolean` posicional. `null` como argumento solo en `register`, para el sentido que no existe.
-5. Lo que se devuelve se describe solo (records) y es del llamador. Reusar búferes es opcional y explícito.
-6. `null` como retorno es "no hay más" o "dame más". El tiempo va en ms y lo dice el nombre (`timeMs`).
-7. Cada error dice qué llamar ("OPUS es de sonido, usa `samples()`"), con su `wm_err`.
-8. Tipos públicos solo con JDK y `api/util` (ningún `AVFrame`, `AVCodec` o `Pointer`).
-9. Lo que recibe un stream lo cierra. Un búfer solo se suelta.
+Reglas de diseño para uso fiable (incluidos modelos de lenguaje sencillos):
+1. Una sola ruta: la salida es exactamente la entrada invertida.
+2. Tres nombres en los cuatro componentes: `packet`, `frame` y `samples`.
+3. Los identificadores de codec son constantes de `Codec`, nunca literales de texto.
+4. Sin parámetros `boolean` posicionales. `null` como argumento se admite únicamente en `register`, para indicar un
+   sentido inexistente.
+5. Los objetos devueltos se autodescriben (`record`) y pertenecen al llamador. La reutilización de búferes es opcional
+   y explícita.
+6. `null` como retorno significa «no hay más datos» o «se necesita más entrada». Todo tiempo se expresa en milisegundos
+   y lo indica el nombre (`timeMs`).
+7. Cada error indica qué método invocar (por ejemplo, `"OPUS es de sonido, usa samples()"`), acompañado de su código
+   `wm_err`.
+8. La API pública expone solo tipos del JDK y de `api/util` (ningún `AVFrame`, `AVCodec` ni `Pointer`).
+9. Todo componente que recibe un flujo (`InputStream` / `OutputStream`) lo cierra al terminar. Los búferes solo se
+   liberan de referencia.
 
-Prueba de aceptación: darle a Haiku solo `CodecsAPI.java` y pedirle los casos de §4. Deben compilar y pasar contra
-fixtures. Los mismos casos entran a `ApiGuideExample`.
+Prueba de aceptación: entregar a Haiku únicamente `CodecsAPI.java` y pedirle implementar los casos de §4. Deben
+compilar y pasar contra los fixtures. Esos mismos casos se incorporarán a `ApiGuideExample`.
 
 ## 3. Clases
 
 ### 3.1 CodecsAPI
 
-| Verbo | Entrada | Salida | Hoy |
+| Verbo | Entrada | Salida | Estado actual |
 |---|---|---|---|
 | `sniff(src)` | fuente | `MediaType` | existe |
-| `probe(src)` | fuente | `MediaInfo` | interno y repartido |
-| `decode(src)` | fuente con imagen o video | `ImageData` | existe, solo imágenes |
+| `probe(src)` | fuente | `MediaInfo` | interno y disperso |
+| `decode(src)` | fuente de imagen o video | `ImageData` | existe, solo imágenes |
 | `encode(muldex, target, image)` | `IFrame` o `ImageData` | archivo | no existe |
 | `openDemuxer([muldex,] src)` | fuente | `Demuxer` | `reader()`, solo imágenes |
 | `openMuxer(muldex, [encoding,] target)` | `Path` u `OutputStream` | `Muxer` | `encoder(...)` |
@@ -125,21 +154,25 @@ fixtures. Los mismos casos entran a `ApiGuideExample`.
 | `register(name, kind, decoder, encoder)` | nombre, `MediaType` y dos clases | nada | no existe |
 | `register(muldex, magic, demuxer, muxer)` | `Muldex`, firma y dos clases | nada | no existe |
 
-"Fuente" es `byte[]`, `ByteBuffer`, `InputStream` o `Path`. Aparte quedan `ffmpegLoaded()`, `ffmpegError()` y
-`vulkanDecode()`.
+Por «fuente» se entiende `byte[]`, `ByteBuffer`, `InputStream` o `Path`. Se mantienen además `ffmpegLoaded()`,
+`ffmpegError()` y `vulkanDecode()`.
 
-- `openDemuxer(src)` detecta el formato con `sniff`. `openDemuxer(Muldex.WEBP, src)` lo fuerza y falla si los bytes no
-  son WebP.
-- `decode` y `encode` son atajos de un tiro sobre `openDemuxer` y `openMuxer`. `decode` mantiene el tope de 512 MiB.
-- Con un DDS, `decode` devuelve su búfer sin decodificar nada y `openDemuxer` lo rechaza ("usa `decode(src)`", §5.2).
-- `sniff` recorre una tabla `{ tipo, offset, bytes }` en un loop (hoy son más de 50 `if`). Los casos con lógica (RIFF,
-  ftyp, Ogg, MPEG-TS, SVG) quedan como están, y cada formato registrado suma su firma.
-- El Javadoc de clase lleva la tabla de §2, porque un modelo sencillo suele leer solo la fachada.
+- `openDemuxer(src)` detecta el contenedor mediante `sniff`. `openDemuxer(Muldex.WEBP, src)` lo fuerza y falla si los
+  bytes no corresponden a WebP.
+- `decode` y `encode` son atajos de un solo paso sobre `openDemuxer` y `openMuxer`. `decode` conserva el límite de
+  512 MiB.
+- Para un DDS, `decode` devuelve su búfer sin decodificar y `openDemuxer` lo rechaza indicando que debe usarse
+  `decode(src)` (§5.2).
+- `sniff` recorre una tabla `{ tipo, offset, bytes }` en un bucle (hoy son más de 50 sentencias `if`). Los formatos que
+  requieren lógica adicional (RIFF, `ftyp`, Ogg, MPEG-TS, SVG) mantienen su detección actual y cada contenedor
+  registrado añade su firma.
+- El Javadoc de la clase incluirá la tabla de §2, ya que los modelos sencillos suelen consultar solo la fachada.
 
 ### 3.2 Muldex
 
-Muldex es un multiplexor y demultiplexor en una pieza (término de telecomunicaciones, poco usado). En medios se dice
-"formato contenedor", así que su Javadoc lo define. Es una clase con constantes (owner), así un mod agrega los suyos.
+«Muldex» designa un multiplexor y demultiplexor en una sola unidad (término real de telecomunicaciones, poco habitual).
+En multimedia suele llamarse «formato contenedor», por lo que su Javadoc lo definirá de forma explícita. Se modela como
+una clase con constantes (decisión del owner) para que los mods puedan definir los suyos.
 
 ```java
 import static org.watermedia.api.codecs.Codec.*;
@@ -171,24 +204,25 @@ public final class Muldex {
 }
 ```
 
-- `decoders()` y `encoders()` dan solo lo disponible en esta instalación (owner), así un host apaga opciones antes de
-  abrir (ReplayMod #10). `Muldex.DDS.encoders()` sale vacía sin los nativos ISPC, y `decoders()` siempre, porque un DDS
-  no se decodifica (§5.2).
-- Un Muldex lleva video si alguno de sus codecs es de imagen, y entonces exige pista de video al muxear (§3.5).
-- Donde el nombre del Muldex coincide con el de un codec (PNG, GIF, JPEG, NETPBM, SVG, MP3) va `Codec.PNG`: dentro de
-  la clase, `PNG` es el campo `Muldex.PNG`.
-- AV2 aparece en `WEBM.encoders()` solo si alguien registra su encoder. FFmpeg no tiene AV2 (clone del 2026-12-10) y su
+- `decoders()` y `encoders()` devuelven únicamente los codecs disponibles en la instalación actual (decisión del owner),
+  permitiendo que el host desactive opciones antes de abrir un flujo (ReplayMod #10). `Muldex.DDS.encoders()` devuelve
+  una lista vacía si faltan los nativos ISPC, y `decoders()` siempre está vacía porque un DDS no se decodifica (§5.2).
+- Un `Muldex` se considera portador de video si admite al menos un codec de imagen/video; en ese caso exige declarar
+  una pista de video al multiplexar (§3.5).
+- Cuando el nombre de un `Muldex` coincide con el de un codec (`PNG`, `GIF`, `JPEG`, `NETPBM`, `SVG`, `MP3`), debe
+  calificarse como `Codec.PNG`: dentro de la clase, `PNG` resuelve al campo `Muldex.PNG`.
+- `AV2` aparece en `WEBM.encoders()` solo si se registra su encoder. FFmpeg (clon del 2026-12-10) no incluye AV2 y su
   muxer de WebM tampoco lo acepta (`libavformat/matroskaenc.c:1989`).
-- Un formato que FFmpeg abre sin constante (FLV, AVI, MPEG-TS...) aparece en `info().muldex()` con el nombre que da
-  FFmpeg. Se demuxea, pero muxearlo pide su constante.
+- Un contenedor que FFmpeg abre sin constante propia (FLV, AVI, MPEG-TS…) aparece en `info().muldex()` con el nombre
+  reportado por FFmpeg. Puede demultiplexarse, pero multiplexarlo requiere contar con su constante.
 
-Formatos propios:
-- Un mod crea su `Muldex` y lo registra con su firma, su Demuxer y su Muxer (§4, caso 10). APS espera su spec
-  (owner 2026-12-08).
-- Sin firma (`new byte[0]`) el formato solo se abre forzado: `openDemuxer(muldex, src)`.
-- El Demuxer registrado recibe `(ByteBuffer)` con el archivo completo, dentro del tope. El Muxer registrado recibe
-  `(OutputStream, Encoding)`, y la base `Muxer` le resuelve las pistas declaradas y los encoders.
-- Un nombre ya registrado da `IllegalArgumentException`, nada se sobreescribe (owner).
+Contenedores registrados por terceros:
+- Un mod crea su instancia de `Muldex` y la registra junto con su firma, su `Demuxer` y su `Muxer` (§4, caso 10). APS
+  sigue en espera de su especificación definitiva (owner, 2026-12-08).
+- Con firma vacía (`new byte[0]`), el contenedor solo puede abrirse de forma explícita: `openDemuxer(muldex, src)`.
+- El `Demuxer` registrado recibe `(ByteBuffer)` con el archivo completo dentro del límite de tamaño. El `Muxer`
+  registrado recibe `(OutputStream, Encoding)`, y la clase base `Muxer` resuelve las pistas declaradas y sus encoders.
+- Intentar registrar un nombre existente lanza `IllegalArgumentException`: ningún registro se sobrescribe (owner).
 
 ### 3.3 Codec, Decoder y Encoder
 
@@ -233,29 +267,32 @@ public abstract class Encoder extends Codec {
 }
 ```
 
-Cómo funciona:
-- Un nombre por compresión, sin enums por tipo (owner). El tipo viaja en el registro (`MediaType.VIDEO` da frames, sea
-  imagen fija o video, y `AUDIO` da samples), porque `muxer.video(AV1, OPUS)` debe rechazar `OPUS` antes de abrir nada.
-- Nombres en mayúsculas, comparados sin importar mayúsculas. Un nombre desconocido falla con la lista de los válidos.
-- El Decoder es el espejo del Encoder (owner). Un método del tipo equivocado lanza `IllegalStateException` con el
-  método correcto.
-- Las constantes viven en `Codec` porque son nombres de codec. Además, dentro de un enum, `WEBM(VP8)` con `VP8`
-  declarado después no compila (§10).
+Funcionamiento:
+- Un único nombre por formato de compresión, sin enumeraciones separadas por tipo (owner). El tipo de medio se indica
+  en el registro (`MediaType.VIDEO` produce frames, tanto en imagen fija como en video; `MediaType.AUDIO` produce
+  samples), de modo que `muxer.video(AV1, OPUS)` rechace `OPUS` antes de abrir el archivo.
+- Los nombres se almacenan en mayúsculas y se comparan sin distinguir capitalización. Un nombre desconocido falla
+  listando los valores válidos.
+- `Decoder` es el espejo de `Encoder` (owner). Invocar el método del tipo incorrecto lanza `IllegalStateException`
+  indicando el método apropiado.
+- Las constantes residen en `Codec` porque identifican codecs. Además, dentro de un `enum`, declarar `WEBM(VP8)` con
+  `VP8` definido después no compila (§10).
 
 Registro (owner):
-- `CodecsAPI.register(String name, MediaType kind, Class<? extends Decoder> decoder, Class<? extends Encoder> encoder)`.
-  Una clase por sentido, y `null` en el sentido que el codec no tiene. Los dos `null` dan `IllegalArgumentException`.
-- Se valida al registrar: clase concreta con el constructor público de su sentido, `(MediaInfo.Track)` el Decoder y
-  `(MediaInfo.Track, Encoding)` el Encoder. Una instancia por pista.
-- Nada se sobreescribe (owner): un nombre con implementación de casa o ya registrado da `IllegalArgumentException`. Un
-  INFO por registro con las clases.
-- Un nombre que FFmpeg también tiene se acepta, y sirve donde FFmpeg no lo da (desactivado, o nativos sin ese encoder).
+- `CodecsAPI.register(String name, MediaType kind, Class<? extends Decoder> decoder, Class<? extends Encoder> encoder)`:
+  recibe una clase por sentido, o `null` en el sentido ausente. Si ambos son `null`, lanza `IllegalArgumentException`.
+- Se valida al registrar: clase concreta con constructor público acorde a su sentido —`(MediaInfo.Track)` para
+  `Decoder` y `(MediaInfo.Track, Encoding)` para `Encoder`—. Se instancia un objeto por pista.
+- No se permiten sobrescrituras (owner): registrar un nombre con implementación propia de WaterMedia o ya registrado
+  lanza `IllegalArgumentException`. Cada registro válido emite una entrada `INFO` con las clases asociadas.
+- Se acepta registrar un nombre que también soporte FFmpeg; la implementación registrada actúa cuando FFmpeg no lo
+  provee (deshabilitado o sin ese encoder en los nativos).
 
-Resolución cuando un nombre tiene varias implementaciones (VP8: la de casa en WEBP, la de FFmpeg en WEBM):
-- Muldex de casa: codecs de casa y registrados. FFmpeg nunca decodifica una imagen (owner 2026-12-08), así que con
-  FFmpeg apagado o sin cargar las imágenes funcionan igual. BC1, BC3 y BC7 solo tienen Encoder, el único de casa con
-  nativos (ISPC, §5.2).
-- Muldex de FFmpeg: FFmpeg primero (nativo y con GPU), luego los registrados.
+Resolución cuando un nombre posee varias implementaciones (por ejemplo, VP8 propio en WEBP y VP8 de FFmpeg en WEBM):
+- `Muldex` propio de WaterMedia: solo codecs propios de WaterMedia y codecs registrados. FFmpeg nunca decodifica una
+  imagen (owner, 2026-12-08), de modo que las imágenes siguen funcionando aunque FFmpeg esté desactivado o no haya
+  cargado. BC1, BC3 y BC7 solo cuentan con `Encoder`, el único codec propio que depende de nativos (ISPC, §5.2).
+- `Muldex` de FFmpeg: primero FFmpeg (nativo y con aceleración GPU) y, en su ausencia, codecs registrados.
 
 ### 3.4 Demuxer
 
@@ -280,21 +317,21 @@ public abstract class Demuxer implements Closeable {
 }
 ```
 
-Cómo funciona:
-- `frame()` lee paquetes hasta tener una imagen de la pista de video principal. Los paquetes de audio leídos mientras
-  tanto esperan comprimidos para `samples()`, con un tope que descarta los más viejos con un WARN. Una pista que nunca
-  pides no se decodifica.
-- Pista principal: la mejor de cada tipo (`av_find_best_stream` en FFmpeg). Otra pista, como otro idioma, se lee con la
-  capa baja: `decoder(track)` y `packet()`.
-- `frame()` entrega siempre un `Frame` en RAM, con un búfer nuevo que es tuyo. `frame(ByteBuffer into)` decodifica sobre
-  el tuyo, la vía rápida para video y para `TxMediaPlayer`.
-- Sin `resample(...)` sale el layout óptimo de cada decoder (owner) a tamaño de origen, y el `Frame` dice cuál
-  (`format()`): BGRA en color, GRAY en un JPEG gris. El audio sale en el PCM de origen intercalado.
-- `seek(t)` cae en el keyframe anterior. Después, `frame()` y `samples()` descartan lo anterior a `t`. La capa baja
-  recibe desde el keyframe y descarta por su cuenta, como hoy los reproductores.
-- Los formatos de casa se parten en Demuxer y Decoder: GIF (bloques y LZW), PNG (chunks y filtros con zlib) y WebP (RIFF
-  con VP8, VP8L y ALPH). JPEG, SVG y Netpbm no se separan limpio y su Demuxer entrega el archivo como un solo paquete.
-  DDS no tiene ninguno de los dos (§5.2).
+Funcionamiento:
+- `frame()` lee paquetes hasta obtener un frame de la pista principal de video. Los paquetes de audio leídos entretanto
+  quedan en cola comprimidos para `samples()`, con un tope que descarta los más antiguos emitiendo un `WARN`. Las pistas
+  no solicitadas no se decodifican.
+- La pista principal es la mejor de cada tipo (`av_find_best_stream` en FFmpeg). Otras pistas (como idiomas adicionales)
+  se leen con la capa baja mediante `decoder(track)` y `packet()`.
+- `frame()` devuelve siempre un `Frame` en RAM en un búfer nuevo propiedad del llamador. `frame(ByteBuffer into)`
+  decodifica sobre el búfer provisto: vía rápida para video y para `TxMediaPlayer`.
+- Sin `resample(...)` se entrega el layout óptimo de cada decoder (owner) al tamaño de origen, y `Frame.format()` indica
+  cuál es (`BGRA` en color, `GRAY` en JPEG en escala de grises). El audio sale en el PCM intercalado de origen.
+- `seek(t)` posiciona en el keyframe anterior. Luego, `frame()` y `samples()` descartan lo anterior a `t`. En la capa
+  baja, el llamador recibe desde el keyframe y realiza el descarte por su cuenta, como hacen hoy los reproductores.
+- Los formatos propios de WaterMedia se dividen en `Demuxer` y `Decoder`: GIF (bloques y LZW), PNG (chunks y filtros
+  con zlib) y WebP (RIFF con VP8, VP8L y ALPH). JPEG, SVG y Netpbm no admiten una separación limpia, por lo que su
+  `Demuxer` entrega el archivo completo como un único paquete. DDS carece de ambos (§5.2).
 
 ### 3.5 Muxer
 
@@ -317,26 +354,29 @@ public abstract class Muxer implements Closeable {
 }
 ```
 
-Cómo funciona:
+Funcionamiento:
 - Las pistas se declaran antes del primer dato (owner). La cabecera se escribe con el primer `frame`, `samples` o
-  `packet`, y declarar después da `IllegalStateException`. Un `frame` sin `video(...)` también.
-- La lista de codecs es un fallback (owner): gana el primero disponible.
-  - Un nombre que el Muldex no lleva, o del tipo equivocado, da `IllegalArgumentException` al momento.
-  - Uno que lleva pero esta instalación no tiene se salta. Si no queda ninguno, `UnsupportedFormatException` con
-    `encoders()`.
-  - Sin nombres gana el primero disponible del Muldex. WEBP queda en VP8L, sin pérdida (owner).
-- Un Muldex con video exige la pista de video (owner): video solo o video con audio. Sin `video(...)`, el primer dato
-  da `IllegalStateException` ("WEBM lleva video: declara `video(...)`. Para solo sonido usa OGG, MP3 o M4A"). En OGG,
-  MP3 o M4A, `video(...)` da `IllegalArgumentException`, igual que `audio(...)` en un Muldex de imagen.
-- Una pista de cada tipo, como hoy.
-- El tamaño declarado es el de salida. Un frame de otro tamaño o layout pasa por el Resampler (`SWS_AREA` en factores
-  enteros, ReplayMod #3). El audio igual, con tipo, tasa y canales.
-- `Frame.of(pixels, width, height, format)` no trae tiempo: el Muxer sella el frame N en N / fps exacto en su propia
-  base de tiempo (ReplayMod #5). Un frame con `timeMs` da ritmo variable, y GIF y APNG usan el `durationMs` de cada uno.
-- `abort()` libera los nativos, borra el `.part` y nunca lanza (ReplayMod #7). `close()` sin datos sigue lanzando.
-- FFmpeg escribe `<archivo>.part` y renombra al cerrar. Con `OutputStream` escribe a un temporal y lo copia al cerrar,
-  porque MP4 parcha la cabecera al final.
-- Lados impares en un codec 4:2:0: pregunta en §9.
+  `packet`; declarar pistas después lanza `IllegalStateException`, igual que llamar a `frame` sin haber declarado
+  `video(...)`.
+- La lista de codecs actúa como *fallback* (owner): se selecciona el primero disponible.
+  - Un nombre que el `Muldex` no admite o del tipo equivocado lanza `IllegalArgumentException` de inmediato.
+  - Un nombre admitido pero no disponible en la instalación se omite. Si no queda ninguno, se lanza
+    `UnsupportedFormatException` incluyendo la lista de `encoders()`.
+  - Sin nombres explícitos se elige el primero disponible del `Muldex`. En WEBP corresponde a `VP8L`, sin pérdida (owner).
+- Un `Muldex` que admite video exige pista de video (owner): solo video, o video con audio. Sin `video(...)`, el primer
+  dato lanza `IllegalStateException` (p. ej., `"WEBM lleva video: declara video(...). Para solo sonido usa OGG, MP3 o M4A"`).
+  En OGG, MP3 o M4A, `video(...)` lanza `IllegalArgumentException`, al igual que `audio(...)` en un `Muldex` de imagen.
+- Se admite una pista de cada tipo, como en la versión actual.
+- El tamaño declarado es el de salida. Todo frame con otro tamaño o layout pasa por `Resampler` (`SWS_AREA` en factores
+  enteros, ReplayMod #3). El audio recibe el mismo tratamiento para tipo de muestra, tasa y canales.
+- `Frame.of(pixels, width, height, format)` carece de tiempo: el `Muxer` asigna al frame `N` el instante exacto `N / fps`
+  en su propia base de tiempo (ReplayMod #5). Un frame con `timeMs` produce ritmo variable; GIF y APNG emplean el
+  `durationMs` de cada frame.
+- `abort()` libera los recursos nativos, elimina el archivo `.part` y nunca lanza excepciones (ReplayMod #7). `close()`
+  sin datos escritos sigue lanzando excepción.
+- FFmpeg escribe primero en `<archivo>.part` y renombra al cerrar. Sobre un `OutputStream`, escribe en un archivo
+  temporal y lo copia al cerrar, porque MP4 actualiza la cabecera al final.
+- Manejo de dimensiones impares en codecs 4:2:0: pendiente en §9.
 
 ### 3.6 Transmuxer
 
@@ -347,14 +387,15 @@ try (Transmuxer transmuxer = CodecsAPI.openTransmuxer(Path.of("in.mkv"), Muldex.
 }
 ```
 
-- Nombre del owner. En la industria "transmux" es cambiar de contenedor sin recodificar. Este además recodifica la pista
-  que el destino no puede llevar.
-- `video(String...)` y `audio(String...)` dicen qué codecs quieres. Una pista se copia si su codec está en esa lista, o
-  si no hay lista y el destino lo lleva. Si no, se recodifica al primero disponible de la lista o del Muldex.
-- Un `Encoding` con `quality` o `bitrate` recodifica el video aunque el codec coincida (el re-encode de YouTube de
-  ReplayMod #13).
-- `progress()` va de 0 a 1. Por dentro es un Demuxer y un Muxer conectados. El de FFmpeg copia los paquetes con su base
-  de tiempo nativa, sin pasar por ms.
+- Nombre elegido por el owner. En la industria, *transmux* suele significar cambiar de contenedor sin recodificar; en
+  esta API también recodifica las pistas que el destino no admite.
+- `video(String...)` y `audio(String...)` expresan los codecs deseados. Una pista se copia si su codec figura en esa
+  lista (o, si no hay lista, si el destino lo admite). De lo contrario, se recodifica al primer codec disponible de la
+  lista o del `Muldex`.
+- Un `Encoding` con `quality` o `bitrate` fuerza la recodificación de video aunque el codec coincida (caso de re-encode
+  para YouTube, ReplayMod #13).
+- `progress()` devuelve un valor entre `0` y `1`. Internamente conecta un `Demuxer` y un `Muxer`; la variante de FFmpeg
+  copia los paquetes en su base de tiempo nativa, sin redondear a milisegundos.
 
 ### 3.7 Resampler
 
@@ -363,13 +404,13 @@ try (Resampler resampler = Resampler.frames(PixelFormat.RGBA, 640, 360)) { Frame
 try (Resampler resampler = Resampler.samples(SampleType.S16, 48_000, 2)) { Samples pcm = resampler.samples(samples); }
 ```
 
-- Convierte frames (layout y tamaño, 0 deja el de origen) y samples (tipo, tasa y canales).
+- Convierte frames (layout y tamaño; `0` conserva la dimensión de origen) y muestras de audio (tipo, tasa y canales).
 - Dos implementaciones (owner):
-  - Casa: las conversiones de `DataTool` y el promedio por área de `DownscaleFilter`. Sirve a los Muldex de imagen y a
-    todo cuando FFmpeg no cargó.
-  - FFmpeg: swscale (`SWS_AREA` en factores enteros, `SWS_BILINEAR` el resto) y swresample.
-- El Muxer lo aplica solo hacia la pista declarada, y `demuxer.resample(...)` hacia lo que pides.
-- No hay resampler de audio de casa hasta que exista un codec de audio de casa.
+  - **Propia (Java):** reutiliza las conversiones de `DataTool` y el promedio por área de `DownscaleFilter`. Atiende a
+    los `Muldex` de imagen y a todo el flujo cuando FFmpeg no está cargado.
+  - **FFmpeg:** `swscale` (`SWS_AREA` en factores enteros, `SWS_BILINEAR` en los demás) y `swresample`.
+- `Muxer` lo aplica automáticamente hacia la pista declarada; `demuxer.resample(...)`, hacia la salida solicitada.
+- No existe resampler de audio propio hasta que exista un codec de audio propio de WaterMedia.
 
 ### 3.8 Encoding
 
@@ -378,31 +419,33 @@ Encoding encoding = Encoding.DEFAULT.quality(90).effort(Encoding.Effort.SLOW).ha
 try (Muxer muxer = CodecsAPI.openMuxer(Muldex.MP4, encoding, Path.of("clip.mp4"))) { ... }
 ```
 
-| Ajuste | Qué hace |
+| Ajuste | Efecto |
 |---|---|
-| `quality(0..100)` o `bitrate(bps)` | se excluyen, gana el último |
-| `audioBitrate(bps)` | bitrate del audio |
+| `quality(0..100)` o `bitrate(bps)` | mutuamente excluyentes; prevalece el último |
+| `audioBitrate(bps)` | tasa de bits objetivo para audio |
 | `effort(Effort)` | tiempo que el encoder dedica a cada frame |
-| `hardware()` | prueba `_nvenc`, `_qsv`, `_amf`, `_videotoolbox` y `_mf` antes del software, como `FFTranscoder` |
-| `lossless()` | sin pérdida. `UnsupportedFormatException` si el encoder elegido no puede |
-| `alpha()` | con transparencia, igual |
-| `repeat(n)` | vueltas de una animación GIF, APNG o WebP |
+| `hardware()` | intenta `_nvenc`, `_qsv`, `_amf`, `_videotoolbox` y `_mf` antes que software, como `FFTranscoder` |
+| `lossless()` | codificación sin pérdida; lanza `UnsupportedFormatException` si el encoder elegido no la soporta |
+| `alpha()` | codificación con canal alfa; mismo comportamiento si no se soporta |
+| `repeat(n)` | repeticiones en animaciones GIF, APNG o WebP |
 | `metadata(MediaMetadata)` | título, autor, 360 y estéreo (ReplayMod #9) |
 
-- Cada modificador devuelve otro record, igual que `ImageMetadata.title(String)`.
-- `lossless()` entra (owner). Con los nativos LGPL lo cumple un codec sin pérdida (FFV1, no medido). Con un FFmpeg GPL
-  del usuario también H.264 (`-qp 0` en x264). Que el usuario ponga su FFmpeg está en curso aparte (§7).
+- Cada modificador devuelve una nueva instancia del `record` (a diferencia de la actual `ImageMetadata`, que es una clase
+  mutable cuyos métodos devuelven `this` hasta invocar `frozen()`).
+- `lossless()` forma parte del contrato (owner). Con los nativos LGPL lo satisface un codec sin pérdida (FFV1, sin
+  medir). Con un FFmpeg GPL aportado por el usuario también lo soporta H.264 (`-qp 0` en x264). El soporte para FFmpeg
+  externo se rastrea aparte (§7).
 
 `Encoding.Effort` (owner: paridad con los niveles disponibles):
-- Hoy hay tres: `FAST`, `BALANCED` y `BEST`, que en x264 son `veryfast`, `medium` y `slow`. La pregunta de la v2 sumaba
-  `ULTRAFAST` como cuarto.
-- La escala más fina y conocida es la de x264, así que la propuesta usa sus 10 nombres: `ULTRAFAST`, `SUPERFAST`,
+- Actualmente existen tres niveles (`FAST`, `BALANCED`, `BEST`, mapeados en x264 a `veryfast`, `medium` y `slow`). La
+  pregunta de la v2 proponía añadir `ULTRAFAST` como cuarto nivel.
+- Dado que la escala más granular y conocida es la de x264, se adoptan sus 10 nombres: `ULTRAFAST`, `SUPERFAST`,
   `VERYFAST`, `FASTER`, `FAST`, `MEDIUM`, `SLOW`, `SLOWER`, `VERYSLOW` y `PLACEBO`.
-- Cada encoder los reparte sobre su escala: x265 y Kvazaar usan los mismos nombres, NVENC `p1` a `p7`, QSV sus 7
-  presets, AMF sus 3 modos, SVT-AV1 `13` a `0`, libaom y libvpx su `cpu-used`, ProRes su perfil. OpenH264 y Media
-  Foundation no tienen escala y la ignoran, como hoy.
-- `VERYFAST`, `MEDIUM` y `SLOW` dan lo mismo que `FAST`, `BALANCED` y `BEST` hoy. Por defecto `VERYFAST`, lo que
-  `FFEncoder` usa hoy para grabar.
+- Cada encoder proyecta estos 10 valores sobre su propia escala: x265 y Kvazaar usan los mismos nombres; NVENC, `p1` a
+  `p7`; QSV, sus 7 presets; AMF, sus 3 modos; SVT-AV1, de `13` a `0`; libaom y libvpx, `cpu-used`; ProRes, su perfil.
+  OpenH264 y Media Foundation carecen de escala e ignoran el ajuste, igual que hoy.
+- `VERYFAST`, `MEDIUM` y `SLOW` equivalen respectivamente a `FAST`, `BALANCED` y `BEST` actuales. El valor por defecto
+  es `VERYFAST`, que coincide con el que usa hoy `FFEncoder` para grabar.
 
 ### 3.9 Portadores: Packet, IFrame, Frame, VirtualFrame, Samples, ImageData
 
@@ -434,19 +477,21 @@ public record Samples(ByteBuffer pcm, SampleType type, int channels, int sampleR
 public record ImageData(List<Frame> frames, int width, int height, PixelFormat format, long durationMs, int repeat) {}
 ```
 
-- Todo en ms (owner). Un remux a mano con `Packet` redondea al ms. El Transmuxer de FFmpeg no pasa por aquí.
-- `Packet.side` lleva datos laterales, vacío si no hay. El alfa (ALPH) de una WebP con pérdida viaja ahí junto al VP8,
-  como el alfa de VP8 y VP9 en WebM (BlockAdditional).
+- Todo se expresa en milisegundos (owner). Un remultiplexado manual con `Packet` redondea al milisegundo; el `Transmuxer`
+  de FFmpeg evita ese paso.
+- `Packet.side` transporta datos laterales (vacío cuando no hay). El canal alfa (`ALPH`) de un WebP con pérdida viaja
+  allí junto al paquete VP8, de forma análoga al alfa de VP8/VP9 en WebM (`BlockAdditional`).
 - `IFrame` sigue la convención de `IChunk` (`common/png`, `common/gif`).
-- `VirtualFrame` (owner): un frame que vive en otro lado. Le dice a quien lo muestra dónde mirar, sin copiarlo.
-  `download()` lo copia a RAM y es lento, no recomendado.
-  - El de Vulkan (`ffmpeg/VkFrame`) lleva lo que `VKEngine.picture(...)` lee hoy del `AVVkFrame`: las imágenes, su
-    layout y el semáforo con su valor.
-  - `decoder.frame()` da `IFrame`: un `Frame` en RAM, o un `VirtualFrame` si el Decoder se abrió con destino de GPU (hoy
-    solo PlayerAPI, con el device de su engine). `demuxer.frame()` siempre da `Frame`.
-  - `muxer.frame(IFrame)` acepta los dos. Un `VirtualFrame` se descarga, hasta que haya encoders que lean de la GPU.
-- `Frame` reemplaza a `ReaderFilter.Frame`, a los arreglos paralelos de `ImageData` (`frames[]`, `delays[]`) y a
-  `BcReader.Block`: con `format()` BC1, BC3 o BC7, `pixels` son los bloques del archivo.
+- `VirtualFrame` (owner) representa un frame alojado fuera de RAM y permite que el consumidor acceda a su ubicación sin
+  copiarlo. `download()` lo transfiere a RAM (operación costosa, no recomendada).
+  - La implementación de Vulkan (`ffmpeg/VkFrame`) expone los datos que `VKEngine.picture(...)` lee hoy de `AVVkFrame`:
+    imágenes, layout y semáforo con su valor.
+  - `decoder.frame()` devuelve `IFrame`: un `Frame` en RAM o un `VirtualFrame` si el `Decoder` se abrió con destino GPU
+    (hoy solo en PlayerAPI, con el dispositivo de su motor). `demuxer.frame()` devuelve siempre `Frame`.
+  - `muxer.frame(IFrame)` acepta ambos; un `VirtualFrame` se descarga a RAM hasta que existan encoders que lean
+    directamente de GPU.
+- `Frame` sustituye a `ReaderFilter.Frame`, a los arreglos paralelos de `ImageData` (`frames[]`, `delays[]`) y a
+  `BcReader.Block`: con `format()` igual a `BC1`, `BC3` o `BC7`, `pixels` contiene los bloques del archivo.
 
 ### 3.10 MediaInfo y MediaMetadata
 
@@ -465,49 +510,52 @@ public record MediaInfo(Muldex muldex, long durationMs, List<Track> tracks, Medi
 }
 ```
 
-- Reemplaza a `ImageData.Scan`, `FFTranscoder.Info/VideoInfo/AudioInfo`, `FFDecoder.AudioStream` y a los getters de
-  `ImageReader` (`width()`, `frameCount()`, `name()`...).
-- `Track.config` trae los bytes de arranque del codec (SPS/PPS, cabecera Opus), que un remux necesita.
-- `Track.alpha` dice si la imagen tiene algún píxel transparente. PlayerAPI elige BC1 o BC3 con él (§5.2).
-- Se escribe `MediaInfo.Track` porque `api/util/Track` (audio aparte por `URI`) ya existe.
-- `MediaMetadata` (hoy `ImageMetadata`) sirve a audio y video con los mismos campos, y álbum, género, idioma y rotación
-  entran como claves. Las 21 `METAKEY_*` de `CodecsAPI` pasan aquí. Cambia de nombre porque ya no es solo de imágenes.
+- Reemplaza a `ImageData.Scan`, `FFTranscoder.Info`/`VideoInfo`/`AudioInfo`, `FFDecoder.AudioStream` y a los getters de
+  metadatos de `ImageReader` (`width()`, `frameCount()`, `name()`, etc.).
+- `Track.config` almacena los bytes de inicialización del codec (SPS/PPS, cabecera Opus), necesarios al remultiplexar.
+- `Track.alpha` indica si la imagen contiene algún píxel transparente; PlayerAPI lo utiliza para elegir entre BC1 y BC3
+  (§5.2).
+- Se referencia como `MediaInfo.Track` para no colisionar con `api/util/Track` (audio externo por `URI`).
+- `MediaMetadata` (hoy `ImageMetadata`) unifica metadatos de imagen, audio y video, incorporando álbum, género, idioma y
+  rotación. Las 21 constantes `METAKEY_*` de `CodecsAPI` se trasladan aquí. Se renombra porque ya no aplica solo a
+  imágenes.
 
 ### 3.11 Fuentes, propiedad y errores
 
-| Fuente | Muldex de casa | Muldex de FFmpeg |
+| Fuente | `Muldex` propio de WaterMedia | `Muldex` de FFmpeg |
 |---|---|---|
-| `byte[]`, `ByteBuffer` | `slice()` compartido, sin copia | AVIO propio sobre el búfer, con seek |
-| `InputStream` | se lee completo, con tope | AVIO propio sin seek |
-| `Path` | se mapea o se lee, con tope | protocolo `file` nativo, sin tope de 2 GiB |
-| `URI` + `HttpHeaders` (interno, PlayerAPI) | no | protocolos de FFmpeg |
+| `byte[]`, `ByteBuffer` | `slice()` compartido, sin copia | AVIO propio sobre el búfer, con *seek* |
+| `InputStream` | lectura completa, con límite | AVIO propio sin *seek* |
+| `Path` | mapeo o lectura, con límite | protocolo `file` nativo, sin límite de 2 GiB |
+| `URI` + `HttpHeaders` (interno, PlayerAPI) | no aplica | protocolos de FFmpeg |
 
-- Una capa interna de fuente da a todos lo mismo: los primeros bytes para `sniff`, el contenido para los Demuxer de casa
-  y lectura con seek para FFmpeg.
-- ⚠ JavaCPP enlaza 10 instancias vivas por clase de callback (comentario de `FFDecoder.INTERRUPT`). El AVIO propio usa
-  un callback estático de lectura y uno de seek, y `opaque` señala la fuente, como `INTERRUPT`.
-- Un formato que necesita seek sobre un `InputStream` (MP4 con el índice al final) falla con "usa `ByteBuffer` o
-  `Path`".
+- Una capa interna de fuentes unifica los tres accesos: primeros bytes para `sniff`, contenido completo para los
+  `Demuxer` propios y lectura con *seek* para FFmpeg.
+- ⚠ JavaCPP solo mantiene 10 instancias activas por clase de callback (véase el comentario de `FFDecoder.INTERRUPT`). El
+  AVIO propio usa un único callback estático de lectura y otro de *seek*, con `opaque` apuntando a la fuente, igual que
+  `INTERRUPT`.
+- Si un formato requiere *seek* sobre un `InputStream` (por ejemplo, un MP4 con índice al final), falla indicando usar
+  `ByteBuffer` o `Path`.
 
-Propiedad (owner): lo que recibe un stream lo cierra.
-- Cerrar un Demuxer, Muxer o Transmuxer cierra su stream. Los verbos de un tiro (`sniff`, `probe`, `decode`, `encode`)
-  lo cierran al terminar.
-- Un `byte[]` o `ByteBuffer` solo se suelta: nunca se modifica ni se mueve su posición.
-- Cambia `sniff(InputStream)`, que hoy no cierra. Sus bytes leídos ya se pierden hoy, así que el stream no servía
-  después.
+Propiedad de recursos (owner): quien recibe un flujo lo cierra.
+- Cerrar un `Demuxer`, `Muxer` o `Transmuxer` cierra su flujo asociado. Los verbos de un solo paso (`sniff`, `probe`,
+  `decode`, `encode`) lo cierran al concluir.
+- Un `byte[]` o `ByteBuffer` solo se suelta: nunca se modifica ni se altera su posición.
+- Cambia `sniff(InputStream)`, que hoy no cierra el flujo. Los bytes leídos ya se consumen y se pierden actualmente, por
+  lo que el flujo dejaba de ser reutilizable.
 
 | Error | Cuándo |
 |---|---|
-| `CodecException` | datos rotos o sobre presupuesto |
-| `UnsupportedFormatException` | válido pero no disponible: formato sin Demuxer, codec sin implementación, `lossless()` sin encoder que pueda |
-| `IOException` | FFmpeg o disco, con la operación y la razón nativa |
-| `IllegalArgumentException`, `IllegalStateException` | mal uso. El mensaje dice qué llamar |
+| `CodecException` | datos corruptos o fuera de presupuesto |
+| `UnsupportedFormatException` | entrada válida pero no disponible: contenedor sin `Demuxer`, codec sin implementación o `lossless()` sin encoder capaz |
+| `IOException` | fallo de FFmpeg o de disco, con la operación y el motivo nativo |
+| `IllegalArgumentException`, `IllegalStateException` | uso incorrecto; el mensaje indica qué método invocar |
 
-`NoSuchElementException` desaparece: el fin de datos es `null`.
+`NoSuchElementException` desaparece: el final de los datos se señaliza con `null`.
 
 ### 3.12 Implementaciones
 
-| Muldex | Demuxer | Decoder | Encoder | Muxer |
+| `Muldex` | `Demuxer` | `Decoder` | `Encoder` | `Muxer` |
 |---|---|---|---|---|
 | PNG | chunks, APNG | PNG (filtros y zlib) | PNG | PNG y APNG |
 | GIF | bloques | GIF (LZW) | GIF | GIF |
@@ -515,11 +563,12 @@ Propiedad (owner): lo que recibe un stream lo cierra.
 | JPEG | archivo entero | JPEG | ✗ | ✗ |
 | NETPBM | archivo entero | NETPBM | ✗ | ✗ |
 | SVG | archivo entero | SVG (rasterizador) | no aplica | no aplica |
-| DDS | no aplica, búfer directo (§5.2) | no aplica | BC1, BC3, BC7 con ISPC ✗ | ✗ |
-| MP4, MOV, MKV, WEBM, OGG, MP3, M4A, y lo que FFmpeg abra | FFmpeg | FFmpeg y registrados | FFmpeg y registrados | FFmpeg |
+| DDS | no aplica: búfer directo (§5.2) | no aplica | BC1, BC3, BC7 con ISPC ✗ | ✗ |
+| MP4, MOV, MKV, WEBM, OGG, MP3, M4A y otros de FFmpeg | FFmpeg | FFmpeg y registrados | FFmpeg y registrados | FFmpeg |
 
-✗ = no existe hoy. "Todos los codecs" (precepto 4) se cumple así: audio y video por FFmpeg, imágenes con codecs de casa.
-Los formatos de imagen sin codec y sus specs (`docs/specs/`) están en el NOTEPAD de CODE-MAP.
+`✗` = no existe actualmente. El objetivo «todos los codecs» (precepto 4) se cubre delegando audio y video en FFmpeg e
+implementando imágenes de forma propia en Java. Los formatos de imagen sin codec y sus especificaciones (`docs/specs/`)
+se listan en la sección `# NOTES` (antes `NOTEPAD`) de `CODE-MAP.md`.
 
 ## 4. Casos de uso
 
@@ -580,300 +629,320 @@ CodecsAPI.register(CLIP, "CLP1".getBytes(StandardCharsets.US_ASCII), ClipDemuxer
 
 ### 5.1 Reproductores
 
-`FFDecoder` se disuelve (owner: los reproductores manejan Demuxer y decoders en sus hilos, con paridad al 100 %).
-- `FFMediaPlayer` corre sus hilos de hoy sobre las piezas nuevas: demux (`demuxer.packet()` a las colas), video
-  (`Decoder` → `FrameQueue` → engine), audio (`Decoder` → `Resampler` al `Pcm` del motor) y la pista de audio aparte
-  con un segundo Demuxer.
-- `TxMediaPlayer` hace streaming con un Demuxer de casa y su Decoder, con frames en texturas bajo
-  `player.watertx.texturesBudget`. De un DDS sube el búfer directo (§5.2).
+`FFDecoder` se disuelve (owner: los reproductores gestionan `Demuxer` y decoders en sus propios hilos, con paridad al
+100 %):
+- `FFMediaPlayer` ejecuta sus hilos actuales sobre las nuevas piezas: demultiplexación (`demuxer.packet()` hacia las
+  colas), video (`Decoder` → `FrameQueue` → motor), audio (`Decoder` → `Resampler` al `Pcm` del motor) y pista de audio
+  externa mediante un segundo `Demuxer`.
+- `TxMediaPlayer` realiza *streaming* con un `Demuxer` propio y su `Decoder`, manteniendo los frames en texturas bajo
+  `player.watertx.texturesBudget`. Cuando recibe un DDS, sube su búfer directamente (§5.2).
 
 | `FFDecoder` hoy | En v3 |
 |---|---|
 | `URI` + `HttpHeaders`, `inputOptions`, `Host.cached(uri)` (`NetworkCache`) | sobrecarga interna `openDemuxer(URI, HttpHeaders)` para PlayerAPI |
-| Pista de audio aparte por `URI` (`AudioChoice`, `Track`) | un segundo Demuxer, el reproductor sincroniza los dos |
-| Pistas de audio por idioma (`audioStreams()`, `AudioStream`) | `MediaInfo.tracks()` con `language` |
-| Decode por hardware (CUDA, QSV, D3D11VA, VAAPI...), bajado a RAM con `av_hwframe_transfer_data` | Decoder de FFmpeg, igual |
-| Vulkan en el device del engine, frames que quedan en GPU (`Host.vulkan`, `Device`, libplacebo) | Decoder con destino de GPU que da `VirtualFrame` (`VkFrame`) |
-| Seek con generaciones (`seek`, `floor`, `generation`), `hold`, `abort` | `Demuxer.seek` y `Decoder.flush`. Las generaciones son lógica del reproductor |
+| Pista de audio separada por `URI` (`AudioChoice`, `Track`) | un segundo `Demuxer`; el reproductor sincroniza ambos |
+| Pistas de audio por idioma (`audioStreams()`, `AudioStream`) | `MediaInfo.tracks()` con campo `language` |
+| Decodificación por hardware (CUDA, QSV, D3D11VA, VAAPI…), bajada a RAM con `av_hwframe_transfer_data` | `Decoder` de FFmpeg, mismo comportamiento |
+| Vulkan en el dispositivo del motor, con frames residentes en GPU (`Host.vulkan`, `Device`, libplacebo) | `Decoder` con destino GPU que devuelve `VirtualFrame` (`VkFrame`) |
+| *Seek* con generaciones (`seek`, `floor`, `generation`), `hold`, `abort` | `Demuxer.seek` y `Decoder.flush`; las generaciones pasan a ser lógica del reproductor |
 | Búfer por duración (`videoBuffered`, `holds`, `covers`), pistas dispersas, `demuxDied` | colas del reproductor (`PacketQueue` pasa a `api/player`) |
-| HLS: `hls()` y relectura tras una pausa larga | Demuxer de FFmpeg |
-| Negociación de audio con el motor (`Host.audio`, `Pcm`) | `Resampler` al `Pcm` del motor |
-| Carátula (`videoCover`) | una pista de imagen en `MediaInfo` |
+| HLS: `hls()` y relectura tras pausa prolongada | `Demuxer` de FFmpeg |
+| Negociación de audio con el motor (`Host.audio`, `Pcm`) | `Resampler` hacia el `Pcm` del motor |
+| Carátula (`videoCover`) | pista de imagen en `MediaInfo` |
 | `Host.duration`, `opened`, `failed` | `info()` y las excepciones de `openDemuxer` |
-| Callback de interrupción (uno estático, JavaCPP enlaza 10 instancias por clase) | Demuxer de FFmpeg, el mismo callback estático |
+| Callback de interrupción (único y estático por el límite de 10 instancias en JavaCPP) | `Demuxer` de FFmpeg, reutilizando el mismo callback estático |
 
-### 5.2 BCn: mostrar y caché
+### 5.2 BCn: presentación y caché
 
-Un DDS es un búfer directo, sin demultiplexar ni decodificar (owner 2026-12-25). La GPU muestrea los bloques BCn como
-vienen en el archivo, y PlayerAPI lo usa como caché (owner):
-- `CodecsAPI.decode(src)` lee la cabecera y el pie, y devuelve un `ImageData` cuyos `Frame` son trozos (`slice()`) del
-  búfer de origen, con `format()` BC1, BC3 o BC7. Un `Path` se mapea. Solo un búfer del heap se copia, una vez, porque
-  la GPU pide memoria directa.
-- Abrirlo y mostrarlo nunca exige ISPC (owner 2026-12-25).
-- No hay decoder por software. Un engine sin BCn (AWT, JavaFX) rechaza la imagen, y el `Resampler` y los encoders de
-  otros formatos rechazan esos `Frame` con `UnsupportedFormatException`.
+Un DDS es un búfer directo, sin demultiplexación ni decodificación (owner, 2026-12-25). La GPU muestrea los bloques BCn
+tal como vienen en el archivo y PlayerAPI lo reutiliza como caché (owner):
+- `CodecsAPI.decode(src)` lee la cabecera y el pie, y devuelve un `ImageData` cuyos `Frame` son vistas (`slice()`) del
+  búfer de origen con `format()` igual a `BC1`, `BC3` o `BC7`. Un `Path` se mapea en memoria; solo un búfer del heap se
+  copia una vez, porque la GPU exige memoria directa.
+- Abrir y mostrar un DDS nunca requiere ISPC (owner, 2026-12-25).
+- No existe decoder por software. Un motor sin soporte BCn (AWT, JavaFX) rechaza la imagen; `Resampler` y los encoders
+  de otros formatos rechazan esos `Frame` con `UnsupportedFormatException`.
 
-Codificar BCn sí exige los nativos ISPC, que solo proporciona WaterMedia: Binaries (owner 2026-12-24):
-- Son el ISPC Texture Compressor y su pegamento JNI. Binaries los compila en su CI, los lleva en su jar y los instala al
-  iniciar un cliente. `WaterMediaBinaries.pathOf(ISPC_ID)` da su carpeta, o `null` si no hay.
-- No es configurable: ni opción en `watermedia.toml`, ni carpeta propia como `codecs.ffmpeg.customPath`, ni un encoder
-  de reemplazo en Java. `register` tampoco los suple, porque BC1, BC3 y BC7 son nombres de casa y nada se sobreescribe
-  (§3.3).
-- No dependen de FFmpeg: con `codecs.ffmpeg.disable` siguen disponibles.
-- Sin ellos (Binaries ausente, un jar compilado sin los nativos, una instalación fallida o un sistema que bloquea la
-  librería) `Muldex.DDS.encoders()` sale vacía, escribir un DDS da `UnsupportedFormatException` y PlayerAPI no guarda
-  caché BCn, así que trabaja como hoy con texturas BGRA. El log lo dice una vez.
+Codificar BCn sí exige los nativos ISPC, suministrados únicamente por WaterMedia: Binaries (owner, 2026-12-24):
+- Comprenden el ISPC Texture Compressor y su capa JNI. Binaries los compila en su CI, los empaqueta en su jar y los
+  instala al iniciar un cliente. `WaterMediaBinaries.pathOf(ISPC_ID)` devuelve su carpeta o `null` si no están.
+- No es configurable: no hay opción en `watermedia.toml`, ni carpeta externa equivalente a `codecs.ffmpeg.customPath`, ni
+  encoder alternativo en Java. `register` tampoco puede suplirlos porque `BC1`, `BC3` y `BC7` son nombres propios de
+  WaterMedia y ningún registro se sobrescribe (§3.3).
+- Son independientes de FFmpeg: siguen disponibles incluso con `codecs.ffmpeg.disable`.
+- En ausencia de ellos (Binaries no instalado, jar compilado sin nativos, instalación fallida o biblioteca bloqueada por
+  el sistema), `Muldex.DDS.encoders()` devuelve una lista vacía, escribir un DDS lanza `UnsupportedFormatException` y
+  PlayerAPI omite la caché BCn operando como hoy con texturas BGRA. La ausencia se registra una sola vez en el log.
 
-| Pieza | Qué hace | Hoy |
+| Pieza | Función | Estado actual |
 |---|---|---|
-| Leer un DDS | cabecera DX10, los bloques tal cual y el pie `WMTC` con los delays de una animación | `BcReader` y `DdsHeader`, con una copia siempre |
-| Encoder BC1, BC3, BC7 | `Frame` → bloques con ISPC. Completa los lados a múltiplos de 4 repitiendo el borde (`ReplicateBorders`) | nativos y bindings (`natives/ispc/ISPC`) listos, falta el `Encoder` |
-| Escribir un DDS | `DdsMuxer`: cabecera, bloques y `WMTC` | no existe |
-| Mostrar | un engine que soporta el formato sube el búfer tal cual (`glCompressedTexSubImage2D`, `VK_FORMAT_BC*`) | `GFXEngine.supports` rechaza todo BCn (`TODO.md`) |
-| Caché | primera vez: decoder de origen, se muestra, y el encoder BCn guarda un DDS con `WMTC` en segundo plano. Siguiente vez: el DDS se mapea y su búfer va a la GPU, sin decodificar ni reducir el GIF o WebP. Solo con un engine que soporta BCn | no existe |
+| Lectura de DDS | cabecera DX10, bloques intactos y pie `WMTC` con retardos de animación | `BcReader` y `DdsHeader` (siempre copian) |
+| Encoder BC1, BC3, BC7 | `Frame` → bloques con ISPC; rellena lados a múltiplos de 4 repitiendo el borde (`ReplicateBorders`) | nativos y bindings (`natives/ispc/ISPC`) listos; falta `Encoder` |
+| Escritura de DDS | `DdsMuxer`: cabecera, bloques y pie `WMTC` | no existe |
+| Presentación | un motor compatible sube el búfer tal cual (`glCompressedTexSubImage2D`, `VK_FORMAT_BC*`) | `GFXEngine.supports` rechaza todo BCn (`TODO.md`) |
+| Caché | primera vez: decodifica el origen, lo muestra y el encoder BCn guarda un DDS con `WMTC` en segundo plano; siguientes veces: mapea el DDS y sube el búfer sin decodificar ni reducir el GIF o WebP (solo en motores con soporte BCn) | no existe |
 
-- El más óptimo primero (owner: menor espacio y rápido). BC1 ocupa medio byte por píxel y es el más rápido de
-  codificar, pero el de ISPC ignora el alfa. BC3 ocupa un byte, es rápido y lleva alfa completo. BC7 ocupa lo mismo que
-  BC3 con mejor calidad, pero es el más lento.
-- PlayerAPI elige por fuente: BC1 sin píxeles transparentes (`Track.alpha` falso), BC3 con ellos. Un GIF con fondo
-  transparente va en BC3, porque el BC1 de ISPC no escribe el alfa de un bit. BC7 queda para quien lo pida.
-- Medido el 2026-12-25 en un hilo (Ryzen 7 2700X) con `textures/banner.png` de 3000x480, decodificado por la GPU:
+- Se prioriza la opción más óptima (owner: menor espacio y mayor rapidez). BC1 ocupa 0,5 bytes/píxel y es el más rápido
+  de codificar, pero el de ISPC ignora el canal alfa. BC3 ocupa 1 byte/píxel, sigue siendo rápido y conserva alfa
+  completo. BC7 ocupa lo mismo que BC3 con mejor calidad, pero es mucho más lento.
+- PlayerAPI selecciona por fuente: BC1 cuando no hay píxeles transparentes (`Track.alpha` falso) y BC3 cuando los hay.
+  Un GIF con fondo transparente se guarda en BC3 porque el BC1 de ISPC descarta el alfa de 1 bit. BC7 queda reservado a
+  petición explícita.
+- Medición del 2026-12-25 en un hilo (Ryzen 7 2700X) sobre `textures/banner.png` (3000×480), decodificado por la GPU:
 
-  | Codec | Calidad | Velocidad | Un frame 1080p |
+  | Codec | Calidad | Velocidad | Frame 1080p |
   |---|--:|--:|--:|
   | BC1 | 43.4 dB | 296 Mpx/s | 7 ms |
   | BC3 | 44.6 dB | 240 Mpx/s | 9 ms |
   | BC7 `ultrafast` (sin alfa) | 49.8 dB | 32 Mpx/s | 65 ms |
   | BC7 `alpha_ultrafast` | 50.9 dB | 6 Mpx/s | 346 ms |
-- VRAM: contra 4 bytes de BGRA, bajo `player.watertx.texturesBudget` caben 8 veces más frames con BC1 y 4 veces más con
-  BC3.
-- La clave de la caché lleva fuente, tamaño de salida y codec (owner). Un cambio de LOD en caliente cambia el tamaño y
-  falla la caché.
-- Sale `BcReader` como clase especial, y `CodecsAPI` y `TxMediaPlayer` dejan de ignorar DDS.
+
+- VRAM: frente a los 4 bytes/píxel de BGRA, bajo `player.watertx.texturesBudget` caben 8 veces más frames en BC1 y 4
+  veces más en BC3.
+- La clave de caché combina fuente, tamaño de salida y codec (owner). Un cambio de LOD en caliente varía el tamaño y
+  genera una nueva entrada.
+- `BcReader` deja de ser un caso especial; `CodecsAPI` y `TxMediaPlayer` dejan de ignorar DDS.
 
 ### 5.3 Miniaturas
 
-- Son de PlayerAPI (owner 2026-12-15). Las arma con piezas de CodecsAPI: Demuxer por `URI`, seek al 10 %, solo
-  keyframes, un Decoder de un hilo y el Resampler directo al tamaño pedido. Una imagen usa su Demuxer de casa y el
-  Resampler.
-- Con la caché BCn una animación ya vista no se decodifica de nuevo.
-- La reducción de JPEG desde la DCT (§8) sirve aquí.
+- Pertenecen a PlayerAPI (owner, 2026-12-15), que las arma sobre piezas de CodecsAPI: `Demuxer` por `URI`, *seek* al
+  10 %, solo keyframes, un `Decoder` en un hilo y `Resampler` directo al tamaño solicitado. Para imágenes usa el
+  `Demuxer` propio y el `Resampler`.
+- Con la caché BCn activa, una animación ya vista no vuelve a decodificarse.
+- La reducción de JPEG desde la DCT (§8) beneficiará directamente a este caso.
 
-### 5.4 Hosts que manejan su propio tiempo
+### 5.4 Hosts que controlan su propio tiempo
 
-Cualquier programa que dibuja un reproductor dentro de su escena y maneja su propio tiempo: un editor de video con
-línea de tiempo, un render offline que exporta a 60 fps aunque cada frame tarde 200 ms en dibujarse, o una repetición
-que se pausa, acelera o salta atrás. WATERMeDIA no depende de Minecraft, así que las soluciones son para cualquier host.
-ReplayMod fue solo el caso que lo mostró (Anexo B).
+Cualquier aplicación que dibuja un reproductor dentro de su escena y gobierna su propia línea de tiempo: un editor de
+video, un render *offline* que exporta a 60 fps aunque cada frame tarde 200 ms en dibujarse, o una repetición que se
+pausa, acelera o retrocede. WATERMeDIA es independiente de Minecraft, por lo que las soluciones deben valer para
+cualquier host; ReplayMod fue únicamente el caso que evidenció la necesidad (Anexo B).
 
 Hoy:
-- `MediaPlayer` avanza con el reloj de pared (`nowMs()`, `MediaPlayer.java:1016`). El modo seguidor corrige pasada la
-  tolerancia (1 s por defecto) con un seek, sin ajustar velocidad.
-- `FFMediaPlayer` descarta los frames atrasados más de 5 duraciones de frame (`MasterClock.java:407`) y nunca espera al
-  host.
+- `MediaPlayer` avanza según el reloj de pared (`nowMs()`, `MediaPlayer.java:1023`). En modo seguidor corrige cuando
+  supera la tolerancia (1 s por defecto) mediante *seek*, sin ajustar la velocidad.
+- `FFMediaPlayer` descarta frames con un retraso mayor a 5 duraciones de frame (`MasterClock.java:407`) y nunca espera
+  al host.
 
 Con v3:
-- Render offline exacto: no necesita PlayerAPI. El host abre un `Demuxer`, llama `seek(t)` una vez y `frame()` por cada
-  frame de salida, en su hilo. Nada se descarta y cada frame cae en su tiempo. Una fuente remota (URL o plataforma)
-  necesitaría `openDemuxer(URI, HttpHeaders)`, que hoy es interno.
-- Tiempo del host en vivo (pausa, velocidad, saltos atrás): el reproductor tendría que seguir el reloj del host en lugar
-  del reloj de pared. Pregunta en §9.
-- Silencio durante un render: el host ya baja el volumen de cada reproductor con la API actual.
+- **Render *offline* exacto:** no necesita PlayerAPI. El host abre un `Demuxer`, invoca `seek(t)` una vez y llama a
+  `frame()` por cada frame de salida en su propio hilo. No se descarta nada y cada frame corresponde a su instante
+  exacto. Para fuentes remotas (URL o plataforma) haría falta exponer `openDemuxer(URI, HttpHeaders)`, que permanece
+  interno.
+- **Tiempo del host en vivo (pausa, velocidad, saltos atrás):** el reproductor debería seguir el reloj del host en vez
+  del reloj de pared (pregunta abierta en §9).
+- **Silencio durante un render:** el host ya puede bajar el volumen de cada reproductor con la API actual.
 
 ## 6. Migración
 
 | Hoy | Destino |
 |---|---|
 | `Container` (enum) | `Muldex` (clase con constantes) |
-| `VideoCodec`, `AudioCodec` | constantes `String` de `Codec` |
-| `CodecsAPI.reader(...)`, `ImageReader` | `CodecsAPI.openDemuxer(...)`, cada lector partido en Demuxer y Decoder |
+| `VideoCodec`, `AudioCodec` | constantes `String` en `Codec` |
+| `CodecsAPI.reader(...)`, `ImageReader` | `CodecsAPI.openDemuxer(...)`, dividido en `Demuxer` y `Decoder` |
 | `ImageReader.hasNext()` / `next()` → `ByteBuffer` | `frame()` → `Frame`, `null` al final |
 | `ImageReader.reset()` | `seek(0)` |
-| `ImageReader.scan()`, `width()`, `frameCount()`, `name()`... | `info()` |
-| `ImageData.Scan`, `FFTranscoder.Info/VideoInfo/AudioInfo`, `FFDecoder.AudioStream` | `MediaInfo` |
+| `ImageReader.scan()`, `width()`, `frameCount()`, `name()`… | `info()` |
+| `ImageData.Scan`, `FFTranscoder.Info`/`VideoInfo`/`AudioInfo`, `FFDecoder.AudioStream` | `MediaInfo` |
 | `ImageMetadata`, `CodecsAPI.METAKEY_*` | `MediaMetadata` y sus constantes |
 | `ReaderFilter`, `DownscaleFilter`, `ReaderFilter.Frame` | `Resampler`, `Frame` |
-| `BcReader`, `BcReader.Block`, `common/dds` | `CodecsAPI.decode(...)`, `Frame` en BC1, BC3 o BC7, y `dds/` |
+| `BcReader`, `BcReader.Block`, `common/dds` | `CodecsAPI.decode(...)`, `Frame` en BC1/BC3/BC7 y `dds/` |
 | `CodecsAPI.encoder(...)`, `Encoder`, `FFEncoder` | `CodecsAPI.openMuxer(...)`, `ffmpeg/FFMuxer` y un `Encoder` por pista |
 | `Encoder.Video`, `Encoder.Audio` | `muxer.video(...)`, `muxer.audio(...)` y `Encoding` |
 | `Encoder.video(frame, ptsUs)` | `muxer.frame(IFrame)` |
-| `PngEncoder`, `GifEncoder`, `AnimationEncoder` | `png/` y `gif/`: Muxer y Encoder |
-| `FFTranscoder` + `Job`, `FFTranscoder.Video/Audio` | `Transmuxer` y `Encoding` |
+| `PngEncoder`, `GifEncoder`, `AnimationEncoder` | `png/` y `gif/`: `Muxer` y `Encoder` |
+| `FFTranscoder` + `Job`, `FFTranscoder.Video`/`Audio` | `Transmuxer` y `Encoding` |
 | `FFTranscoder.Effort` (3 niveles) | `Encoding.Effort` (10 niveles) |
 | `readers/`, `common/png`, `common/gif` | un paquete por formato: `png/`, `gif/`, `webp/`, `jpeg/`, `netpbm/`, `svg/` |
-| `FFDecoder` | `ffmpeg/FFDemuxer` y `ffmpeg/FFDecoder`, con los hilos en `FFMediaPlayer` |
+| `FFDecoder` | `ffmpeg/FFDemuxer` y `ffmpeg/FFDecoder`, con hilos en `FFMediaPlayer` |
 | `FrameQueue`, `PacketQueue` | `api/player` |
 | `Placebo` | `ffmpeg/Placebo` |
 
 Consumidores a adaptar: `FFMediaPlayer`, `TxMediaPlayer` (lector, filtros, `copyTo`), `VKEngine` (lee `VkFrame` en vez
-de `AVVkFrame`), `MRL.sniffType`, `MediaDownloader` y `DownloadDialog` de la app, los docs en 6 idiomas con su wiki, y
-`ApiGuideExample`.
+de `AVVkFrame`), `MRL.sniffType`, `MediaDownloader` y `DownloadDialog` en la app, la documentación en 6 idiomas y su
+wiki, y `ApiGuideExample`.
 
 ## 7. Fases
 
 1. Nombres y portadores: `Codec`, `Muldex`, `Packet`, `IFrame`, `Frame`, `VirtualFrame`, `Samples`, `MediaInfo`,
    `MediaMetadata`, `Encoding`.
 2. Fuentes: capa de fuente y AVIO propio (`FFSource`).
-3. Demux y decode: formatos de casa partidos en Demuxer y Decoder, DDS como búfer directo, `FFDemuxer` y `FFDecoder`,
-   `probe`.
-4. Mux y encode: Muxer PNG, GIF y DDS (Encoder BCn sobre los nativos ISPC), `FFMuxer` con pistas declaradas,
-   `Encoding` y `abort()`, `Transmuxer`.
-5. `Resampler` de casa y de FFmpeg.
-6. Registro de codecs y de formatos.
+3. Demultiplexación y decodificación: formatos propios divididos en `Demuxer` y `Decoder`, DDS como búfer directo,
+   `FFDemuxer`, `FFDecoder` y `probe`.
+4. Multiplexación y codificación: `Muxer` de PNG, GIF y DDS (`BcEncoder` sobre nativos ISPC), `FFMuxer` con pistas
+   declaradas, `Encoding`, `abort()` y `Transmuxer`.
+5. `Resampler` propio y de FFmpeg.
+6. Registro de codecs y contenedores.
 7. Reproductores sobre las piezas nuevas con paridad completa: `FFMediaPlayer`, `TxMediaPlayer`, `VirtualFrame` en
-   `VKEngine`, BCn en los engines, caché BCn y miniaturas.
-8. Docs en 6 idiomas, wiki, `ApiGuideExample`, CODE-MAP §6, y `CodecsAPI` sale de la lista experimental.
+   `VKEngine`, BCn en los motores gráficos, caché BCn y miniaturas.
+8. Documentación en 6 idiomas, wiki, `ApiGuideExample`, `CODE-MAP.md` §6 y salida de `CodecsAPI` de la lista
+   experimental.
 
-Aparte, en curso desde el 2026-12-16: que el usuario use su propio FFmpeg (GPL o no) con el pegamento de Binaries, sin
-compilar JNI. Lo lleva un agente.
+Trabajo paralelo iniciado el 2026-12-16: permitir que el usuario utilice su propio FFmpeg (GPL o LGPL) junto con el
+pegamento JNI de Binaries sin recompilar JNI (*según `CODE-MAP.md` §6.1, ya operativo en Windows y Linux; falta la
+carga de bibliotecas desnudas en macOS*).
 
 ## 8. Ideas sueltas
 
-- `byte[] CodecsAPI.encode(muldex, image)`: encode a memoria, para mandar imágenes por red.
-- Muxer con hilo propio y cola acotada, para no frenar el hilo de render (ReplayMod #6).
-- `OutputStream` en vivo: MKV, MPEG-TS o MP4 fragmentado directo al stream, sin temporal.
-- Salida nativa YUV y de 10, 12 o 16 bits en `Frame`. Necesita matriz y rango junto al frame, y `Colorimetry` vive en
-  `api/player` (inferencia mía, no regla).
-- Varias pistas del mismo tipo en un Muxer (audio en varios idiomas).
-- Transmuxer con cambio de tamaño.
-- `VirtualFrame` para hardware sin Vulkan (D3D11, CUDA), sin bajar a RAM.
-- Demuxer de solo keyframes, para recorrer un video largo rápido.
-- Subtítulos como texto (`MediaType.SUBTITLES` ya existe), carátula adjunta, forma de onda.
+- `byte[] CodecsAPI.encode(muldex, image)`: codificación a memoria para envío por red.
+- `Muxer` con hilo propio y cola acotada para no bloquear el hilo de render (ReplayMod #6).
+- `OutputStream` en vivo: MKV, MPEG-TS o MP4 fragmentado directo al flujo, sin archivo temporal.
+- Salida nativa YUV y de 10, 12 o 16 bits en `Frame`. Requeriría matriz y rango junto al frame (`Colorimetry` reside hoy
+  en `api/player`, observación de diseño sin decidir).
+- Múltiples pistas del mismo tipo en un `Muxer` (p. ej., audio en varios idiomas).
+- `Transmuxer` con redimensionado.
+- `VirtualFrame` para hardware sin Vulkan (D3D11, CUDA) sin transferencia a RAM.
+- `Demuxer` de solo keyframes para recorrer videos largos con rapidez.
+- Subtítulos como texto (`MediaType.SUBTITLES` ya existe), carátula adjunta y forma de onda.
 - Codecs de video con alfa o sin pérdida: FFV1 en MKV, ProRes 4444, VP9 `yuva420p`.
-- Secuencias de imágenes: `encode` por frame a una carpeta. EXR y un `PixelFormat` float esperan su codec (NOTEPAD).
-- JPEG a 1/2, 1/4 y 1/8 de tamaño desde la DCT, para miniaturas sin decodificar completo.
-- KTX 2 como segundo formato de búfer directo (está en el NOTEPAD).
+- Secuencias de imágenes: `encode` por frame a un directorio. (Nota: en `CODE-MAP.md` `# NOTES`, OpenEXR figura hoy entre
+  los formatos descartados; añadirlo exigiría revertir esa decisión y definir un `PixelFormat` en coma flotante.)
+- Reducción de JPEG a 1/2, 1/4 y 1/8 directamente desde la DCT, para miniaturas sin decodificación completa.
+- KTX 2 como segundo formato de búfer directo (recogido en `CODE-MAP.md` `# NOTES`).
 
-## 9. Preguntas
+## 9. Preguntas abiertas
 
 **Muxer**
-- Lados impares. En 4:2:0 el color se guarda a la mitad de resolución, así que ancho y alto deben ser pares, y
-  `FFEncoder` elige 4:2:0 cada vez que el codec lo ofrece. Ejemplo: grabar una ventana de 1281x721. Hoy `FFEncoder`
-  (`FFEncoder.java:239`) y `FFTranscoder` (`:485`) codifican 1282x722 y el escalador estira los 1281 píxeles a 1282,
-  una deformación del 0.08 %. Con pistas declaradas la decisión se toma en `muxer.video(1281, 721, ...)`:
+- **Dimensiones impares.** En submuestreo 4:2:0 la crominancia se almacena a mitad de resolución, por lo que ancho y alto
+  deben ser pares, y `FFEncoder` elige 4:2:0 siempre que el codec lo ofrece. Ejemplo: grabar una ventana de `1281×721`.
+  Hoy `FFEncoder` (`FFEncoder.java:239`) y `FFTranscoder` (`FFTranscoder.java:485`) codifican `1282×722` y el escalador
+  estira los `1281` píxeles a `1282` (deformación de 0,08 %). Con pistas declaradas, la decisión se toma en
+  `muxer.video(1281, 721, ...)`:
   - a) Estirar, como hoy.
-  - b) Recortar a 1280x720: se pierde una columna y una fila.
-  - c) Rellenar a 1282x722 repitiendo el borde: la imagen queda exacta y sobra un píxel por lado impar.
-  - d) Rechazar con `IllegalArgumentException` y que el llamador elija.
+  - b) Recortar a `1280×720` (se pierde una columna y una fila).
+  - c) Rellenar a `1282×722` repitiendo el borde (la imagen permanece exacta, sobrando un píxel por lado impar).
+  - d) Rechazar con `IllegalArgumentException` para que el llamador decida.
 
-  ReplayMod rechaza los tamaños impares en su interfaz. Recomiendo c. ¿Cuál?
+  ReplayMod rechaza tamaños impares en su interfaz. Se recomienda **c**. ¿Cuál prefieres?
+
+J-RAP: Decidi mejor que se estire como hoy, pero arrojando una advertencia en consola, conviene introducir una API para listar advertencias
+usando ERR_CODES, de modo en que el dependiente pueda detectarlas, introducirlas en un switch-case y enviar mensajes personalizado en UI en lugar
+de advertencias "escondidas en logs"
 
 **PlayerAPI**
-- `MediaPlayer` avanza con el reloj de pared, y un host no tiene forma de decirle "ahora es el segundo 12 y vas a
-  velocidad 0.5". ¿Entra `MediaPlayer.clock(LongSupplier timeMs)`? El reproductor seguiría ese tiempo: pausa si no
-  avanza, busca si salta atrás, y la velocidad sale de la diferencia. Sirve a editores, repeticiones y cualquier host
-  con línea de tiempo (§5.4).
+- **Reloj externo del host.** `MediaPlayer` avanza con el reloj de pared y ningún host puede indicarle «estamos en el
+  segundo 12 a velocidad 0,5». ¿Conviene añadir `MediaPlayer.clock(LongSupplier timeMs)`? El reproductor seguiría ese
+  reloj: pausa si no avanza, hace *seek* si retrocede y calcula la velocidad a partir de la diferencia. Serviría a
+  editores, repeticiones y cualquier host con línea de tiempo (§5.4).
+  
+No me convence. Lo ideal es abstraer y convertir en API el MasterClock, dando un mayor control sobre el reloj.
+dicho eso, hace falta oficializar (con test de implementacion y regresion) el soporte para la reproduccion inversa (Velocidad negativa)
+
+Abstrayendo MasterClock, creando DefaultClock, SimpleClock(LongSupplier, FloatSupplier) y permitir implementaciones personalizadas, probando el soporte a velocidades negativas y mejorando el control del reloj da muchisimo mas alcance a los dependientes.
 
 ## 10. Decisiones del owner
 
-| Fecha | Tema | Decisión | Dónde |
+| Fecha | Tema | Decisión | Sección |
 |---|---|---|---|
-| 2026-12-08 | Registro | Entra. La idea descartada era por el estado experimental, no una regla absoluta | §3.3 |
-| 2026-12-08 | APS | No se implementa hasta que su spec esté listo | §3.2 |
-| 2026-12-08 | FFmpeg e imágenes | FFmpeg jamás decodifica imágenes, WATERMeDIA suple esos codecs | §3.3 |
-| 2026-12-15 | Codecs | Procesadores de datos sin división por audio o video, nombres `String` compartidos por registro y formato | §3.3 |
-| 2026-12-15 | Mux y demux | El componente que faltaba. La salida es la entrada al revés, y el remux igual | §2 |
-| 2026-12-15 | Decoder | Espejo del Encoder, sin división | §3.3 |
-| 2026-12-15 | Fallback | Varios codecs por preferencia, salta los no disponibles, y el formato lanza si no lleva uno | §3.5 |
-| 2026-12-15 | Disponibles | El formato lista solo los codecs disponibles | §3.2 |
-| 2026-12-15 | Reproductores | Manejan Demuxer y decoders en sus hilos, con paridad al 100 % | §5.1 |
-| 2026-12-15 | Resamplers | De casa o de FFmpeg | §3.7 |
-| 2026-12-15 | Miniaturas | Son de PlayerAPI | §5.3 |
-| 2026-12-15 | BCn | Un codec más, no especial | §5.2 |
-| 2026-12-16 | Muldex | Clase con constantes. "Muldex" es un término real | §3.2 |
-| 2026-12-16 | Registro | Por sentido, `(name, kind, decoder, encoder)`, y nada se sobreescribe | §3.3 |
-| 2026-12-16 | Pistas | Declaradas. Un Muldex con video exige video | §3.5 |
-| 2026-12-16 | Tiempo | Todo en ms | §3.9 |
-| 2026-12-16 | GPU | `VirtualFrame extends IFrame`, descargable pero pensado para que la GPU mire donde está | §3.9 |
-| 2026-12-16 | BCn | Codec en `api/codecs` que PlayerAPI usa como caché. El más óptimo primero. Tamaño de salida en la clave | §5.2 |
+| 2026-12-08 | Registro | Entra. El descarte previo respondía al estado experimental, no a una regla absoluta | §3.3 |
+| 2026-12-08 | APS | No se implementa hasta completar su especificación | §3.2 |
+| 2026-12-08 | FFmpeg e imágenes | FFmpeg nunca decodifica imágenes; WaterMedia provee esos codecs | §3.3 |
+| 2026-12-15 | Codecs | Procesadores de datos sin división audio/video; nombres `String` compartidos entre registro y contenedor | §3.3 |
+| 2026-12-15 | Mux y demux | El componente faltante. La salida es la entrada invertida, y el remultiplexado sigue el mismo camino | §2 |
+| 2026-12-15 | Decoder | Espejo de `Encoder`, sin división por tipo | §3.3 |
+| 2026-12-15 | Fallback | Varios codecs por preferencia, omitiendo los no disponibles; el contenedor lanza si no admite uno | §3.5 |
+| 2026-12-15 | Disponibles | El contenedor lista únicamente los codecs disponibles | §3.2 |
+| 2026-12-15 | Reproductores | Gestionan `Demuxer` y decoders en sus hilos, con paridad al 100 % | §5.1 |
+| 2026-12-15 | Resamplers | Propios de WaterMedia o de FFmpeg | §3.7 |
+| 2026-12-15 | Miniaturas | Pertenecen a PlayerAPI | §5.3 |
+| 2026-12-15 | BCn | Un codec más, no un caso especial | §5.2 |
+| 2026-12-16 | Muldex | Clase con constantes. «Muldex» es un término real | §3.2 |
+| 2026-12-16 | Registro | Por sentido: `(name, kind, decoder, encoder)`, sin sobrescrituras | §3.3 |
+| 2026-12-16 | Pistas | Declaradas. Un `Muldex` con video exige pista de video | §3.5 |
+| 2026-12-16 | Tiempo | Todo en milisegundos (`ms`) | §3.9 |
+| 2026-12-16 | GPU | `VirtualFrame extends IFrame` (descargable, pero pensada para que la GPU lea su ubicación directa) | §3.9 |
+| 2026-12-16 | BCn | Codec en `api/codecs` usado por PlayerAPI como caché. Lo más óptimo primero. Tamaño de salida en la clave | §5.2 |
 | 2026-12-16 | Nombre | `Transmuxer` | §3.6 |
-| 2026-12-16 | Lossless | Entra, así el usuario puede poner su FFmpeg GPL | §3.8 |
+| 2026-12-16 | Lossless | Entra, permitiendo aprovechar FFmpeg GPL aportado por el usuario | §3.8 |
 | 2026-12-16 | Effort | Paridad con los niveles disponibles | §3.8 |
 | 2026-12-16 | Layout | Óptimo por defecto | §3.4 |
-| 2026-12-16 | Propiedad | Cerrar algo cierra su dato de entrada, y los búferes solo se sueltan | §3.11 |
-| 2026-12-16 | Agnóstico | WATERMeDIA no depende de Minecraft, las soluciones son para cualquier host | §5.4 |
-| 2026-12-24 | BCn | Codificar exige los binarios ISPC. Solo los da WaterMedia: Binaries, no es configurable | §5.2 |
-| 2026-12-25 | DDS | Abrirlo no exige ISPC. Formato sin demultiplexar ni decodificar: búfer directo | §5.2 |
+| 2026-12-16 | Propiedad | Cerrar un componente cierra su flujo de entrada; los búferes solo se liberan de referencia | §3.11 |
+| 2026-12-16 | Independencia | WATERMeDIA no depende de Minecraft; las soluciones sirven para cualquier host | §5.4 |
+| 2026-12-24 | BCn | Codificar exige los binarios ISPC, provistos solo por WaterMedia: Binaries (no configurable) | §5.2 |
+| 2026-12-25 | DDS | Abrirlo no exige ISPC. Formato sin demultiplexación ni decodificación (búfer directo) | §5.2 |
 
-Interpretaciones mías, a confirmar:
-- "El más óptimo" en BCn: BC1 sin transparencia, BC3 con ella, BC7 solo a pedido.
-- "Búfer directo" en DDS: `decode` devuelve los bloques sin copiarlos, `openDemuxer` lo rechaza, y sin decoder por
-  software un engine que no soporta BCn no lo muestra.
-- "Paridad con los niveles disponibles": los 10 nombres de x264, repartidos en la escala de cada encoder.
-- "Layout óptimo": el que el decoder entrega sin convertir, BGRA en color y GRAY en un JPEG gris (como hoy).
-- "Cerrarlo cierra su dato": también en los verbos de un tiro, `sniff` incluido.
-- `register` recibe `null` en el sentido que el codec o el formato no tiene.
-- `ImageMetadata` pasa a `MediaMetadata` porque ya no es solo de imágenes.
+Interpretaciones propuestas para confirmar:
+- «Lo más óptimo» en BCn: BC1 sin transparencia, BC3 con ella y BC7 solo a petición.
+- «Búfer directo» en DDS: `decode` devuelve los bloques sin copia, `openDemuxer` lo rechaza y, al no haber decoder por
+  software, un motor sin soporte BCn no lo muestra.
+- «Paridad con los niveles disponibles»: los 10 nombres de x264 proyectados sobre la escala de cada encoder.
+- «Layout óptimo»: el que el decoder entrega sin conversión (`BGRA` en color, `GRAY` en JPEG en escala de grises, como
+  hoy).
+- «Cerrarlo cierra su dato»: aplica también a los verbos de un solo paso, incluido `sniff`.
+- `register` acepta `null` en el sentido ausente del codec o del contenedor.
+- `ImageMetadata` se renombra a `MediaMetadata` porque ya no aplica solo a imágenes.
 
-Restricciones de Java (probado con javac, 2026-12-15):
-- `WEBM(VP8, VP9)` con las constantes en el propio enum da "illegal forward reference". Por eso viven en `Codec`.
-- `PNG(PNG)` da "self-reference in initializer". Por eso `Codec.PNG`, que con `Muldex` como clase sigue igual.
-- Dos sobrecargas `register(String, Class<? extends Decoder>)` y `register(String, Class<? extends Encoder>)` dan
-  "name clash" por erasure. Tu forma, con las dos clases en una llamada, no choca.
+Restricciones de Java (verificadas con `javac`, 2026-12-15):
+- `WEBM(VP8, VP9)` con constantes declaradas dentro del propio `enum` produce `illegal forward reference`; por eso viven
+  en `Codec`.
+- `PNG(PNG)` produce `self-reference in initializer`; por eso se escribe `Codec.PNG` (y se mantiene igual con `Muldex`
+  como clase).
+- Dos sobrecargas `register(String, Class<? extends Decoder>)` y `register(String, Class<? extends Encoder>)` causan
+  `name clash` por *type erasure*. La firma con ambas clases en una sola llamada evita la colisión.
 
-Sin choque con CODE-MAP: no se agregan flags a `Muldex` (idea descartada), `api/codecs` sigue sin importar `api/player`,
-y las piezas de chunks PNG y bloques GIF quedan completas.
+Compatibilidad con `CODE-MAP.md`: no se añaden flags a `Muldex` (idea descartada), `api/codecs` sigue sin importar
+`api/player` y se conservan íntegras las APIs de chunks PNG y bloques GIF.
 
-## Anexo A: diagnóstico e inventario de hoy (2026-12-08)
+## Anexo A: diagnóstico e inventario actual (2026-12-08)
 
 ### A.1 Diagnóstico por precepto
 
-| # | Precepto | Lo que hace el código hoy |
+| # | Precepto | Estado actual en el código |
 |---|---|---|
-| 1 | A prueba de tontos | `CodecsAPI.encoder(Container.PNG, file, new Encoder.Video(VideoCodec.PNG, 512, 512, RGBA, 1), null)`: el formato va dos veces, una imagen fija pide fps y sobra un `null`. `ImageReader.next()` devuelve un búfer que el lector reutiliza. `decode()` entrega GRAY solo para un JPEG gris. `ImageData` trae arreglos paralelos (`frames[]`, `delays[]`). |
-| 2 | A prueba de modelos sencillos | Tres formas de iterar: `ImageReader.hasNext()/next()` (lanza al final), `BcReader.next()` (null al final), `FrameQueue.peek()/next()`. `Encoder.video` pide microsegundos, el resto usa milisegundos. `decode(InputStream)` deja el stream abierto, `encoder(OutputStream)` lo cierra. `sniff` dice IMAGE para formatos sin lector (BMP, TIFF, AVIF...). |
-| 3 | Abstracción | No existe un tipo `Codec`. `VideoCodec.PNG` y `VideoCodec.GIF` son "video". Tres descripciones de pista (`ImageData.Scan`, `FFTranscoder.VideoInfo/AudioInfo`, `FFDecoder.AudioStream`), dos `Video` de encode (`Encoder.Video`, `FFTranscoder.Video`). `BcReader` no es un `ImageReader`. `ImageMetadata` solo sirve a imágenes. Ningún tipo separa formato (mux/demux) de codec. |
-| 4 | Todos los codecs | Decode público: 6 formatos de imagen. Encode: 6 codecs de video y 5 de audio en enums cerrados. FFmpeg decodifica todo lo demás, pero solo detrás de `FFDecoder` (pide un `Host` de 6 callbacks, solo `URI`, entrega `AVFrame`). |
+| 1 | A prueba de errores de uso | `CodecsAPI.encoder(Container.PNG, file, new Encoder.Video(VideoCodec.PNG, 512, 512, RGBA, 1), null)`: el formato se repite dos veces, una imagen fija exige `fps` y sobra un `null`. `ImageReader.next()` devuelve un búfer reutilizado. `decode()` entrega `GRAY` únicamente para JPEG en escala de grises. `ImageData` utiliza arreglos paralelos (`frames[]`, `delays[]`). |
+| 2 | A prueba de modelos sencillos | Tres patrones distintos de iteración: `ImageReader.hasNext()/next()` (lanza al final), `BcReader.next()` (`null` al final) y `FrameQueue.peek()/next()`. `Encoder.video` usa microsegundos; el resto, milisegundos. `decode(InputStream)` deja el flujo abierto; `encoder(OutputStream)` lo cierra. `sniff` devuelve `IMAGE` para formatos sin lector (BMP, TIFF, AVIF…). |
+| 3 | Abstracción | No existe un tipo `Codec`. `VideoCodec.PNG` y `VideoCodec.GIF` figuran como «video». Hay tres descripciones de pista (`ImageData.Scan`, `FFTranscoder.VideoInfo/AudioInfo`, `FFDecoder.AudioStream`) y dos tipos `Video` de codificación (`Encoder.Video`, `FFTranscoder.Video`). `BcReader` no es un `ImageReader`. `ImageMetadata` solo cubre imágenes. Nada separa contenedor (mux/demux) de codec. |
+| 4 | Todos los codecs | Decodificación pública: 6 formatos de imagen. Codificación: 6 codecs de video y 5 de audio en enums cerrados. FFmpeg decodifica todo lo demás, pero solo tras `FFDecoder` (exige un `Host` con 6 callbacks, solo admite `URI` y entrega `AVFrame`). |
 | 5 | Registro | No existe. |
-| 6 | Sugar | `EnumSet.of(...)` y `EnumSet.noneOf(...)` en cada constante de `Container`. Más de 50 firmas `byte[]` con un `if` cada una en `sniff`. 21 `METAKEY_*` en la fachada. |
-| 7 | Casos de uso | Reproductor: cubierto (interno). Recode: `FFTranscoder` interno, `URI` a `Path`. Grabación: `FFEncoder` solo software y en el hilo que llama. Frames de un video, audio a PCM y probe: no existen en la API pública. |
-| 8 | Entradas | `byte[]`, `ByteBuffer` e `InputStream` solo para imágenes. FFmpeg solo recibe `URI`. |
+| 6 | Ergonomía (*sugar*) | `EnumSet.of(...)` y `EnumSet.noneOf(...)` en cada constante de `Container`. Más de 50 sentencias `if` con firmas `byte[]` en `sniff`. 21 constantes `METAKEY_*` en la fachada. |
+| 7 | Casos de uso | Reproductor: cubierto (interno). Recodificación: `FFTranscoder` interno (`URI` → `Path`). Grabación: `FFEncoder` solo en software y en el hilo llamador. Extracción de frames de video, audio a PCM y `probe`: inexistentes en la API pública. |
+| 8 | Entradas | `byte[]`, `ByteBuffer` e `InputStream` solo para imágenes. FFmpeg solo acepta `URI`. |
 
 ### A.2 Entradas: fuente codificada (demux, probe, transmux)
 
 | Entrada | Hoy | Posible | Nota |
 |---|---|---|---|
 | `byte[]` | `decode` | todos los verbos | `ByteBuffer.wrap` |
-| `ByteBuffer` (heap, directo, mapeado) | `decode`, `reader`, `sniff`, `BcReader`, `PngChunk.read` | todos los verbos | con seek, sin copia. Tope de 2 GiB |
-| `InputStream` | `decode` (lee todo, tope 512 MiB), `sniff` (4096 bytes), `PngChunk.read` | todos los verbos | sin seek |
+| `ByteBuffer` (heap, directo, mapeado) | `decode`, `reader`, `sniff`, `BcReader`, `PngChunk.read` | todos los verbos | con *seek*, sin copia; tope de 2 GiB |
+| `InputStream` | `decode` (lee todo, tope 512 MiB), `sniff` (4096 bytes), `PngChunk.read` | todos los verbos | sin *seek* |
 | `Path` | no | todos los verbos | FFmpeg lo abre nativo, sin tope de 2 GiB |
 | `URI` + `HttpHeaders` | `FFDecoder`, `FFTranscoder.Job`, `FFTranscoder.probe` (internos) | interno para PlayerAPI (reproductores y miniaturas) | http(s), file, hls, dash, rtmp, rtsp, udp, rtp |
-| `Track` (audio separado por `URI`) | `FFDecoder.AudioChoice`, `FFTranscoder.Job.track` | interno | lo sirven las plataformas |
-| `SeekableByteChannel` / `FileChannel` | no | opcional | seek genérico sin cargar a memoria |
-| `MRL.Source` | solo reproductores | no | `api/codecs` nunca importa `api/player` (CODE-MAP §1) |
+| `Track` (audio separado por `URI`) | `FFDecoder.AudioChoice`, `FFTranscoder.Job.track` | interno | suministrado por las plataformas |
+| `SeekableByteChannel` / `FileChannel` | no | opcional | *seek* genérico sin cargar en memoria |
+| `MRL.Source` | solo reproductores | no | `api/codecs` nunca importa `api/player` (`CODE-MAP.md` §1) |
 
 ### A.3 Entradas: datos crudos (mux)
 
 | Entrada | Hoy | Posible |
 |---|---|---|
-| Píxeles `ByteBuffer` + `PixelFormat` + ancho/alto | `Encoder.video(frame, ptsUs)`: 8 bits, todo layout crudo en FFmpeg (GRAY, RGB, RGBA, BGRA, YUYV, UYVY, NV12, NV21, YUV420P/422P/444P, YUVA420P/422P/444P). PNG y GIF: RGBA, BGRA, RGB, GRAY | `Frame` (con o sin tiempo), `ImageData` completo, `int[]` ARGB, 10/12/16 bits |
-| PCM `ByteBuffer` + `SampleType` | `Encoder.audio(samples)`: U8, S16, S32, FLT, DBL, 1 a 8 canales, 4 000 a 384 000 Hz, intercalado | `Samples` (con su tiempo) |
-| Paquetes comprimidos | no (solo dentro de `FFTranscoder`) | `Packet` para remux a mano |
-| Tiempo | `ptsUs` creciente por frame, el audio corre desde cero | sin tiempo (frame N en N / fps), o `timeMs` |
+| Píxeles `ByteBuffer` + `PixelFormat` + ancho/alto | `Encoder.video(frame, ptsUs)`: 8 bits, todo layout crudo en FFmpeg (`GRAY`, `RGB`, `RGBA`, `BGRA`, `YUYV`, `UYVY`, `NV12`, `NV21`, `YUV420P/422P/444P`, `YUVA420P/422P/444P`); PNG y GIF: `RGBA`, `BGRA`, `RGB`, `GRAY` | `Frame` (con o sin tiempo), `ImageData` completo, `int[]` ARGB, 10/12/16 bits |
+| PCM `ByteBuffer` + `SampleType` | `Encoder.audio(samples)`: `U8`, `S16`, `S32`, `FLT`, `DBL`, 1 a 8 canales, 4 000 a 384 000 Hz, intercalado | `Samples` (con su tiempo) |
+| Paquetes comprimidos | no (solo dentro de `FFTranscoder`) | `Packet` para remultiplexado manual |
+| Tiempo | `ptsUs` creciente por frame; el audio corre desde cero | sin tiempo (frame `N` en `N / fps`), o `timeMs` |
 
 ### A.4 Entradas: parámetros
 
 | Parámetro | Hoy |
 |---|---|
-| Layout pedido al decodificar | `PixelFormat` BGRA, RGBA o GRAY (null = el del lector) |
+| Layout solicitado al decodificar | `PixelFormat`: `BGRA`, `RGBA` o `GRAY` (`null` = el del lector) |
 | Filtros | `ReaderFilter`, `DownscaleFilter(scale \| w, h \| w, h, scale)` |
-| Formato de salida | `Container`: PNG, GIF (casa), MP4, MOV, MKV, WEBM, OGG, MP3, M4A (FFmpeg). WEBP, JPEG, NETPBM, SVG solo decode |
-| Codecs | `VideoCodec`: PNG, GIF, H264, HEVC, AV1, VP8, VP9, PRORES. `AudioCodec`: PCM, OPUS, AAC, MP3, FLAC |
-| Pista de video (encode) | `Encoder.Video(codec, width, height, format, fps 1..1000, quality 0..100, repeat)` |
-| Pista de audio (encode) | `Encoder.Audio(codec, sampleRate, channels, type, bitrate)` |
-| Recode | `FFTranscoder.Video(codec o null = copiar, bitrate, fps, effort, hardware)`, `Audio(codec o null, bitrate)`, `Effort {FAST, BALANCED, BEST}`, título, autor |
+| Contenedor de salida | `Container`: `PNG`, `GIF` (propios); `MP4`, `MOV`, `MKV`, `WEBM`, `OGG`, `MP3`, `M4A` (FFmpeg). `WEBP`, `JPEG`, `NETPBM`, `SVG` solo decodificación |
+| Codecs | `VideoCodec`: `PNG`, `GIF`, `H264`, `HEVC`, `AV1`, `VP8`, `VP9`, `PRORES`. `AudioCodec`: `PCM`, `OPUS`, `AAC`, `MP3`, `FLAC` |
+| Pista de video (codificación) | `Encoder.Video(codec, width, height, format, fps 1..1000, quality 0..100, repeat)` |
+| Pista de audio (codificación) | `Encoder.Audio(codec, sampleRate, channels, type, bitrate)` |
+| Recodificación | `FFTranscoder.Video(codec o null = copiar, bitrate, fps, effort, hardware)`, `Audio(codec o null, bitrate)`, `Effort {FAST, BALANCED, BEST}`, título, autor |
 | Elección de audio | `FFDecoder.AudioChoice(tracks, track, stream, language)` |
-| Seek | `FFDecoder.seek(targetMs, precise)`, `ImageReader.reset()` |
-| Config | `codecs.maxImageSourceSize`, `codecs.png.*`, `codecs.svg.maxSize`, `codecs.vp8.brokenTokens`, `codecs.ffmpeg.{disable, customPath, hardwareAccel, cache, cacheMaxResponse, analyzeDuration, probeSize}` |
+| *Seek* | `FFDecoder.seek(targetMs, precise)`, `ImageReader.reset()` |
+| Configuración | `codecs.maxImageSourceSize`, `codecs.png.*`, `codecs.svg.maxSize`, `codecs.vp8.brokenTokens`, `codecs.ffmpeg.{disable, customPath, hardwareAccel, cache, cacheMaxResponse, analyzeDuration, probeSize}` |
 
 ### A.5 Salidas: datos decodificados
 
 | Salida | Hoy | Posible |
 |---|---|---|
-| Todas las imágenes | `ImageData(frames[], format, width, height, delays[], duration, repeat)` | `ImageData` hecho de `Frame` |
+| Todas las imágenes | `ImageData(frames[], format, width, height, delays[], duration, repeat)` | `ImageData` compuesto por `Frame` |
 | Una imagen | `ByteBuffer` de `ImageReader.next()` (reutilizado) + `delay()`, copia parcial con `copyTo(dst, since)` | `Frame` propio del llamador |
 | Bloques comprimidos | `BcReader.Block(blocks, delayMs)`: BC1, BC3, BC7 | `Frame` en BC1, BC3 o BC7 sobre el búfer de origen (§5.2) |
-| Video | `AVFrame` en `FrameQueue.Slot` (interno). Vulkan: el frame queda en GPU | `Frame` en BGRA, RGBA, RGB, GRAY, o `VirtualFrame` |
+| Video | `AVFrame` en `FrameQueue.Slot` (interno). Vulkan: el frame permanece en GPU | `Frame` en `BGRA`, `RGBA`, `RGB`, `GRAY` o `VirtualFrame` |
 | Audio | PCM convertido al `Pcm(type, channels)` del motor (interno) | `Samples` |
 | Paquetes | `AVPacket` en `PacketQueue` (interno) | `Packet` |
 | Miniatura | no | PlayerAPI (§5.3) |
@@ -883,84 +952,85 @@ y las piezas de chunks PNG y bloques GIF quedan completas.
 
 | Salida | Hoy | Posible |
 |---|---|---|
-| Tipo | `MediaType` de `sniff` (IMAGE, VIDEO, AUDIO, SUBTITLES, UNKNOWN) | igual, más los formatos registrados |
-| Forma de una animación | `ImageData.Scan(frameCount, delays, duration, repeat)`, y en el lector `width`, `height`, `pixelFormat`, `averageFps`, `variableFrameRate`, `name` | un solo `MediaInfo` |
+| Tipo | `MediaType` de `sniff` (`IMAGE`, `VIDEO`, `AUDIO`, `SUBTITLES`, `UNKNOWN`) | igual, más los contenedores registrados |
+| Forma de una animación | `ImageData.Scan(frameCount, delays, duration, repeat)` y getters en el lector (`width`, `height`, `pixelFormat`, `averageFps`, `variableFrameRate`, `name`) | un único `MediaInfo` |
 | Pistas de un medio | `FFTranscoder.Info(durationMs, VideoInfo(codec, name, width, height, fps, bitrate), AudioInfo(codec, name, sampleRate, channels, bitrate))` (interno) | `MediaInfo.Track` |
-| Metadata | `ImageMetadata`: title, description, authors, copyright, comments, creationTime, software, source y `values()` (ICC, EXIF, XMP, orientación, loop, 15 claves PNG, extensiones GIF) | `MediaMetadata` para audio y video (álbum, género, idioma, rotación) |
-| Estado | `ffmpegLoaded()`, `ffmpegError()`, `vulkanDecode()` | `Muldex.decoders()`, `Muldex.encoders()`: lo disponible en esta instalación |
+| Metadatos | `ImageMetadata`: `title`, `description`, `authors`, `copyright`, `comments`, `creationTime`, `software`, `source` y `values()` (ICC, EXIF, XMP, orientación, repeticiones, 15 claves PNG, extensiones GIF) | `MediaMetadata` para audio y video (álbum, género, idioma, rotación) |
+| Estado | `ffmpegLoaded()`, `ffmpegError()`, `vulkanDecode()` | `Muldex.decoders()`, `Muldex.encoders()`: disponibilidad en la instalación actual |
 
 ### A.7 Salidas: datos codificados y errores
 
 | Salida | Hoy | Posible |
 |---|---|---|
-| Archivo `Path` | PNG/APNG, GIF directo. FFmpeg escribe `<file>.part` y renombra | igual |
-| `OutputStream` | casa: directo. FFmpeg: archivo temporal copiado al cerrar | directo en formatos que no parchan cabecera (MKV, TS, MP4 fragmentado) |
-| Memoria | no | `byte[]` (mandar una imagen por red) |
-| Remux | `FFTranscoder.run()` a `Path`, `progress()` 0..1, `cancel()` | también a `OutputStream` |
-| Piezas | records de chunks PNG y bloques GIF (`toBytes()`, `toChunk()`) | igual, se quedan completos (CODE-MAP §1) |
+| Archivo `Path` | PNG/APNG y GIF directo; FFmpeg escribe `<file>.part` y renombra | igual |
+| `OutputStream` | propios: directo; FFmpeg: archivo temporal copiado al cerrar | directo en contenedores que no actualizan cabecera (MKV, TS, MP4 fragmentado) |
+| Memoria | no | `byte[]` (envío de imágenes por red) |
+| Remultiplexado | `FFTranscoder.run()` a `Path`, `progress()` 0..1, `cancel()` | también a `OutputStream` |
+| Piezas | records de chunks PNG y bloques GIF (`toBytes()`, `toChunk()`) | igual; se conservan íntegros (`CODE-MAP.md` §1) |
 
-Errores de hoy: `CodecException` (datos rotos o sobre presupuesto), `UnsupportedFormatException` (válido pero no
-soportado), `IOException` (FFmpeg o disco), `IllegalArgumentException` / `IllegalStateException` (mal uso),
+Errores actuales: `CodecException` (datos corruptos o sobre presupuesto), `UnsupportedFormatException` (válido pero no
+soportado), `IOException` (FFmpeg o disco), `IllegalArgumentException`/`IllegalStateException` (uso incorrecto) y
 `NoSuchElementException` (fin de `next()`).
 
 ## Anexo B: ReplayMod en CodecsAPI (2026-12-13)
 
-Otra sesión cambió el encoder por CLI de FFmpeg de ReplayMod por `CodecsAPI.encoder` (borrador en 1.18.2, revertido).
-ReplayMod no adopta WATERMeDIA (B.3) y queda como referencia. Cada fila está verificada contra el código de los dos
-repos. "Confirma" = la propuesta ya lo tenía.
+Otra sesión sustituyó el encoder por CLI de FFmpeg de ReplayMod por `CodecsAPI.encoder` (borrador en 1.18.2, revertido).
+ReplayMod no adopta WATERMeDIA (B.3), pero sirve como caso de referencia. Cada fila fue verificada contra el código de
+ambos repositorios («Confirma» = ya estaba contemplado en la propuesta).
 
 ### B.1 Codificación
 
-| # | Lo que hace WATERMeDIA hoy | Lo que hace ReplayMod | En la propuesta |
+| # | Comportamiento actual de WATERMeDIA | Comportamiento de ReplayMod | En la propuesta |
 |---|---|---|---|
-| 1 | `Encoder.Video` solo recibe `quality` (CRF) | Presets "Custom Bitrate" con `-b:v %BITRATE%` (`RenderSettings.java:64`) | Confirma `Encoding.bitrate` (§3.8) |
-| 2 | Quality 100 es CRF 12 en x264 y `FFEncoder` elige 4:2:0 cada vez que el codec lo ofrece | "MKV - Lossless" usa `-qp 0` sin `pix_fmt`, FFmpeg elige 4:4:4 desde BGRA (`:70`) | `Encoding.lossless` (§3.8). ⚠ Los nativos LGPL usan OpenH264, que no tiene CRF ni lossless |
-| 3 | Un solo tamaño de entrada y salida. El escalador ya va de un tamaño a otro con `SWS_BILINEAR` | Antialiasing a 2x, 4x y 8x reducido con `-filter:v scale` (`:306`) | Tamaño declarado en `muxer.video(...)` con `SWS_AREA` en factores enteros (§3.5, §3.7) |
+| 1 | `Encoder.Video` solo acepta `quality` (CRF) | Presets «Custom Bitrate» con `-b:v %BITRATE%` (`RenderSettings.java:64`) | Confirma `Encoding.bitrate` (§3.8) |
+| 2 | `quality` 100 equivale a CRF 12 en x264 y `FFEncoder` elige 4:2:0 siempre que el codec lo ofrece | «MKV - Lossless» usa `-qp 0` sin `pix_fmt`; FFmpeg selecciona 4:4:4 desde BGRA (`:70`) | `Encoding.lossless` (§3.8). ⚠ Los nativos LGPL usan OpenH264, sin CRF ni *lossless* |
+| 3 | Un único tamaño de entrada y salida; el escalador usa `SWS_BILINEAR` | Antialiasing a 2×, 4× y 8× reducido con `-filter:v scale` (`:306`) | Tamaño declarado en `muxer.video(...)` con `SWS_AREA` en factores enteros (§3.5, §3.7) |
 | 4 | x264 fijo en `veryfast` | `ultrafast` (Potato, Lossless), `medium` (Custom Bitrate), `slow` (YouTube) | `Encoding.Effort` de 10 niveles (§3.8) |
-| 5 | `video(frame, ptsUs)` pasa µs a ticks de 90 kHz | El tiempo es el índice del frame (`VideoRenderer.java:812`) | Confirma `Frame.of(...)` sin tiempo, frame N en N / fps (§3.5) |
-| 6 | Codifica en el hilo que llama | FFmpeg en otro proceso, el pool reserva un núcleo para él (`Pipeline.java:49`). Renders 4K/8K 360 | Muxer con hilo propio (§8) y `Encoding.hardware` |
-| 7 | `close()` sin frames borra el `.part` y lanza `IllegalStateException`. Cancelar a mitad deja un archivo válido y truncado | `FFmpegWriter.abort()` y errores ignorados tras abortar | `muxer.abort()` (§3.5) |
-| 8 | Un lado impar crece un píxel y el escalador estira la imagen | La interfaz rechaza tamaños impares en presets yuv420 (`GuiRenderSettings.java:445`) | Pregunta en §9 |
-| 9 | `Encoder` no escribe tags. `FFTranscoder` escribe título y autor | Inyecta metadata 360 y estéreo en el MP4 tras codificar (`MetadataInjector.java:61`) | `Encoding.metadata` (§3.8) |
-| 10 | Nada pregunta si esta instalación codifica X | Apagaría presets: nativos LGPL sin x264, Binaries ausente | Confirma `Muldex.encoders()` (§3.2), pedido también por el owner |
-| 11 | `Container.PNG` escribe una imagen o APNG. Sin EXR ni `PixelFormat` float | Secuencias PNG (`PNGWriter.java:64`) y EXR float con capa de profundidad (`EXRWriter.java`) | Idea en §8. EXR ya está en el NOTEPAD |
-| 12 | Ningún codec de video con alfa en `Container` | "Include alpha" solo en PNG y EXR | `Encoding.alpha` (§3.8), codecs en §8 |
-| 13 | `FFTranscoder.Video` recibe `bitrate` y `Effort`, sin quality | Re-encode de YouTube: `-preset slow -crf 16` (`YoutubeUploader.java:44`) | `Transmuxer` con el mismo `Encoding` (§3.6) |
+| 5 | `video(frame, ptsUs)` convierte µs a ticks de 90 kHz | El tiempo es el índice del frame (`VideoRenderer.java:812`) | Confirma `Frame.of(...)` sin tiempo: frame `N` en `N / fps` (§3.5) |
+| 6 | Codifica en el hilo llamador | FFmpeg en otro proceso; el pool le reserva un núcleo (`Pipeline.java:49`). Renders 4K/8K 360 | `Muxer` con hilo propio (§8) y `Encoding.hardware` |
+| 7 | `close()` sin frames borra el `.part` y lanza `IllegalStateException`. Cancelar a mitad deja un archivo válido truncado | `FFmpegWriter.abort()` e ignorado de errores tras abortar | `muxer.abort()` (§3.5) |
+| 8 | Un lado impar aumenta un píxel y el escalador estira la imagen | La interfaz rechaza tamaños impares en presets `yuv420` (`GuiRenderSettings.java:445`) | Pregunta abierta en §9 |
+| 9 | `Encoder` no escribe etiquetas; `FFTranscoder` escribe título y autor | Inyecta metadatos 360 y estéreo en el MP4 tras codificar (`MetadataInjector.java:61`) | `Encoding.metadata` (§3.8) |
+| 10 | No existe consulta de disponibilidad de codificación | Ocultaría presets: nativos LGPL sin x264 o Binaries ausente | Confirma `Muldex.encoders()` (§3.2), solicitado también por el owner |
+| 11 | `Container.PNG` escribe imagen o APNG. Sin EXR ni `PixelFormat` float | Secuencias PNG (`PNGWriter.java:64`) y EXR float con capa de profundidad (`EXRWriter.java`) | Idea en §8 (EXR descartado en `CODE-MAP.md` `# NOTES`) |
+| 12 | Ningún codec de video con alfa en `Container` | «Include alpha» solo en PNG y EXR | `Encoding.alpha` (§3.8); codecs en §8 |
+| 13 | `FFTranscoder.Video` recibe `bitrate` y `Effort`, sin `quality` | Re-encode de YouTube: `-preset slow -crf 16` (`YoutubeUploader.java:44`) | `Transmuxer` comparte `Encoding` (§3.6) |
 
-Funcionó tal cual: búferes directos BGRA de la lectura de GL sin copia, MP4 con faststart y renombre del `.part`, y
-`FFTranscoder` con una `URI` `file:`.
+Funcionó sin cambios: búferes directos BGRA leídos de OpenGL sin copia, MP4 con *faststart* y renombre del `.part`, y
+`FFTranscoder` con `URI` `file:`.
 
-Correcciones a la evidencia recibida (fuente entre paréntesis):
-- #3: `SWS_BILINEAR` no produce aliasing al reducir. libswscale ensancha el filtro con el factor
-  (`filterSize = 1 + sizeFactor * srcW / dstW`, `libswscale/utils.c:308`), así que a 1/8 suaviza de más. `SWS_AREA`
-  da el promedio exacto que espera el supersampling.
-- #5: a 60 fps con µs truncados los saltos quedan en 1499, 1500 y 1501 ticks (cálculo sobre `FFEncoder.java:168`).
-- #8: recortar con metadata no da un lado impar en 4:2:0. H.264 y HEVC recortan en unidades de 2 píxeles en 4:2:0
-  (inferencia mía desde las specs: `CropUnitX = SubWidthC`).
-- #9: el muxer de MP4 lee 360 y estéreo de `codecpar->coded_side_data` del stream, no de los frames, y en modo MP4 pide
-  `strict_std_compliance` en `unofficial` (`libavformat/movenc.c:3259-3273`). MKV los lee igual.
+Matizaciones a la evidencia recogida (fuente entre paréntesis):
+- #3: `SWS_BILINEAR` no introduce *aliasing* al reducir. `libswscale` ensancha el filtro según el factor
+  (`filterSize = 1 + sizeFactor * srcW / dstW`, `libswscale/utils.c:308`), por lo que a 1/8 suaviza en exceso.
+  `SWS_AREA` calcula el promedio exacto que espera el *supersampling*.
+- #5: a 60 fps con µs truncados, los saltos quedan en 1499, 1500 y 1501 ticks (cálculo sobre `FFEncoder.java:168`).
+- #8: recortar por metadatos no permite lados impares en 4:2:0. H.264 y HEVC recortan en múltiplos de 2 píxeles en
+  4:2:0 (inferencia a partir de las especificaciones: `CropUnitX = SubWidthC`).
+- #9: el muxer de MP4 lee 360 y estéreo de `codecpar->coded_side_data` del flujo (no de los frames) y en modo MP4 exige
+  `strict_std_compliance` en `unofficial` (`libavformat/movenc.c:3259-3273`). MKV los lee del mismo modo.
 
-### B.2 Reproductores dentro de un replay o un render (base de §5.4)
+### B.2 Reproductores dentro de una repetición o render (base de §5.4)
 
-| # | Lo que hace WATERMeDIA hoy | Lo que hace ReplayMod |
+| # | Comportamiento actual de WATERMeDIA | Comportamiento de ReplayMod |
 |---|---|---|
-| 14 | Los reproductores avanzan con `nowMs()` (`MediaPlayer.java:1016`). El modo seguidor corrige con `seekQuick` pasada la tolerancia (1 s por defecto, `tolerance(ms)` la cambia), sin ajustar velocidad | El host maneja el tiempo: velocidad 0..N, pausa y saltos atrás que reinician el mundo (`FullReplaySender.java:1039`) |
-| 15 | `FFMediaPlayer` descarta frames atrasados más de `skipThresholdMs` (5 duraciones de frame, `MasterClock.java:407`) y nunca hace esperar al render | Un render avanza 1 / fps de juego por frame de salida sin importar el reloj de pared. Enciende FREX "Flawless Frames" en cada render |
-| 16 | El audio de `ALEngine` no sigue las categorías de sonido de Minecraft | Silencia todas las categorías menos MASTER durante el render (`VideoRenderer.java:394`) |
+| 14 | Los reproductores avanzan con `nowMs()` (`MediaPlayer.java:1023`). El modo seguidor corrige con `seekQuick` pasada la tolerancia (1 s por defecto, configurable con `tolerance(ms)`), sin ajustar velocidad | El host gobierna el tiempo: velocidad `0..N`, pausa y saltos atrás que reinician el mundo (`FullReplaySender.java:1039`) |
+| 15 | `FFMediaPlayer` descarta frames con retraso superior a `skipThresholdMs` (5 duraciones de frame, `MasterClock.java:407`) y nunca hace esperar al render | El render avanza `1 / fps` de juego por frame de salida sin depender del reloj de pared. Activa FREX «Flawless Frames» en cada render |
+| 16 | El audio de `ALEngine` no sigue las categorías de sonido de Minecraft | Silencia todas las categorías salvo MASTER durante el render (`VideoRenderer.java:394`) |
 
-FREX y las categorías de sonido son de Minecraft, así que no entran al core. §5.4 cubre lo mismo para cualquier host.
+FREX y las categorías de sonido son propios de Minecraft, por lo que quedan fuera del core; §5.4 cubre el problema de
+forma agnóstica para cualquier host.
 
 ### B.3 Adopción (por qué ReplayMod declinó)
 
-- #17: al publicar, `gradle/common.gradle:70` escribe en el `fabric.mod.json` del core cada versión de
-  `minecraftversions` como coincidencia exacta (1.18.2, 1.19.2, 1.20.1, 1.21.1, 1.21.11, 26.1.2, 26.2 y 26.3). Fabric no
-  carga WATERMeDIA en ninguna otra, por ejemplo 1.20.4. ReplayMod publica unas 37 versiones, así que ni como
-  dependencia opcional encaja. CODE-MAP §4 marca la coincidencia exacta del core como deliberada, así que no lo
-  pregunto.
-- #18: WATERMeDIA pide Java 17 y Minecraft 1.18.2. El código principal de ReplayMod es 1.16.4 en Java 8 y soporta de
-  1.8.9 a 1.17.1, así que mantendría dos encoders.
-- #19: el Javadoc de `CodecsAPI` dice que `encoder` es experimental y que los mods no lo usen aún (`CodecsAPI.java:57`).
-  La licencia DPS (no comercial) junto a la GPL-3.0 de ReplayMod es una pregunta que upstream haría. No es consejo legal.
+- #17: al publicar, `gradle/common.gradle:70` escribe cada versión de `minecraftversions` en el `fabric.mod.json` del
+  core como coincidencia exacta (1.18.2, 1.19.2, 1.20.1, 1.21.1, 1.21.11, 26.1.2, 26.2 y 26.3). Fabric no carga
+  WATERMeDIA en ninguna otra (p. ej., 1.20.4). ReplayMod publica unas 37 versiones, por lo que no encaja ni como
+  dependencia opcional. `CODE-MAP.md` §4 documenta la coincidencia exacta como deliberada, así que no se replantea aquí.
+- #18: WATERMeDIA exige Java 17 y Minecraft 1.18.2. La rama principal de ReplayMod sigue en 1.16.4 con Java 8 y da
+  soporte desde 1.8.9 hasta 1.17.1, lo que le obligaría a mantener dos encoders.
+- #19: el Javadoc de `CodecsAPI` marca `encoder` como experimental y desaconseja su uso por mods (`CodecsAPI.java:63`).
+  Además, la compatibilidad entre la licencia DPS (no comercial) y la GPL-3.0 de ReplayMod sería una cuestión que
+  *upstream* evaluaría (no constituye asesoramiento legal).
 
 ## Anexo C: observaciones y respuestas del owner, textuales
 
