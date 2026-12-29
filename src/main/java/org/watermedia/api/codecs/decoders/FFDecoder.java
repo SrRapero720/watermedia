@@ -9,6 +9,7 @@ import org.bytedeco.javacpp.PointerPointer;
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.network.NetworkAPI;
+import org.watermedia.integration.YoutubeFormats;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.SampleType;
 import org.watermedia.api.util.Track;
@@ -264,8 +265,8 @@ public final class FFDecoder {
             this.generation = generation;
             this.shifted = false;
             // A READER BLOCKED ON THE NETWORK IS CUT SHORT INSTEAD OF WAITED FOR
-            if (this.main.live) this.main.interrupt.put(1);
-            if (this.track.live) this.track.interrupt.put(1);
+            if (this.main.live) org.watermedia.integration.peer.NativeIO.interrupt(this.main.interrupt, 1, this.uri);
+            if (this.track.live) org.watermedia.integration.peer.NativeIO.interrupt(this.track.interrupt, 1, this.uri);
             this.control.notifyAll();
             return generation;
         }
@@ -459,6 +460,7 @@ public final class FFDecoder {
         // hls.c WAITS FOR THE REPLY OF THE NEXT SEGMENT BEFORE IT READS THE CURRENT ONE, SO ASKING AHEAD ONLY STARVES THE PLAYBACK
         av_dict_set(options, "http_multiple", "0", 0);
         av_dict_set(options, "rtsp_transport", "tcp", 0);
+        org.watermedia.integration.peer.NativeIO.options(options, input);
     }
 
     /** Returns a video decoder that emits frames without an accelerator, or {@code fallback} when the codec's default already does. */
@@ -477,6 +479,15 @@ public final class FFDecoder {
     // INTERNAL API
     // OPENS THE SEPARATE AUDIO TRACK AND PICKS ITS STREAM (SEE audioIndex); FALSE WHEN IT CANNOT PLAY OR AN ABORT CUT THE OPEN SHORT
     boolean initAudioTrack(final Track track, final int stream, final String language) {
+        if (this.initAudioTrackInput(track, stream, language)) return true;
+        for (final Track alternate: YoutubeFormats.alternatives(track)) {
+            if (this.aborted) break;
+            if (this.initAudioTrackInput(alternate, stream, language)) return true;
+        }
+        return false;
+    }
+
+    private boolean initAudioTrackInput(final Track track, final int stream, final String language) {
         final URI trackUri = track.uri();
         if (trackUri == null) {
             LOGGER.error(IT, DataTool.errCode(WaterMedia.ERR_FFDECODER_TRACK_NO_URI) + "Failed to open audio track {} due to missing URI", track.name());
@@ -491,7 +502,7 @@ public final class FFDecoder {
         final AVDictionary trackOptions = new AVDictionary();
 
         try {
-            inputOptions(trackOptions, trackUri, this.headers);
+            inputOptions(trackOptions, trackUri, YoutubeFormats.forUri(trackUri, this.headers));
 
             if (avformat.avformat_open_input(this.trackFormatContext, trackUrl, null, trackOptions) < 0) {
                 if (!this.aborted) LOGGER.error(IT, DataTool.errCode(WaterMedia.ERR_FFDECODER_TRACK_OPEN) + "Failed to open audio track input: {}", trackUrl);
@@ -1236,7 +1247,7 @@ public final class FFDecoder {
     private boolean openInput(final String url) {
         final AVDictionary options = new AVDictionary();
         try {
-            inputOptions(options, this.uri, this.headers);
+            inputOptions(options, this.uri, YoutubeFormats.forUri(this.uri, this.headers));
 
             final int ret = avformat.avformat_open_input(this.formatContext, url, null, options);
             if (ret < 0) {

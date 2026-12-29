@@ -226,6 +226,7 @@ public sealed class YtDlpPlatform implements Platform permits YouTubePlatform {
     // HELPERS
 
     private Result single(final JsonObject media) throws PlatformException {
+        org.watermedia.integration.YoutubeFormats.capture(media);
         // RESPECT THE MATURE-CONTENT GATE (yt-dlp REPORTS age_limit; >=18 IS AGE-RESTRICTED)
         if (intOr(media, "age_limit", 0) >= 18 && !WaterMediaConfig.platforms.allowMatureContent)
             throw new MatureContentException(this.name(), DataTool.errCode(WaterMedia.ERR_YTDLP_MATURE) + "Failed to resolve " + str(media, "webpage_url") + " due to age restriction");

@@ -894,10 +894,10 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
                     // MAY DIVERGE (BAD LATCH, MIXED VARIANTS) AND WOULD REPLAY IT FOREVER
                     if (current == Status.ENDED) {
                         final long end = this.duration() > 0 ? this.duration() : authority.duration();
-                        go = end > 0 && authorityTime(heard, 0L) < Math.max(end - this.toleranceMs, this.toleranceMs);
+                        go = end > 0 && authorityTime(heard, 0L) < Math.max(end - org.watermedia.integration.Sync.tolerance(this), org.watermedia.integration.Sync.tolerance(this));
                     } else {
                         go = authority.repeat() || authority.duration() <= 0
-                                || authority.duration() - authorityTime(heard, 0L) > this.toleranceMs;
+                                || authority.duration() - authorityTime(heard, 0L) > org.watermedia.integration.Sync.tolerance(this);
                     }
                     if (!this.startIssued && go) {
                         this.startIssued = true; // BEFORE THE START, WHICH MAY WAKE THE PLAYER RIGHT AWAY
@@ -930,7 +930,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         // REPEAT AND RATE ARE SESSION STATE; NO TIME AUTHORITY ON LIVE SOURCES, AND NO CORRECTION
         // WHILE THE LOCAL PIPELINE IS STILL CATCHING UP
         if (this.repeat() != authority.repeat()) this.repeat(authority.repeat());
-        if (this.speed() != authority.speed()) this.speed(authority.speed());
+        if (this.speed() != org.watermedia.integration.Sync.speed(authority, this)) this.speed(org.watermedia.integration.Sync.speed(authority, this));
         if (authority.live() || authority.duration() <= 0) return;
         // THE STAMP IS READ BEFORE THE STATUS: A SEEK TAKEN IN BETWEEN SHOWS UP AS BUFFERING, NEVER AS A LANDING
         final long seek = this.seekNanos;
@@ -960,7 +960,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         // RUNNING SLOW, AND A CLIENT ONLY FALLS BEHIND A BARE CLOCK. BEHIND IT, THE PLAYER CATCHES UP (guide KEEPS THE LANDING ON THE
         // SESSION). AHEAD OF IT, ONLY A SEEK GOES BACK, AIMED AT WHERE THE SESSION WILL BE WHEN IT LANDS
         final long drift = this.drift(heard);
-        if (Math.abs(drift) <= this.toleranceMs || now - this.landedNanos < SEEK_COOLDOWN_NS) return;
+        if (Math.abs(drift) <= org.watermedia.integration.Sync.tolerance(this) || now - this.landedNanos < org.watermedia.integration.Sync.cooldown(this)) return;
         this.landedNanos = now;
         if (!(drift > 0 ? this.catchUp(authorityTime(heard, 0L)) : this.seekQuick(authorityTime(heard, this.latencyMs)))) return;
 
@@ -970,7 +970,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         if (this.corrections == CHAIN_WARN_SEEKS && !this.chainWarned) {
             this.chainWarned = true;
             LOGGER.warn(IT, "Sync keeps correcting {}: {} seeks in a row missed the {}ms tolerance, the last one took {}ms and left a drift of {}ms",
-                    this.mrl != null ? this.mrl.uri() : this.getClass().getSimpleName(), this.corrections - 1, this.toleranceMs, this.latencyMs, drift);
+                    this.mrl != null ? this.mrl.uri() : this.getClass().getSimpleName(), this.corrections - 1, org.watermedia.integration.Sync.tolerance(this), this.latencyMs, drift);
         }
     }
 
