@@ -112,6 +112,7 @@ public final class NetworkAPI extends WaterMedia.Module {
     // INTERNAL API
     @Override
     protected void start(final String name, final Path tmp, final Path cwd, final boolean clientSide) {
+        if (clientSide) org.watermedia.integration.peer.PeerShare.initialize();
         uploads = Executors.newFixedThreadPool(UPLOAD_THREADS, ThreadTool.workerFactory("NetworkAPI-Upload", Thread.NORM_PRIORITY));
         if (!enable(clientSide, WaterMediaConfig.network.server)) return;
         try {
@@ -244,7 +245,7 @@ public final class NetworkAPI extends WaterMedia.Module {
         /** Server-assigned ID, null until the upload completes. */
         public String id() { return this.id; }
         /** The {@code water://remote/<id>} address of the uploaded file, null until the upload completes. */
-        public URI uri() { return this.complete ? URI.create(PROTOCOL_WATER + "://" + WaterPlatform.HOST_REMOTE + "/" + this.id) : null; }
+        public URI uri() { if (this.complete && org.watermedia.integration.peer.PeerShare.isPeer(this.id)) return URI.create(this.id); return this.complete ? URI.create(PROTOCOL_WATER + "://" + WaterPlatform.HOST_REMOTE + "/" + this.id) : null; }
         /** Whether the server accepted the upload and assigned its ID. */
         public boolean completed() { return this.complete; }
         /** Whether the upload ended without completing, cancellation included. */

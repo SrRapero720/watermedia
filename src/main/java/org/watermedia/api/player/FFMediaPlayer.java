@@ -312,7 +312,7 @@ public final class FFMediaPlayer extends MediaPlayer {
 
     @Override
     public boolean seekQuick(final long timeMs) {
-        return this.requestClampedSeek(timeMs, false, false);
+        return this.requestClampedSeek(timeMs, org.watermedia.integration.Sync.precise(this, timeMs), false);
     }
 
     // FRAME STEPPING IS A PAUSED-ONLY CONTROL ON EVERY PLAYER
@@ -399,6 +399,7 @@ public final class FFMediaPlayer extends MediaPlayer {
         final AudioTrack playing = this.audioTrack;
         final AudioTrack current = pick == null || pick.provisional() && playing != null && playing.track() == pick.track() ? playing : pick;
         if (entry == null || current != null && current.track() == entry.track() && current.stream() == entry.stream()) return false;
+        PersonalAudio.remember(this, entry);
         this.audioPick = entry;
         // A RUNNING PIPELINE SWITCHES ON ITS LOOP; ANY OTHER PLAYS THE PICK FROM ITS NEXT START
         final Thread lifecycle = this.lifecycleThread;
@@ -469,7 +470,10 @@ public final class FFMediaPlayer extends MediaPlayer {
 
     // BEHIND THE SESSION, WHAT WAS ALREADY READ MAY REACH IT: THE CONSUMPTION LOOP DROPS UP TO THERE, OR SEEKS WHEN IT DOES NOT REACH
     @Override
-    boolean catchUp(final long ms) { return this.requestClampedSeek(ms, false, true); }
+    boolean catchUp(final long ms) {
+        final boolean precise = org.watermedia.integration.Sync.precise(this, ms);
+        return this.requestClampedSeek(ms, precise, !precise);
+    }
 
     // READ BY THE CONSUMPTION LOOP WHILE A SEEK HAS NOT LANDED
     @Override
@@ -660,7 +664,7 @@ public final class FFMediaPlayer extends MediaPlayer {
                     .clear();
 
             // ENGINE FULL: ITS BUFFER POOL IS THE BACKPRESSURE; STOP UNTIL IT FREES SLOTS
-            if (!this.sfx.upload(audioData)) {
+            if (!PersonalAudio.upload(this.sfx, audioData, this)) {
                 // RE-ASSERT PLAY EVEN ON FAILURE: A STALE MAINTENANCE pause() RACING A RESUME WOULD
                 // OTHERWISE DEADLOCK: A PAUSED ENGINE NEVER FREES BUFFERS, SO UPLOADS FAIL FOREVER
                 if (!this.clock.pauseRequested()) this.sfx.play();
@@ -682,7 +686,8 @@ public final class FFMediaPlayer extends MediaPlayer {
 
     // LIFECYCLE (SUPERVISOR THREAD). paused LATCHES THE startPaused() INTENT; seekMs >= 0 IS THE POSITION A
     // RESTART FROM ENDED/STOPPED RESUMES AT (PAUSED), -1 STARTS FROM THE BEGINNING
-    private void lifecycle(final boolean paused, final long seekMs) {
+    private void lifecycle(final boolean paused, long seekMs) {
+        seekMs = org.watermedia.integration.YoutubeStartPolicy.target(this, seekMs);
         final long started = System.nanoTime();
         long slowCount = 0;
         long slowWorstMs = 0;
@@ -1215,7 +1220,7 @@ public final class FFMediaPlayer extends MediaPlayer {
         final URI uri = this.source.uri(this.quality);
         super.quality(this.source.qualityOf(uri));
         LOGGER.debug(IT, "Resolved quality {}", this.quality);
-        final AudioTrack pick = this.audioPick;
+        final AudioTrack pick = PersonalAudio.restore(this.audioPick, this);
         final FFDecoder.AudioChoice audio = this.sfx == null ? null : pick == null
                 ? new FFDecoder.AudioChoice(this.source.audioTracks(), FFDecoder.AudioChoice.AUTO, -1, this.audioLanguage())
                 : new FFDecoder.AudioChoice(this.source.audioTracks(), pick.track(), pick.stream(), pick.lang() != null ? pick.lang() : this.audioLanguage());

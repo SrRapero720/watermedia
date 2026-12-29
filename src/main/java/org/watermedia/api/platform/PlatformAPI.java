@@ -219,6 +219,7 @@ public final class PlatformAPI {
      */
     public static Platform.Resolution fetch(final URI uri) throws PlatformException {
         if (uri == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PLATFORMAPI_URI_NULL) + "Failed to resolve the URI due to null URI");
+        if (org.watermedia.integration.peer.PeerShare.isPeer(uri)) return org.watermedia.integration.peer.PeerPlatform.fetch(uri);
         for (final Platform platform: probeOrder()) {
             final Platform.Resolution data;
             try {
