@@ -1,9 +1,8 @@
 package org.watermedia.bootstrap.app.screen;
 
-import org.watermedia.api.codecs.AudioCodec;
-import org.watermedia.api.codecs.Container;
-import org.watermedia.api.codecs.VideoCodec;
-import org.watermedia.api.codecs.encoders.FFTranscoder;
+import org.watermedia.api.codecs.Codec;
+import org.watermedia.api.codecs.MediaInfo;
+import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.util.MathUtil;
 import org.watermedia.api.util.MediaQuality;
 import org.watermedia.bootstrap.app.MediaDownloader;
@@ -28,6 +27,7 @@ import java.awt.Color;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.function.IntConsumer;
 
 /**
@@ -46,10 +46,10 @@ public final class DownloadDialog extends Group<DownloadDialog> {
     private static final int SECTION_GAP = 14;
     // VIDEO CODEC CELLS: THE SOURCE'S TRACK AS IT COMES FIRST, AND AV2 SHOWN LOCKED UNTIL THE NATIVES BRING AN ENCODER FOR IT
     private static final String[] VIDEO_LABELS = { "SRC", "H264", "H265", "AV1", "AV2", "VP9" };
-    private static final VideoCodec[] VIDEO_CELLS = { null, VideoCodec.H264, VideoCodec.HEVC, VideoCodec.AV1, null, VideoCodec.VP9 };
+    private static final String[] VIDEO_CELLS = { null, Codec.H264, Codec.HEVC, Codec.AV1, null, Codec.VP9 };
     private static final int AV2_CELL = 4;
     private static final String[] AUDIO_LABELS = { "SRC", "AAC", "OPUS", "MP3", "FLAC" };
-    private static final AudioCodec[] AUDIO_CELLS = { null, AudioCodec.AAC, AudioCodec.OPUS, AudioCodec.MP3, AudioCodec.FLAC };
+    private static final String[] AUDIO_CELLS = { null, Codec.AAC, Codec.OPUS, Codec.MP3, Codec.FLAC };
 
     private final Dialog dialog;
     private final ParentScroll options;
@@ -110,7 +110,7 @@ public final class DownloadDialog extends Group<DownloadDialog> {
         });
         // THE EFFORT AND THE ENCODER CHANGE NO OTHER PICK, SO A PRESET STAYS ON
         this.efforts.onPick(i -> {
-            this.ctx.download.effort = FFTranscoder.Effort.values()[i];
+            this.ctx.download.effort = MediaDownloader.Effort.values()[i];
             this.ctx.sound.play();
         });
         this.encoders.onPick(i -> {
@@ -218,37 +218,37 @@ public final class DownloadDialog extends Group<DownloadDialog> {
             this.presets.cells(download.youtube ? "FROM YOUTUBE" : "FROM SOURCE", "BEST COMPATIBILITY", "BEST AUDIO");
         }
 
-        final FFTranscoder.Info info = download.info();
-        final FFTranscoder.VideoInfo picture = download.picture();
-        final FFTranscoder.AudioInfo sound = download.sound();
+        final MediaInfo info = download.info();
+        final MediaInfo.Track picture = download.picture();
+        final MediaInfo.Track sound = download.sound();
         final boolean known = info != null && !download.probing();
-        final boolean carriesVideo = !download.container.video().isEmpty();
+        final boolean carriesVideo = MediaDownloader.pictures(download.container);
         final boolean encodes = download.videoOn() && download.video != null;
 
         // AN AUDIO CONTAINER IS LOCKED FOR A SOURCE WITHOUT SOUND
         for (int i = 0; i < MediaDownloader.CONTAINERS.length; i++) {
-            final Container container = MediaDownloader.CONTAINERS[i];
-            this.containers.locked(i, known && sound == null && container.video().isEmpty());
-            if (container == download.container) this.containers.picked(i);
+            final Muldex container = MediaDownloader.CONTAINERS[i];
+            this.containers.locked(i, known && sound == null && !MediaDownloader.pictures(container));
+            if (container.equals(download.container)) this.containers.picked(i);
         }
         for (int i = 0; i < download.qualities.length; i++) if (download.qualities[i] == download.quality) this.resolutions.picked(i);
         this.resolutionHead.count(picture != null ? picture.width() + "x" + picture.height() : "");
 
         this.videoSection.visible(carriesVideo);
-        this.videoHead.count(picture != null ? "SOURCE " + picture.name().toUpperCase(Locale.ROOT) : "");
+        this.videoHead.count(picture != null ? "SOURCE " + MediaDownloader.codecName(picture).toUpperCase(Locale.ROOT) : "");
         for (int i = 0; i < VIDEO_CELLS.length; i++) {
-            this.videoCodecs.locked(i, i == AV2_CELL || (known && picture == null) || !download.allowed(VIDEO_CELLS[i]));
-            if (i != AV2_CELL && VIDEO_CELLS[i] == download.video) this.videoCodecs.picked(i);
+            this.videoCodecs.locked(i, i == AV2_CELL || (known && picture == null) || !download.videoAllowed(VIDEO_CELLS[i]));
+            if (i != AV2_CELL && Objects.equals(VIDEO_CELLS[i], download.video)) this.videoCodecs.picked(i);
         }
-        this.audioHead.count(sound != null ? "SOURCE " + sound.name().toUpperCase(Locale.ROOT) + " " + sound.channels() + "CH" : "");
+        this.audioHead.count(sound != null ? "SOURCE " + MediaDownloader.codecName(sound).toUpperCase(Locale.ROOT) + " " + sound.channels() + "CH" : "");
         for (int i = 0; i < AUDIO_CELLS.length; i++) {
-            this.audioCodecs.locked(i, (known && sound == null) || !download.allowed(AUDIO_CELLS[i]));
-            if (AUDIO_CELLS[i] == download.audio) this.audioCodecs.picked(i);
+            this.audioCodecs.locked(i, (known && sound == null) || !download.audioAllowed(AUDIO_CELLS[i]));
+            if (Objects.equals(AUDIO_CELLS[i], download.audio)) this.audioCodecs.picked(i);
         }
 
         // A SLIDER ONLY MOVES FOR A TRACK THAT IS ENCODED AGAIN WITH A BITRATE: A COPY KEEPS THE SOURCE'S AND FLAC HAS NONE
-        final boolean audioSlides = sound != null && download.audio != null && download.audio != AudioCodec.FLAC;
-        this.audioRateHead.count(sound == null ? "" : download.audio == AudioCodec.FLAC ? "LOSSLESS" : MediaDownloader.rate(download.audioBitrate()));
+        final boolean audioSlides = sound != null && download.audio != null && !download.audio.equals(Codec.FLAC);
+        this.audioRateHead.count(sound == null ? "" : Codec.FLAC.equals(download.audio) ? "LOSSLESS" : MediaDownloader.rate(download.audioBitrate()));
         this.audioRate.enabled(audioSlides).accent(audioSlides ? AppTheme.NEON : AppTheme.TEXT_FAINT).value(audioSlides ? download.audioRate : 1f);
         this.videoRateSection.visible(carriesVideo);
         this.videoRateHead.count(picture == null ? "" : MediaDownloader.rate(download.videoBitrate()));

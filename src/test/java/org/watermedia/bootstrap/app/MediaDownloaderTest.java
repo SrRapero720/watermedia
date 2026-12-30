@@ -6,33 +6,44 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
-import org.watermedia.api.codecs.AudioCodec;
-import org.watermedia.api.codecs.Container;
-import org.watermedia.api.codecs.VideoCodec;
-import org.watermedia.api.codecs.encoders.FFTranscoder;
+import org.watermedia.api.codecs.Codec;
+import org.watermedia.api.codecs.CodecsAPI;
+import org.watermedia.api.codecs.Encoding;
+import org.watermedia.api.codecs.Frame;
+import org.watermedia.api.codecs.MediaInfo;
+import org.watermedia.api.codecs.Muldex;
+import org.watermedia.api.codecs.Muxer;
+import org.watermedia.api.codecs.Samples;
 import org.watermedia.api.player.MRL;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.MediaQuality;
 import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.Metadata;
+import org.watermedia.api.util.PixelFormat;
+import org.watermedia.api.util.SampleType;
 import org.watermedia.api.util.Track;
 import org.watermedia.natives.ffmpeg.global.avcodec;
 import org.watermedia.natives.ffmpeg.global.avutil;
-import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.MediaProbe;
 import org.watermedia.test.support.PlayerWait;
+import org.watermedia.tools.FFTool;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -98,6 +109,56 @@ public class MediaDownloaderTest {
     }
 
     @Nested
+    @DisplayName("Rules")
+    class Rules {
+
+        @Test
+        @DisplayName("A Vorbis track is only copied into Matroska, and any other codec into the containers that list it")
+        void copies() {
+            final MediaInfo.Track vorbis = MediaInfo.Track.audio(0, Codec.VORBIS, 48_000, 2), opus = MediaInfo.Track.audio(0, Codec.OPUS, 48_000, 2);
+            for (final Muldex container: MediaDownloader.CONTAINERS) {
+                assertEquals(container.equals(Muldex.MKV), MediaDownloader.copies(container, vorbis), "Vorbis into " + container);
+                assertEquals(container.codecs().contains(Codec.OPUS), MediaDownloader.copies(container, opus), "Opus into " + container);
+                assertEquals(container.equals(Muldex.MKV), MediaDownloader.copies(container, MediaInfo.Track.video(0, "MPEG2VIDEO", 16, 16, 25f)), "MPEG-2 into " + container);
+            }
+        }
+
+        @Test
+        @DisplayName("The dialog offers its codecs only where they fit, and three containers hold no picture")
+        void containers() {
+            for (final Muldex container: MediaDownloader.CONTAINERS)
+                assertEquals(!List.of(Muldex.MP3, Muldex.OGG, Muldex.M4A).contains(container), MediaDownloader.pictures(container), container.name());
+            final Map<Muldex, List<String>> carried = Map.of(Muldex.MP4, List.of(Codec.H264, Codec.HEVC, Codec.AV1, Codec.VP9, Codec.AAC, Codec.OPUS, Codec.MP3, Codec.FLAC),
+                    Muldex.MKV, List.of(Codec.H264, Codec.HEVC, Codec.AV1, Codec.VP9, Codec.AAC, Codec.OPUS, Codec.MP3, Codec.FLAC), Muldex.MOV, List.of(Codec.H264, Codec.HEVC, Codec.AAC),
+                    Muldex.MP3, List.of(Codec.MP3), Muldex.OGG, List.of(Codec.OPUS, Codec.FLAC), Muldex.M4A, List.of(Codec.AAC), Muldex.WEBM, List.of(Codec.AV1, Codec.VP9, Codec.OPUS));
+            final List<String> offered = Stream.concat(Arrays.stream(MediaDownloader.VIDEO_CODECS), Arrays.stream(MediaDownloader.AUDIO_CODECS)).toList();
+            for (final Muldex container: MediaDownloader.CONTAINERS)
+                assertEquals(carried.get(container), offered.stream().filter(container.codecs()::contains).toList(), container.name());
+        }
+
+        @Test
+        @DisplayName("Each level keeps its speed on the encoder of the codec")
+        void efforts() {
+            for (final String codec: new String[] { Codec.H264, Codec.AV1, Codec.HEVC }) assertEquals(List.of(Encoding.Effort.VERYFAST, Encoding.Effort.MEDIUM, Encoding.Effort.SLOW), levels(codec, true), codec + " on the GPU");
+            assertEquals(List.of(Encoding.Effort.VERYFAST, Encoding.Effort.MEDIUM, Encoding.Effort.SLOW), levels(Codec.H264, false), "x264");
+            for (final boolean hardware: new boolean[] { false, true }) assertEquals(List.of(Encoding.Effort.SUPERFAST, Encoding.Effort.VERYFAST, Encoding.Effort.SLOW), levels(Codec.VP9, hardware), "VP9");
+            assertEquals(List.of(Encoding.Effort.SUPERFAST, Encoding.Effort.VERYFAST, Encoding.Effort.SLOW), levels(Codec.AV1, false), "SVT-AV1");
+        }
+
+        @Test
+        @DisplayName("HEVC takes the faster names of kvazaar where it is the software encoder")
+        void kvazaar() {
+            assumeTrue(MediaBootstrap.ffmpegAvailable(), "FFmpeg natives unavailable");
+            final boolean x265 = !FFTool.isNull(avcodec.avcodec_find_encoder_by_name("libx265"));
+            assertEquals(x265 ? List.of(Encoding.Effort.VERYFAST, Encoding.Effort.MEDIUM, Encoding.Effort.SLOW) : List.of(Encoding.Effort.ULTRAFAST, Encoding.Effort.VERYFAST, Encoding.Effort.FAST), levels(Codec.HEVC, false));
+        }
+
+        private static List<Encoding.Effort> levels(final String codec, final boolean hardware) {
+            return Arrays.stream(MediaDownloader.Effort.values()).map(level -> MediaDownloader.effort(codec, level, hardware)).toList();
+        }
+    }
+
+    @Nested
     @TestInstance(TestInstance.Lifecycle.PER_CLASS)
     @DisplayName("Dialog")
     class DialogFlow {
@@ -112,9 +173,40 @@ public class MediaDownloaderTest {
             this.muxed = directory.resolve("muxed.mp4");
             this.picture = directory.resolve("picture.webm");
             this.sound = directory.resolve("sound.ogg");
-            Fixtures.clip(this.muxed, Container.MP4, VideoCodec.H264, AudioCodec.AAC, WIDTH, HEIGHT, FPS, SECONDS);
-            Fixtures.clip(this.picture, Container.WEBM, VideoCodec.VP9, null, WIDTH, HEIGHT, FPS, SECONDS);
-            Fixtures.clip(this.sound, Container.OGG, null, AudioCodec.OPUS, WIDTH, HEIGHT, FPS, SECONDS);
+            clip(this.muxed, Muldex.MP4, Codec.H264, Codec.AAC);
+            clip(this.picture, Muldex.WEBM, Codec.VP9, null);
+            clip(this.sound, Muldex.OGG, null, Codec.OPUS);
+        }
+
+        // A MOVING BGRA GRADIENT AND A 440 Hz STEREO TONE, A NULL CODEC LEAVING ITS TRACK OUT
+        private static void clip(final Path file, final Muldex muldex, final String video, final String audio) throws IOException {
+            try (final Muxer muxer = CodecsAPI.muxer(muldex, file)) {
+                if (video != null) muxer.video(WIDTH, HEIGHT, FPS, video);
+                if (audio != null) muxer.audio(48_000, 2, audio);
+                for (int f = 0; f < SECONDS * FPS; f++) {
+                    if (video != null) {
+                        final ByteBuffer pixels = ByteBuffer.allocateDirect(WIDTH * HEIGHT * 4);
+                        for (int y = 0; y < HEIGHT; y++) for (int x = 0; x < WIDTH; x++) pixels.put((byte) (x + f * 4)).put((byte) (y + f * 4)).put((byte) (x + y + f * 8)).put((byte) 0xFF);
+                        muxer.frame(Frame.of(pixels.flip(), WIDTH, HEIGHT, PixelFormat.BGRA));
+                    }
+                    if (audio == null) continue;
+                    final ByteBuffer pcm = ByteBuffer.allocateDirect(48_000 / FPS * 4).order(ByteOrder.LITTLE_ENDIAN);
+                    for (int s = 0; s < 48_000 / FPS; s++) {
+                        final short value = (short) (8_000 * Math.sin(2 * Math.PI * 440 * (f * 48_000L / FPS + s) / 48_000.0));
+                        pcm.putShort(value).putShort(value);
+                    }
+                    muxer.samples(Samples.of(pcm.flip(), SampleType.S16, 2, 48_000));
+                }
+            }
+        }
+
+        // ONE SECOND OF STEREO SILENCE AS A PCM WAV
+        private static Path wav(final Path file, final int bits) throws IOException {
+            final int frame = 2 * bits / 8, size = 48_000 * frame;
+            final ByteBuffer wav = ByteBuffer.allocate(44 + size).order(ByteOrder.LITTLE_ENDIAN);
+            wav.put("RIFF".getBytes(StandardCharsets.US_ASCII)).putInt(36 + size).put("WAVEfmt ".getBytes(StandardCharsets.US_ASCII)).putInt(16).putShort((short) 1).putShort((short) 2)
+                    .putInt(48_000).putInt(48_000 * frame).putShort((short) frame).putShort((short) bits).put("data".getBytes(StandardCharsets.US_ASCII)).putInt(size);
+            return Files.write(file, wav.array());
         }
 
         // A DIALOG OPENED ON A SOURCE OF THE GIVEN FILES, WITH ITS PROBES LANDED
@@ -137,11 +229,11 @@ public class MediaDownloaderTest {
             final MediaDownloader downloader = this.opened(new Loop(), folder, this.muxed, null);
             assertTrue(downloader.youtube, "a YouTube link");
             assertEquals(MediaDownloader.Preset.SOURCE, downloader.preset, "the source preset");
-            assertEquals(Container.MP4, downloader.container, "H.264 and AAC fit MP4");
+            assertEquals(Muldex.MP4, downloader.container, "H.264 and AAC fit MP4");
             assertNull(downloader.video, "the video is copied");
             assertNull(downloader.audio, "the audio is copied");
-            assertEquals(VideoCodec.H264, downloader.picture().codec(), "the probed video");
-            assertEquals(AudioCodec.AAC, downloader.sound().codec(), "the probed audio");
+            assertEquals(Codec.H264, downloader.picture().codec(), "the probed video");
+            assertEquals(Codec.AAC, downloader.sound().codec(), "the probed audio");
             assertTrue(downloader.ready(), "ready to download");
 
             // COPIED TRACKS WEIGH WHAT THE SOURCE WEIGHS
@@ -154,9 +246,9 @@ public class MediaDownloaderTest {
         @DisplayName("A separate audio track gives the sound, and the source preset falls to the container that carries both codecs")
         void separateTrack(@TempDir final Path folder) {
             final MediaDownloader downloader = this.opened(new Loop(), folder, this.picture, this.sound);
-            assertEquals(VideoCodec.VP9, downloader.picture().codec(), "the video of the resolution");
-            assertEquals(AudioCodec.OPUS, downloader.sound().codec(), "the audio of the track");
-            assertEquals(Container.WEBM, downloader.container, "VP9 and Opus go to the container they were born in");
+            assertEquals(Codec.VP9, downloader.picture().codec(), "the video of the resolution");
+            assertEquals(Codec.OPUS, downloader.sound().codec(), "the audio of the track");
+            assertEquals(Muldex.WEBM, downloader.container, "VP9 and Opus go to the container they were born in");
         }
 
         @Test
@@ -164,31 +256,31 @@ public class MediaDownloaderTest {
         void containerRules(@TempDir final Path folder) {
             final MediaDownloader downloader = this.opened(new Loop(), folder, this.muxed, null);
 
-            downloader.container = Container.WEBM;
+            downloader.container = Muldex.WEBM;
             downloader.changed();
             assertNull(downloader.preset, "a pick leaves the preset");
-            assertFalse(downloader.allowed((VideoCodec) null), "WebM cannot take H.264 as it comes");
-            assertEquals(VideoCodec.VP9, downloader.video, "the most played codec it carries");
-            assertEquals(AudioCodec.OPUS, downloader.audio, "its only audio codec");
+            assertFalse(downloader.videoAllowed(null), "WebM cannot take H.264 as it comes");
+            assertEquals(Codec.VP9, downloader.video, "the most played codec it carries");
+            assertEquals(Codec.OPUS, downloader.audio, "its only audio codec");
 
-            downloader.container = Container.MKV;
+            downloader.container = Muldex.MKV;
             downloader.video = null;
             downloader.audio = null;
             downloader.changed();
             assertNull(downloader.video, "Matroska takes any track as it comes");
             assertNull(downloader.audio, "Matroska takes any track as it comes");
 
-            downloader.container = Container.MP3;
+            downloader.container = Muldex.MP3;
             downloader.changed();
             assertFalse(downloader.videoOn(), "MP3 carries no video");
-            assertEquals(AudioCodec.MP3, downloader.audio, "AAC turns into MP3");
+            assertEquals(Codec.MP3, downloader.audio, "AAC turns into MP3");
             assertTrue(downloader.ready(), "the sound alone downloads");
 
-            downloader.container = Container.MP4;
-            downloader.video = VideoCodec.VP9;
+            downloader.container = Muldex.MP4;
+            downloader.video = Codec.VP9;
             downloader.fps = 60;
             downloader.changed();
-            assertEquals(VideoCodec.VP9, downloader.video, "a codec the container carries stays");
+            assertEquals(Codec.VP9, downloader.video, "a codec the container carries stays");
             assertEquals(0, downloader.fps, "a limit above the source's 30 fps limits nothing");
             downloader.fps = 24;
             downloader.changed();
@@ -201,13 +293,13 @@ public class MediaDownloaderTest {
             final MediaDownloader downloader = this.opened(new Loop(), folder, this.picture, this.sound);
 
             downloader.preset(MediaDownloader.Preset.COMPATIBILITY);
-            assertEquals(Container.MP4, downloader.container, "MP4");
-            assertEquals(VideoCodec.H264, downloader.video, "VP9 is encoded into H.264");
-            assertEquals(AudioCodec.AAC, downloader.audio, "Opus is encoded into AAC");
+            assertEquals(Muldex.MP4, downloader.container, "MP4");
+            assertEquals(Codec.H264, downloader.video, "VP9 is encoded into H.264");
+            assertEquals(Codec.AAC, downloader.audio, "Opus is encoded into AAC");
             assertEquals(MediaDownloader.Preset.COMPATIBILITY, downloader.preset, "the preset stays on");
 
             downloader.preset(MediaDownloader.Preset.AUDIO);
-            assertEquals(Container.OGG, downloader.container, "Ogg is the container of Opus");
+            assertEquals(Muldex.OGG, downloader.container, "Ogg is the container of Opus");
             assertNull(downloader.audio, "the sound is copied");
             assertFalse(downloader.videoOn(), "no video");
 
@@ -229,12 +321,12 @@ public class MediaDownloaderTest {
             assertTrue(loop.await(() -> !downloader.probing()), "the probe must land");
             assertNull(downloader.sound(), "no sound");
             assertEquals(MediaDownloader.Preset.SOURCE, downloader.preset, "the audio preset has nothing to keep");
-            assertEquals(Container.WEBM, downloader.container, "the container of its video");
+            assertEquals(Muldex.WEBM, downloader.container, "the container of its video");
             assertTrue(downloader.ready(), "the video alone downloads");
 
-            downloader.container = Container.MP3;
+            downloader.container = Muldex.MP3;
             downloader.changed();
-            assertEquals(Container.WEBM, downloader.container, "an audio container has nothing to carry");
+            assertEquals(Muldex.WEBM, downloader.container, "an audio container has nothing to carry");
             assertTrue(downloader.ready(), "still ready");
 
             downloader.cancel();
@@ -247,8 +339,8 @@ public class MediaDownloaderTest {
         @DisplayName("A slider moves an encoded track between its floor and the source's bitrate, never above it")
         void bitrates(@TempDir final Path folder) {
             final MediaDownloader downloader = this.opened(new Loop(), folder, this.muxed, null);
-            downloader.video = VideoCodec.HEVC;
-            downloader.audio = AudioCodec.OPUS;
+            downloader.video = Codec.HEVC;
+            downloader.audio = Codec.OPUS;
             downloader.changed();
             final long videoMax = downloader.videoMax();
             final long audioMax = downloader.audioMax();
@@ -268,8 +360,8 @@ public class MediaDownloaderTest {
             assertTrue(downloader.videoBitrate() <= videoMax, "half way stays under the source");
 
             // FLAC HAS NO BITRATE TO PICK: ITS SIZE COMES FROM THE PCM IT PACKS
-            downloader.container = Container.MKV;
-            downloader.audio = AudioCodec.FLAC;
+            downloader.container = Muldex.MKV;
+            downloader.audio = Codec.FLAC;
             downloader.changed();
             assertEquals(Math.round(48_000 * 2 * 16 * 0.6), downloader.audioBitrate(), "FLAC's usual share of 16-bit stereo at 48 kHz");
         }
@@ -279,7 +371,7 @@ public class MediaDownloaderTest {
         void downloads(@TempDir final Path folder) throws IOException {
             final Loop loop = new Loop();
             final MediaDownloader downloader = this.opened(loop, folder, this.picture, this.sound);
-            downloader.container = Container.MKV;
+            downloader.container = Muldex.MKV;
             downloader.changed();
             downloader.start();
             assertTrue(downloader.working, "the download runs");
@@ -322,11 +414,11 @@ public class MediaDownloaderTest {
         void remembersTheLastPicks(@TempDir final Path folder) {
             final Loop loop = new Loop();
             final MediaDownloader downloader = this.opened(loop, folder, this.picture, this.sound);
-            downloader.container = Container.WEBM;
+            downloader.container = Muldex.WEBM;
             downloader.videoRate = 0.5f;
             downloader.audioRate = 0.25f;
             downloader.changed();
-            downloader.effort = FFTranscoder.Effort.FAST;
+            downloader.effort = MediaDownloader.Effort.FAST;
             downloader.hardware = true;
             assertNull(downloader.video, "WebM takes VP9 as it comes");
             downloader.start();
@@ -341,17 +433,17 @@ public class MediaDownloaderTest {
             downloader.open(next, "next", null, null);
             assertTrue(loop.await(() -> !downloader.probing()), "the probe must land");
             assertNull(downloader.preset, "no preset was on, so none comes back");
-            assertEquals(Container.WEBM, downloader.container, "the container");
-            assertEquals(FFTranscoder.Effort.FAST, downloader.effort, "the effort");
+            assertEquals(Muldex.WEBM, downloader.container, "the container");
+            assertEquals(MediaDownloader.Effort.FAST, downloader.effort, "the effort");
             assertTrue(downloader.hardware, "the encoder");
             assertEquals(0.5f, downloader.videoRate, "the video slider");
             assertEquals(0.25f, downloader.audioRate, "the audio slider");
-            assertEquals(VideoCodec.VP9, downloader.video, "H.264 cannot be copied into WebM");
-            assertEquals(AudioCodec.OPUS, downloader.audio, "AAC cannot be copied into WebM");
+            assertEquals(Codec.VP9, downloader.video, "H.264 cannot be copied into WebM");
+            assertEquals(Codec.OPUS, downloader.audio, "AAC cannot be copied into WebM");
 
             // A DIALOG THAT NEVER STARTED A DOWNLOAD KEEPS OPENING ON THE SOURCE AS IT COMES
             final MediaDownloader fresh = this.opened(new Loop(), folder, this.muxed, null);
-            fresh.container = Container.MKV;
+            fresh.container = Muldex.MKV;
             fresh.changed();
             fresh.cancel();
             fresh.open(next, "next", null, null);
@@ -359,11 +451,110 @@ public class MediaDownloaderTest {
         }
 
         @Test
+        @DisplayName("Only 16-bit PCM is copied into MOV, any goes into Matroska, and the source keeps FFmpeg's own name")
+        void pcm(@TempDir final Path folder) throws IOException {
+            final MediaDownloader exact = this.opened(new Loop(), folder, wav(folder.resolve("s16.wav"), 16), null);
+            assertEquals("pcm_s16le", MediaDownloader.codecName(exact.sound()), "the name shown as the source's");
+            assertEquals(Muldex.M4A, exact.container, "the audio container without one for PCM");
+            assertEquals(Codec.AAC, exact.audio, "which only takes AAC");
+            exact.container = Muldex.MOV;
+            exact.audio = null;
+            exact.changed();
+            assertNull(exact.audio, "MOV takes 16-bit PCM as it comes");
+
+            final MediaDownloader deep = this.opened(new Loop(), folder, wav(folder.resolve("s24.wav"), 24), null);
+            assertEquals("pcm_s24le", MediaDownloader.codecName(deep.sound()), "the name shown as the source's");
+            deep.container = Muldex.MOV;
+            deep.audio = null;
+            deep.changed();
+            assertFalse(deep.audioAllowed(null), "24-bit PCM is no codec of MOV here");
+            assertEquals(Codec.AAC, deep.audio, "so it is encoded");
+            deep.container = Muldex.MKV;
+            deep.audio = null;
+            deep.changed();
+            assertNull(deep.audio, "Matroska takes any track as it comes");
+        }
+
+        @Test
+        @DisplayName("An encoded download gets the picked codecs, the frame rate limit and the tags, from the software encoder when no GPU one opens")
+        void encodes(@TempDir final Path folder) throws IOException {
+            final Loop loop = new Loop();
+            final MediaDownloader downloader = this.opened(loop, folder, this.muxed, null);
+            downloader.container = Muldex.MKV;
+            downloader.video = Codec.VP9;
+            downloader.audio = Codec.FLAC;
+            downloader.fps = 24;
+            downloader.videoRate = 0.5f;
+            downloader.effort = MediaDownloader.Effort.FAST;
+            downloader.hardware = true;
+            downloader.changed();
+            downloader.start();
+            assertTrue(loop.await(() -> !downloader.working), "the download must end");
+            assertNull(downloader.error, "the download must not fail");
+            assertNotNull(downloader.encoder, "the dialog names the encoder");
+            assertTrue(downloader.encoder.contains("vp9"), downloader.encoder);
+            assertEquals(1f, downloader.progress, "the whole media");
+
+            final MediaProbe written = MediaProbe.read(downloader.file);
+            assertEquals(avcodec.AV_CODEC_ID_VP9, written.track(avutil.AVMEDIA_TYPE_VIDEO).codec(), "the picked video codec");
+            assertEquals(avcodec.AV_CODEC_ID_FLAC, written.track(avutil.AVMEDIA_TYPE_AUDIO).codec(), "the picked audio codec");
+            assertEquals(24 * SECONDS, written.track(avutil.AVMEDIA_TYPE_VIDEO).packets(), 1, "24 frames a second out of 30");
+            final MediaInfo info = CodecsAPI.probe(downloader.file);
+            assertEquals("A: title?", info.metadata().title(), "the title");
+            assertEquals(List.of("An author"), info.metadata().authors(), "the author");
+        }
+
+        @Test
+        @DisplayName("Picking the source's own codec encodes it again at the lower bitrate instead of copying it")
+        void sameCodec(@TempDir final Path folder) throws IOException {
+            final Loop loop = new Loop();
+            final MediaDownloader downloader = this.opened(loop, folder, this.muxed, null);
+            downloader.video = Codec.H264;
+            downloader.videoRate = 0f;
+            downloader.changed();
+            downloader.start();
+            assertTrue(loop.await(() -> !downloader.working), "the download must end");
+            assertNull(downloader.error, "the download must not fail");
+            assertNotNull(downloader.encoder, "the video went through an encoder");
+        }
+
+        @Test
+        @DisplayName("An audio container gets the sound of the separate track alone")
+        void soundAlone(@TempDir final Path folder) throws IOException {
+            final Loop loop = new Loop();
+            final MediaDownloader downloader = this.opened(loop, folder, this.picture, this.sound);
+            downloader.preset(MediaDownloader.Preset.AUDIO);
+            downloader.start();
+            assertTrue(loop.await(() -> !downloader.working), "the download must end");
+            assertNull(downloader.error, "the download must not fail");
+            assertEquals(folder.resolve("A title.ogg"), downloader.file, "the extension of the container");
+            final MediaProbe written = MediaProbe.read(downloader.file);
+            assertEquals(1, written.tracks().size(), "the sound alone");
+            assertEquals(avcodec.AV_CODEC_ID_OPUS, written.tracks().get(0).codec(), "copied");
+        }
+
+        @Test
+        @DisplayName("A source without a picture is not opened again for the sound of its separate track")
+        void soundOfTheTrack(@TempDir final Path folder) throws IOException {
+            final Loop loop = new Loop();
+            final Path main = wav(folder.resolve("main.wav"), 16);
+            final MediaDownloader downloader = this.opened(loop, folder, main, this.sound);
+            downloader.container = Muldex.MKV;
+            downloader.audio = null;
+            downloader.changed();
+            Files.delete(main);
+            downloader.start();
+            assertTrue(loop.await(() -> !downloader.working), "the download must end");
+            assertNull(downloader.error, "only the track is read");
+            assertEquals(avcodec.AV_CODEC_ID_OPUS, MediaProbe.read(downloader.file).tracks().get(0).codec(), "its sound");
+        }
+
+        @Test
         @DisplayName("A cancel stops a running download and leaves no file, and one without a download hides the dialog")
         void cancels(@TempDir final Path folder) throws IOException {
             final Loop loop = new Loop();
             final MediaDownloader downloader = this.opened(loop, folder, this.muxed, null);
-            downloader.container = Container.WEBM;
+            downloader.container = Muldex.WEBM;
             downloader.changed();
             downloader.start();
             downloader.cancel();
