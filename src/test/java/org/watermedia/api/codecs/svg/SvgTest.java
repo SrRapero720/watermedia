@@ -127,7 +127,7 @@ public class SvgTest {
                     final LegacyImageData img;
                     try {
                         WaterMediaConfig.codecs.svg.maxSize = Math.max(w, h);
-                        img = CodecsAPI.decode(Fixtures.readAll(Fixtures.SVG_DIR.resolve(base + ".svg")));
+                        img = LegacyImageData.decode(Fixtures.readAll(Fixtures.SVG_DIR.resolve(base + ".svg")));
                     } finally {
                         WaterMediaConfig.codecs.svg.maxSize = previous;
                     }
@@ -160,7 +160,7 @@ public class SvgTest {
         @Test
         @DisplayName("rgb() with surrounding spaces parses to the right colour")
         void rgbWithSpacesParses() throws IOException {
-            final LegacyImageData img = CodecsAPI.decode(svg("0 0 10 10", "<rect width=\"10\" height=\"10\" fill=\"rgb( 200, 10, 10 )\"/>"));
+            final LegacyImageData img = LegacyImageData.decode(svg("0 0 10 10", "<rect width=\"10\" height=\"10\" fill=\"rgb( 200, 10, 10 )\"/>"));
             final int[] c = rgba(img, img.width() / 2, img.height() / 2);
             // MUST BE RED, NOT THE INHERITED BLACK FALLBACK A PARSE FAILURE WOULD PRODUCE
             assertTrue(c[0] > 150 && c[1] < 70 && c[2] < 70, "expected red, got " + Arrays.toString(c));
@@ -169,14 +169,14 @@ public class SvgTest {
         @Test
         @DisplayName("hsl(120, 100%, 50%) parses to green")
         void hslColor() throws IOException {
-            final int[] c = rgba(CodecsAPI.decode(svg("0 0 10 10", "<rect width=\"10\" height=\"10\" fill=\"hsl(120, 100%, 50%)\"/>")), 5, 5);
+            final int[] c = rgba(LegacyImageData.decode(svg("0 0 10 10", "<rect width=\"10\" height=\"10\" fill=\"hsl(120, 100%, 50%)\"/>")), 5, 5);
             assertTrue(c[1] > 200 && c[0] < 60 && c[2] < 60, "hsl(120,100%,50%) is green, got " + Arrays.toString(c));
         }
 
         @Test
         @DisplayName("Linear gradient runs from red through a red-blue blend at the centre to blue")
         void linearGradientInterpolates() throws IOException {
-            final LegacyImageData img = CodecsAPI.decode(svg("0 0 100 100",
+            final LegacyImageData img = LegacyImageData.decode(svg("0 0 100 100",
                     "<defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\">"
                             + "<stop offset=\"0\" stop-color=\"#ff0000\"/>"
                             + "<stop offset=\"1\" stop-color=\"#0000ff\"/></linearGradient></defs>"
@@ -192,7 +192,7 @@ public class SvgTest {
         @DisplayName("Gradient href chains inherit stops across multiple hops")
         void gradientHrefChainResolvesStops() throws IOException {
             // a -> b -> c: ONLY c DECLARES STOPS AND ONLY a IS REFERENCED, SO THE CHAIN MUST BE FOLLOWED FULLY
-            final LegacyImageData img = CodecsAPI.decode(svg("0 0 100 100",
+            final LegacyImageData img = LegacyImageData.decode(svg("0 0 100 100",
                     "<defs>"
                             + "<linearGradient id=\"c\"><stop offset=\"0\" stop-color=\"#ff0000\"/>"
                             + "<stop offset=\"1\" stop-color=\"#0000ff\"/></linearGradient>"
@@ -227,7 +227,7 @@ public class SvgTest {
         @DisplayName("rotate() transform places the shape at the rotated location")
         void transformRotate() throws IOException {
             // ROTATE 90 DEGREES ABOUT (50,50) MAPS A RECT AT x[70,90] y[10,30] TO x[70,90] y[70,90]
-            final LegacyImageData img = CodecsAPI.decode(svg("0 0 100 100",
+            final LegacyImageData img = LegacyImageData.decode(svg("0 0 100 100",
                     "<rect x=\"70\" y=\"10\" width=\"20\" height=\"20\" fill=\"#00ff00\" transform=\"rotate(90 50 50)\"/>"));
             assertTrue(rgba(img, 80, 80)[1] > 150, "rotated rect should cover (80,80)");
             assertTrue(rgba(img, 80, 20)[3] < 16, "original rect location must be empty after rotation");
@@ -236,7 +236,7 @@ public class SvgTest {
         @Test
         @DisplayName("matrix() transform translates the shape")
         void transformMatrix() throws IOException {
-            final LegacyImageData img = CodecsAPI.decode(svg("0 0 100 100",
+            final LegacyImageData img = LegacyImageData.decode(svg("0 0 100 100",
                     "<rect x=\"0\" y=\"40\" width=\"20\" height=\"20\" fill=\"#00ff00\" transform=\"matrix(1 0 0 1 40 0)\"/>"));
             assertTrue(rgba(img, 50, 50)[1] > 150, "rect should move to x[40,60]");
             assertTrue(rgba(img, 10, 50)[3] < 16, "original x[0,20] must be empty");
@@ -246,7 +246,7 @@ public class SvgTest {
         @DisplayName("skewX() shifts rows horizontally by tan(angle)*y")
         void transformSkewX() throws IOException {
             // skewX(45): x' = x + y. AT y=80 A STRIP AT x[0,10] SHIFTS TO ABOUT x[80,90]
-            final LegacyImageData img = CodecsAPI.decode(svg("0 0 100 100",
+            final LegacyImageData img = LegacyImageData.decode(svg("0 0 100 100",
                     "<rect x=\"0\" y=\"0\" width=\"10\" height=\"100\" fill=\"#00ff00\" transform=\"skewX(45)\"/>"));
             assertTrue(rgba(img, 84, 80)[1] > 120, "skewed strip should reach x=84 at y=80");
             assertTrue(rgba(img, 5, 80)[3] < 16, "strip has moved away from x=5 at y=80");
@@ -256,7 +256,7 @@ public class SvgTest {
         @DisplayName("A-command arc fills the correct half-disc")
         void arcCommand() throws IOException {
             // SEMICIRCLE FROM (50,10) TO (50,90) WITH sweep=1: THE RIGHT HALF-DISC CLOSED BY THE VERTICAL CHORD
-            final LegacyImageData img = CodecsAPI.decode(svg("0 0 100 100", "<path d=\"M50,10 A40,40 0 0 1 50,90 Z\" fill=\"#ff0000\"/>"));
+            final LegacyImageData img = LegacyImageData.decode(svg("0 0 100 100", "<path d=\"M50,10 A40,40 0 0 1 50,90 Z\" fill=\"#ff0000\"/>"));
             assertTrue(rgba(img, 75, 50)[0] > 150, "right half-disc should be filled at (75,50)");
             assertTrue(rgba(img, 25, 50)[3] < 16, "left half must be empty at (25,50)");
         }
@@ -265,8 +265,8 @@ public class SvgTest {
         @DisplayName("fill-rule evenodd punches a hole that nonzero fills")
         void evenOddFillRule() throws IOException {
             final String d = "d=\"M10,10 H90 V90 H10 Z M30,30 H70 V70 H30 Z\"";
-            final LegacyImageData eo = CodecsAPI.decode(svg("0 0 100 100", "<path fill-rule=\"evenodd\" fill=\"#ff0000\" " + d + "/>"));
-            final LegacyImageData nz = CodecsAPI.decode(svg("0 0 100 100", "<path fill=\"#ff0000\" " + d + "/>"));
+            final LegacyImageData eo = LegacyImageData.decode(svg("0 0 100 100", "<path fill-rule=\"evenodd\" fill=\"#ff0000\" " + d + "/>"));
+            final LegacyImageData nz = LegacyImageData.decode(svg("0 0 100 100", "<path fill=\"#ff0000\" " + d + "/>"));
             assertTrue(rgba(eo, 50, 50)[3] < 16, "evenodd: the inner square is a hole");
             assertTrue(rgba(eo, 20, 20)[0] > 150, "evenodd: the outer ring is filled");
             assertTrue(rgba(nz, 50, 50)[0] > 150, "nonzero: the inner square is filled (no hole)");
@@ -275,7 +275,7 @@ public class SvgTest {
         @Test
         @DisplayName("Stroke honours width and round caps")
         void strokeWidthAndCaps() throws IOException {
-            final LegacyImageData img = CodecsAPI.decode(svg("0 0 100 100",
+            final LegacyImageData img = LegacyImageData.decode(svg("0 0 100 100",
                     "<line x1=\"10\" y1=\"50\" x2=\"90\" y2=\"50\" stroke=\"#ff0000\" stroke-width=\"10\"/>"));
             assertTrue(rgba(img, 50, 50)[0] > 150, "on the stroke centre");
             assertTrue(rgba(img, 50, 80)[3] < 16, "far from the stroke is empty");
@@ -286,7 +286,7 @@ public class SvgTest {
         @Test
         @DisplayName("Percentage lengths resolve against the viewport")
         void percentageLengths() throws IOException {
-            final LegacyImageData img = CodecsAPI.decode(svg("0 0 100 100", "<rect x=\"25%\" y=\"25%\" width=\"50%\" height=\"50%\" fill=\"#ff0000\"/>"));
+            final LegacyImageData img = LegacyImageData.decode(svg("0 0 100 100", "<rect x=\"25%\" y=\"25%\" width=\"50%\" height=\"50%\" fill=\"#ff0000\"/>"));
             assertTrue(rgba(img, 50, 50)[0] > 150, "centre of the 25%..75% rect is filled");
             assertTrue(rgba(img, 10, 10)[3] < 16, "outside the rect is empty");
         }
@@ -294,12 +294,12 @@ public class SvgTest {
         @Test
         @DisplayName("Absolute width/height take precedence over viewBox for intrinsic size")
         void sizingPrecedence() throws IOException {
-            final LegacyImageData sized = CodecsAPI.decode(("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"64\" height=\"32\" viewBox=\"0 0 100 100\">"
+            final LegacyImageData sized = LegacyImageData.decode(("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"64\" height=\"32\" viewBox=\"0 0 100 100\">"
                     + "<rect width=\"100\" height=\"100\" fill=\"#ff0000\"/></svg>").getBytes(StandardCharsets.UTF_8));
             assertEquals(64, sized.width(), "absolute width wins over viewBox");
             assertEquals(32, sized.height(), "absolute height wins over viewBox");
 
-            final LegacyImageData viewBoxOnly = CodecsAPI.decode(svg("0 0 40 20", "<rect width=\"40\" height=\"20\" fill=\"#ff0000\"/>"));
+            final LegacyImageData viewBoxOnly = LegacyImageData.decode(svg("0 0 40 20", "<rect width=\"40\" height=\"20\" fill=\"#ff0000\"/>"));
             assertEquals(40, viewBoxOnly.width(), "viewBox provides intrinsic size when width/height are absent");
             assertEquals(20, viewBoxOnly.height());
         }
@@ -313,7 +313,7 @@ public class SvgTest {
         @DisplayName("display:none subtrees are not painted")
         void displayNoneHidesSubtree() throws IOException {
             // A display:none RED RECT OVER THE WHOLE CANVAS MUST NOT PAINT; THE GREEN BASE SHOWS THROUGH
-            final int[] c = rgba(CodecsAPI.decode(svg("0 0 100 100",
+            final int[] c = rgba(LegacyImageData.decode(svg("0 0 100 100",
                     "<rect width=\"100\" height=\"100\" fill=\"#00ff00\"/>"
                             + "<rect width=\"100\" height=\"100\" fill=\"#ff0000\" style=\"display:none\"/>")), 50, 50);
             assertTrue(c[1] > 150 && c[0] < 90, "green base must show, display:none red rect must be skipped, got " + Arrays.toString(c));
@@ -322,7 +322,7 @@ public class SvgTest {
         @Test
         @DisplayName("visibility:hidden shapes are laid out but not painted")
         void visibilityHiddenNotPainted() throws IOException {
-            final LegacyImageData img = CodecsAPI.decode(svg("0 0 100 100",
+            final LegacyImageData img = LegacyImageData.decode(svg("0 0 100 100",
                     "<rect width=\"100\" height=\"100\" fill=\"#00ff00\"/>"
                             + "<rect width=\"100\" height=\"100\" fill=\"#ff0000\" visibility=\"hidden\"/>"));
             assertTrue(rgba(img, 50, 50)[1] > 150, "hidden red rect must not paint over green");
@@ -332,7 +332,7 @@ public class SvgTest {
         @DisplayName("<switch> renders only its first eligible child")
         void switchRendersFirstEligibleChild() throws IOException {
             // THE foreignObject NEEDS AN EXTENSION THE DECODER LACKS, SO THE RED RECT IS THE FIRST ELIGIBLE CHILD AND THE GREEN ONE NEVER PAINTS
-            final int[] c = rgba(CodecsAPI.decode(svg("0 0 10 10",
+            final int[] c = rgba(LegacyImageData.decode(svg("0 0 10 10",
                     "<switch><title>choice</title>"
                             + "<foreignObject requiredExtensions=\"http://example.com/x\"><rect width=\"10\" height=\"10\" fill=\"#0000ff\"/></foreignObject>"
                             + "<rect width=\"10\" height=\"10\" fill=\"#ff0000\"/>"
@@ -344,7 +344,7 @@ public class SvgTest {
         @DisplayName("<switch> skips definition elements whatever their tag case")
         void switchSkipsDefinitionElements() throws IOException {
             // camelCase DEFINITION TAGS ARE NO CANDIDATES: SELECTING ONE WOULD PAINT NOTHING INSTEAD OF THE RED RECT
-            final int[] c = rgba(CodecsAPI.decode(svg("0 0 10 10",
+            final int[] c = rgba(LegacyImageData.decode(svg("0 0 10 10",
                     "<switch><linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"#0000ff\"/></linearGradient>"
                             + "<radialGradient id=\"r\"/><clipPath id=\"c\"><rect width=\"1\" height=\"1\"/></clipPath>"
                             + "<rect width=\"10\" height=\"10\" fill=\"#ff0000\"/></switch>")), 5, 5);
@@ -360,7 +360,7 @@ public class SvgTest {
         @DisplayName("Non-SVG XML is not accepted as an image")
         void rejectsNonSvgXml() {
             final byte[] html = "<?xml version=\"1.0\"?>\n<html><body>hi</body></html>".getBytes(StandardCharsets.UTF_8);
-            assertThrows(UnsupportedFormatException.class, () -> CodecsAPI.decode(html));
+            assertThrows(UnsupportedFormatException.class, () -> LegacyImageData.decode(html));
         }
 
         @Test
@@ -368,14 +368,14 @@ public class SvgTest {
         void closePathWithStrayOperandTerminates() {
             // d="...z5": Z CONSUMES NO INPUT, SO THE PARSER MUST STILL ADVANCE PAST THE STRAY OPERAND AND FINISH
             final byte[] svg = svg("0 0 100 100", "<path d=\"M10,10 L90,90 L10,90 z5\" fill=\"#ff0000\"/>");
-            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> CodecsAPI.decode(svg));
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> LegacyImageData.decode(svg));
         }
 
         @Test
         @DisplayName("Nesting past 512 levels is malformed, never a StackOverflowError or a hang")
         void deepNestingIsBounded() {
             final byte[] svg = svg("0 0 100 100", "<g>".repeat(4_000) + "<rect width=\"10\" height=\"10\"/>" + "</g>".repeat(4_000));
-            final CodecException e = assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertThrows(CodecException.class, () -> CodecsAPI.decode(svg)));
+            final CodecException e = assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertThrows(CodecException.class, () -> LegacyImageData.decode(svg)));
             assertFalse(e instanceof UnsupportedFormatException, "malformed input reported as unsupported: " + e.getMessage());
             // THE GRADIENT INDEX AND THE RENDER WALK SHARE THE DEPTH GATE AND ITS WORDING
             assertTrue(e.getMessage().endsWith("due to excessive nesting (max 512 levels)"), e.getMessage());
@@ -385,7 +385,7 @@ public class SvgTest {
         @DisplayName("A missing operand does not swallow the following command")
         void missingOperandDoesNotEatNextCommand() throws IOException {
             // C HAS ONLY 5 OF 6 OPERANDS THEN z: THE MALFORMED CUBIC IS DROPPED AND z STILL CLOSES M..L..L
-            final LegacyImageData img = CodecsAPI.decode(svg("0 0 100 100", "<path d=\"M10,10 L90,10 L90,90 C1 2 3 4 5z\" fill=\"#ff0000\"/>"));
+            final LegacyImageData img = LegacyImageData.decode(svg("0 0 100 100", "<path d=\"M10,10 L90,10 L90,90 C1 2 3 4 5z\" fill=\"#ff0000\"/>"));
             assertTrue(rgba(img, 80, 40)[0] > 150, "close after the malformed C must still fill the triangle interior");
             assertTrue(rgba(img, 10, 5)[3] < 16, "no bogus cubic to (5,0) should leak fill above the triangle");
         }

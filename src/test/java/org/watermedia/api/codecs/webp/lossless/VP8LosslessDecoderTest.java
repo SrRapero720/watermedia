@@ -129,7 +129,7 @@ public class VP8LosslessDecoderTest {
             group(bits.put(0, 1).put(0, 1), new int[] { 0x55 }, ZERO, ZERO, ZERO);
 
             // A SIMPLE-FORMAT 8x2 FILE: THE VP8L SIGNATURE AND THE MINUS-ONE 14-BIT SIZES PRECEDE THE STREAM
-            final LegacyImageData image = CodecsAPI.decode(ImageBytes.riff(ImageBytes.webpChunk("VP8L",
+            final LegacyImageData image = LegacyImageData.decode(ImageBytes.riff(ImageBytes.webpChunk("VP8L",
                     new ImageBytes().u8(0x2F).le32(7 | (1 << 14)).raw(bits.bytes()).bytes())));
             assertEquals(8, image.width());
             assertEquals(2, image.height());
