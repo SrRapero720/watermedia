@@ -5,7 +5,7 @@ import org.apache.logging.log4j.MarkerManager;
 import org.watermedia.WaterMedia;
 import org.watermedia.api.codecs.CodecException;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.ImageData;
+import org.watermedia.api.codecs.LegacyImageData;
 import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.UnsupportedFormatException;
 import org.watermedia.api.codecs.common.Limits;
@@ -173,7 +173,7 @@ public final class JpegReader extends ImageReader {
 
     @Override public int width() { return this.width; }
     @Override public int height() { return this.height; }
-    @Override public ImageData.Scan scan() { return ImageData.Scan.EMPTY; }
+    @Override public LegacyImageData.Scan scan() { return LegacyImageData.Scan.EMPTY; }
 
     // INTERNAL API
     @Override protected PixelFormat decodedFormat() { return this.outputFormat; }

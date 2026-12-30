@@ -368,7 +368,7 @@ public final class MaliciousImages {
                 idatGray1x1()));
 
         // acTL num_plays 0xFFFFFFFB, UNSIGNED IN THE SPEC AND NEGATIVE AS AN int; scan() MAPS EVERY NON-POSITIVE COUNT TO
-        // REPEAT_FOREVER INSTEAD OF HANDING ImageData A PLAY COUNT ITS CONSTRUCTOR REJECTS. TWO FRAMES, BECAUSE scan() READS
+        // REPEAT_FOREVER INSTEAD OF HANDING LegacyImageData A PLAY COUNT ITS CONSTRUCTOR REJECTS. TWO FRAMES, BECAUSE scan() READS
         // THE PLAY COUNT OF AN ANIMATION ONLY: ONE FRAME IS A STILL IMAGE THAT PLAYS ONCE
         write(dir, "actl-negative-loopcount.png", ImageBytes.png(
                 ihdr(1, 1, 8, 0),

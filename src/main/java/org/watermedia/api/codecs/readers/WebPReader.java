@@ -5,7 +5,7 @@ import org.apache.logging.log4j.MarkerManager;
 import org.watermedia.WaterMedia;
 import org.watermedia.api.codecs.CodecException;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.ImageData;
+import org.watermedia.api.codecs.LegacyImageData;
 import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.UnsupportedFormatException;
 import org.watermedia.api.codecs.common.Canvas;
@@ -66,7 +66,7 @@ public final class WebPReader extends ImageReader {
     private final boolean animated;
     private final int orientation;
     private final int bodyStart;           // FIRST CHUNK AFTER THE HEADER CHUNK; reset() REPLAYS ANIMATIONS FROM HERE
-    private final ImageData.Scan scan;
+    private final LegacyImageData.Scan scan;
     private final boolean[] repairWarned = new boolean[1]; // VP8 PARTITION REPAIRS ARE LOGGED ONCE PER READER
 
     // STILLS: THE BITSTREAM AND OPTIONAL ALPH CHUNKS, SLICED FROM THE SOURCE
@@ -142,7 +142,7 @@ public final class WebPReader extends ImageReader {
         // ALPHA FLAG SAYS, SO THE PLANE IS ALWAYS COUNTED. ONLY THE QUEUE EXISTS UNTIL THE FIRST FRAME IS LOCATED
         this.lookahead = this.animated ? new Lookahead<>(Lookahead.depth((long) width * height * FRAME_SCRATCH_BYTES), Frame::decode) : null;
         this.free = this.animated ? new ArrayDeque<>() : null;
-        this.scan = header.fourCC() == FourCC.VP8X ? this.scan(this.data.duplicate().order(LE)) : ImageData.Scan.EMPTY;
+        this.scan = header.fourCC() == FourCC.VP8X ? this.scan(this.data.duplicate().order(LE)) : LegacyImageData.Scan.EMPTY;
 
         if (header.fourCC() == FourCC.VP8X && !this.animated) {
             // AN EXTENDED STILL: KEEP THE BITSTREAM AND ITS OPTIONAL ALPH; scan() ALREADY READ THE METADATA
@@ -167,7 +167,7 @@ public final class WebPReader extends ImageReader {
 
     @Override public int width() { return this.orientation >= 5 ? this.canvasHeight : this.canvasWidth; }
     @Override public int height() { return this.orientation >= 5 ? this.canvasWidth : this.canvasHeight; }
-    @Override public ImageData.Scan scan() { return this.scan; }
+    @Override public LegacyImageData.Scan scan() { return this.scan; }
 
     // INTERNAL API
     @Override protected PixelFormat decodedFormat() { return PixelFormat.BGRA; }
@@ -367,7 +367,7 @@ public final class WebPReader extends ImageReader {
     // CHUNK SCAN
     // WALKS THE CHUNKS AFTER VP8X ONCE: ANMF DURATIONS, THE ANIM LOOP COUNT AND THE ICCP, EXIF AND XMP METADATA, EACH
     // KEPT ONCE (THE FIRST CHUNK WINS). A MALFORMED CHUNK ENDS THE WALK AND IS LEFT FOR THE STRICT WALKS TO REPORT
-    private ImageData.Scan scan(final ByteBuffer buffer) {
+    private LegacyImageData.Scan scan(final ByteBuffer buffer) {
         final List<Long> delays = new ArrayList<>();
         int loops = -1;
         int dropped = 0;
@@ -410,11 +410,11 @@ public final class WebPReader extends ImageReader {
         if (dropped > 0) LOGGER.warn(IT, "Skipped {} WEBP metadata chunks larger than {} bytes", dropped, MAX_METADATA_BYTES);
         if (loops >= 0) this.metadata.put(CodecsAPI.METAKEY_LOOP_COUNT, loops);
         // ONE FRAME IS A STILL IMAGE WHATEVER ITS ANMF DURATION OR ANIM LOOP COUNT DECLARE
-        if (!this.animated || delays.size() <= 1) return ImageData.Scan.EMPTY;
+        if (!this.animated || delays.size() <= 1) return LegacyImageData.Scan.EMPTY;
         final long[] delayArray = new long[delays.size()];
         for (int i = 0; i < delayArray.length; i++) delayArray[i] = delays.get(i);
         // THE ANIM LOOP COUNT ALREADY COUNTS PLAYS (0 LOOPS FOREVER); WITHOUT AN ANIM CHUNK THE ANIMATION PLAYS ONCE
-        return ImageData.Scan.of(delayArray, loops < 0 ? 1 : loops);
+        return LegacyImageData.Scan.of(delayArray, loops < 0 ? 1 : loops);
     }
 
     // UTILITY

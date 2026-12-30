@@ -82,10 +82,10 @@ public class CodecsApiContractTest {
     class ReaderContract {
 
         @Test
-        @DisplayName("readAll() returns ImageData consistent with the reader")
+        @DisplayName("readAll() returns image data consistent with the reader")
         void readAllMatchesReader() throws Exception {
             try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(Fixtures.readAll(Fixtures.PNG_ANIMATED)))) {
-                final ImageData image = reader.readAll();
+                final LegacyImageData image = reader.readAll();
                 assertEquals(reader.width(), image.width(), "image width");
                 assertEquals(reader.height(), image.height(), "image height");
                 assertEquals(reader.frameCount(), image.frames().length, "frame count");
@@ -96,9 +96,9 @@ public class CodecsApiContractTest {
         @DisplayName("decode accepts buffers and streams, sniff accepts buffers, and null arguments are rejected")
         void overloadsAndArguments() throws Exception {
             final byte[] bytes = Fixtures.readAll(Fixtures.PNG_STATIC);
-            final ImageData fromArray = CodecsAPI.decode(bytes);
-            final ImageData fromBuffer = CodecsAPI.decode(ByteBuffer.wrap(bytes));
-            final ImageData fromStream = CodecsAPI.decode(new ByteArrayInputStream(bytes));
+            final LegacyImageData fromArray = CodecsAPI.decode(bytes);
+            final LegacyImageData fromBuffer = CodecsAPI.decode(ByteBuffer.wrap(bytes));
+            final LegacyImageData fromStream = CodecsAPI.decode(new ByteArrayInputStream(bytes));
             assertEquals(fromArray.frames().length, fromBuffer.frames().length, "buffer decode frame count");
             assertEquals(fromArray.width(), fromStream.width(), "stream decode width");
             assertEquals(fromArray.format(), fromStream.format(), "stream decode layout");

@@ -8,8 +8,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.Container;
-import org.watermedia.api.codecs.Encoder;
-import org.watermedia.api.codecs.ImageData;
+import org.watermedia.api.codecs.LegacyEncoder;
+import org.watermedia.api.codecs.LegacyImageData;
 import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.codecs.common.png.ACTL;
 import org.watermedia.api.codecs.common.png.FCTL;
@@ -55,16 +55,16 @@ public class PngEncoderTest {
     // ENCODES THE FRAMES AT THEIR TIMESTAMPS INTO MEMORY THROUGH CodecsAPI
     private static byte[] encode(final int width, final int height, final PixelFormat format, final int repeat, final long[] ptsUs, final byte[]... frames) throws IOException {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        final Encoder.Video video = new Encoder.Video(VideoCodec.PNG, width, height, format, FPS, Encoder.DEFAULT_QUALITY, repeat);
-        try (final Encoder encoder = CodecsAPI.encoder(Container.PNG, out, video, null)) {
+        final LegacyEncoder.Video video = new LegacyEncoder.Video(VideoCodec.PNG, width, height, format, FPS, LegacyEncoder.DEFAULT_QUALITY, repeat);
+        try (final LegacyEncoder encoder = CodecsAPI.encoder(Container.PNG, out, video, null)) {
             for (int f = 0; f < frames.length; f++) encoder.video(ByteBuffer.wrap(frames[f]), ptsUs[f]);
         }
         return out.toByteArray();
     }
 
     // DECODES IN THE LAYOUT CLOSEST TO format AND MATCHES EVERY FRAME BYTE FOR BYTE; RGB COMES BACK AS OPAQUE RGBA
-    private static ImageData assertFrames(final byte[] png, final PixelFormat format, final byte[]... frames) throws IOException {
-        final ImageData image = CodecsAPI.decode(png, format == PixelFormat.RGB ? PixelFormat.RGBA : format);
+    private static LegacyImageData assertFrames(final byte[] png, final PixelFormat format, final byte[]... frames) throws IOException {
+        final LegacyImageData image = CodecsAPI.decode(png, format == PixelFormat.RGB ? PixelFormat.RGBA : format);
         assertEquals(frames.length, image.frames().length, "frame count");
         for (int f = 0; f < frames.length; f++) {
             final byte[] expected = format == PixelFormat.RGB ? new byte[frames[f].length / 3 * 4] : frames[f];
@@ -172,7 +172,7 @@ public class PngEncoderTest {
                 assertTrue(chunk.type() == IHDR.SIGNATURE || chunk.type() == IDAT.SIGNATURE || chunk.type() == IEND.SIGNATURE, "a still picture has no " + chunk.typeName());
             assertEquals(IEND.SIGNATURE, chunks.get(chunks.size() - 1).type(), "IEND comes last");
 
-            final ImageData image = assertFrames(png, format, frame);
+            final LegacyImageData image = assertFrames(png, format, frame);
             assertArrayEquals(new long[] { 0L }, image.delays(), "a still picture has no delay");
             assertEquals(1, image.repeat(), "a still picture plays once");
         }
@@ -237,14 +237,14 @@ public class PngEncoderTest {
             assertRegion(controls.get(4), 47, 31, 1, 1);
             assertRegion(controls.get(5), 0, 0, 48, 32);
 
-            final ImageData image = assertFrames(png, format, first, moved, moved, fresh, corner, spread);
+            final LegacyImageData image = assertFrames(png, format, first, moved, moved, fresh, corner, spread);
             final long totalUs = ptsUs[5] + 1_000_000L / FPS;
             for (int f = 0; f < ptsUs.length; f++) {
                 final long durationUs = (f + 1 < ptsUs.length ? ptsUs[f + 1] : totalUs) - ptsUs[f];
                 assertTrue(Math.abs(image.delays()[f] * 1_000L - durationUs) < 1_000L, "frame " + f + " lasts " + image.delays()[f] + " ms for " + durationUs + " us");
             }
             assertEquals(Math.floorDiv(totalUs + 500L, 1_000L), image.duration(), "the rounding never drifts the animation length");
-            assertEquals(ImageData.REPEAT_FOREVER, image.repeat(), "repeat 0 plays forever");
+            assertEquals(LegacyImageData.REPEAT_FOREVER, image.repeat(), "repeat 0 plays forever");
         }
 
         @ParameterizedTest(name = "{0} plays")
@@ -326,7 +326,7 @@ public class PngEncoderTest {
         void refusedFormats() {
             for (final PixelFormat format: PixelFormat.values()) {
                 if (format.compressed() || format == PixelFormat.RGBA || format == PixelFormat.BGRA || format == PixelFormat.RGB || format == PixelFormat.GRAY) continue;
-                final Encoder.Video video = new Encoder.Video(VideoCodec.PNG, 4, 4, format, FPS);
+                final LegacyEncoder.Video video = new LegacyEncoder.Video(VideoCodec.PNG, 4, 4, format, FPS);
                 assertThrows(IllegalArgumentException.class, () -> CodecsAPI.encoder(Container.PNG, new ByteArrayOutputStream(), video, null), format.name());
             }
         }
@@ -342,7 +342,7 @@ public class PngEncoderTest {
                     closed[0] = true;
                 }
             };
-            final Encoder encoder = CodecsAPI.encoder(Container.PNG, out, new Encoder.Video(VideoCodec.PNG, 4, 4, PixelFormat.RGBA, FPS), null);
+            final LegacyEncoder encoder = CodecsAPI.encoder(Container.PNG, out, new LegacyEncoder.Video(VideoCodec.PNG, 4, 4, PixelFormat.RGBA, FPS), null);
             assertThrows(IllegalStateException.class, encoder::close, "closing without frames throws");
             assertTrue(closed[0], "the failed close still closes the stream");
             assertEquals(0, out.size(), "nothing is written");
@@ -355,10 +355,10 @@ public class PngEncoderTest {
             final byte[] frame = picture(20, 20, 4, 8);
             final ByteArrayOutputStream lowest = new ByteArrayOutputStream();
             final ByteArrayOutputStream highest = new ByteArrayOutputStream();
-            try (final Encoder encoder = CodecsAPI.encoder(Container.PNG, lowest, new Encoder.Video(VideoCodec.PNG, 20, 20, PixelFormat.RGBA, FPS, 0, 0), null)) {
+            try (final LegacyEncoder encoder = CodecsAPI.encoder(Container.PNG, lowest, new LegacyEncoder.Video(VideoCodec.PNG, 20, 20, PixelFormat.RGBA, FPS, 0, 0), null)) {
                 encoder.video(ByteBuffer.wrap(frame), 0L);
             }
-            try (final Encoder encoder = CodecsAPI.encoder(Container.PNG, highest, new Encoder.Video(VideoCodec.PNG, 20, 20, PixelFormat.RGBA, FPS, 100, 0), null)) {
+            try (final LegacyEncoder encoder = CodecsAPI.encoder(Container.PNG, highest, new LegacyEncoder.Video(VideoCodec.PNG, 20, 20, PixelFormat.RGBA, FPS, 100, 0), null)) {
                 encoder.video(ByteBuffer.wrap(frame), 0L);
             }
             assertArrayEquals(lowest.toByteArray(), highest.toByteArray(), "quality 0 and 100 write the same bytes");
@@ -371,10 +371,10 @@ public class PngEncoderTest {
             final Path file = Path.of("build", "test-png-encoder", "animation.png");
             Files.createDirectories(file.getParent());
             final byte[][] frames = { picture(24, 16, 4, 9), picture(24, 16, 4, 10), picture(24, 16, 4, 11) };
-            try (final Encoder encoder = CodecsAPI.encoder(Container.PNG, file, new Encoder.Video(VideoCodec.PNG, 24, 16, PixelFormat.RGBA, FPS), null)) {
+            try (final LegacyEncoder encoder = CodecsAPI.encoder(Container.PNG, file, new LegacyEncoder.Video(VideoCodec.PNG, 24, 16, PixelFormat.RGBA, FPS), null)) {
                 for (int f = 0; f < frames.length; f++) encoder.video(ByteBuffer.wrap(frames[f]), f * 100_000L);
             }
-            final ImageData image = assertFrames(Files.readAllBytes(file), PixelFormat.RGBA, frames);
+            final LegacyImageData image = assertFrames(Files.readAllBytes(file), PixelFormat.RGBA, frames);
             assertArrayEquals(new long[] { 100L, 100L, 33L }, image.delays(), "delays in ms, the last one 1 / fps");
         }
     }

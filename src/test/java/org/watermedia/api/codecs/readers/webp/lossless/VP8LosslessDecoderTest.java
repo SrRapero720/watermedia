@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.watermedia.api.codecs.CodecException;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.ImageData;
+import org.watermedia.api.codecs.LegacyImageData;
 import org.watermedia.api.codecs.readers.webp.AlphaDecoder;
 import org.watermedia.test.support.ImageBytes;
 import org.watermedia.test.support.ImageBytes.Bits;
@@ -129,7 +129,7 @@ public class VP8LosslessDecoderTest {
             group(bits.put(0, 1).put(0, 1), new int[] { 0x55 }, ZERO, ZERO, ZERO);
 
             // A SIMPLE-FORMAT 8x2 FILE: THE VP8L SIGNATURE AND THE MINUS-ONE 14-BIT SIZES PRECEDE THE STREAM
-            final ImageData image = CodecsAPI.decode(ImageBytes.riff(ImageBytes.webpChunk("VP8L",
+            final LegacyImageData image = CodecsAPI.decode(ImageBytes.riff(ImageBytes.webpChunk("VP8L",
                     new ImageBytes().u8(0x2F).le32(7 | (1 << 14)).raw(bits.bytes()).bytes())));
             assertEquals(8, image.width());
             assertEquals(2, image.height());

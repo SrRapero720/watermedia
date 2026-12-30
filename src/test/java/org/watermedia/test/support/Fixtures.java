@@ -6,7 +6,7 @@ import org.bytedeco.javacpp.PointerPointer;
 import org.watermedia.api.codecs.AudioCodec;
 import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.Container;
-import org.watermedia.api.codecs.Encoder;
+import org.watermedia.api.codecs.LegacyEncoder;
 import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.SampleType;
@@ -226,7 +226,7 @@ public final class Fixtures {
     /** Encodes a moving BGRA gradient into a VP9 WebM through {@link CodecsAPI#encoder}; needs the FFmpeg natives. */
     public static byte[] webm(final int width, final int height, final int frames, final int fps) throws IOException {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        try (final Encoder writer = CodecsAPI.encoder(Container.WEBM, out, new Encoder.Video(VideoCodec.VP9, width, height, PixelFormat.BGRA, fps), null)) {
+        try (final LegacyEncoder writer = CodecsAPI.encoder(Container.WEBM, out, new LegacyEncoder.Video(VideoCodec.VP9, width, height, PixelFormat.BGRA, fps), null)) {
             final ByteBuffer frame = ByteBuffer.allocateDirect(width * height * 4);
             // CONSECUTIVE FRAMES DIFFER SO VP9 HAS REAL CONTENT TO CODE
             for (int f = 0; f < frames; f++) {
@@ -247,9 +247,9 @@ public final class Fixtures {
     /** Encodes a moving BGRA gradient and a 440 Hz stereo tone at 48 kHz through {@link CodecsAPI#encoder}, a null codec leaving its track out; needs the FFmpeg natives. */
     public static void clip(final Path file, final Container container, final VideoCodec video, final AudioCodec audio,
                             final int width, final int height, final int fps, final int seconds) throws IOException {
-        final Encoder.Video picture = video == null ? null : new Encoder.Video(video, width, height, PixelFormat.BGRA, fps);
-        final Encoder.Audio sound = audio == null ? null : new Encoder.Audio(audio, 48_000, 2, SampleType.S16);
-        try (final Encoder writer = CodecsAPI.encoder(container, file, picture, sound)) {
+        final LegacyEncoder.Video picture = video == null ? null : new LegacyEncoder.Video(video, width, height, PixelFormat.BGRA, fps);
+        final LegacyEncoder.Audio sound = audio == null ? null : new LegacyEncoder.Audio(audio, 48_000, 2, SampleType.S16);
+        try (final LegacyEncoder writer = CodecsAPI.encoder(container, file, picture, sound)) {
             final ByteBuffer frame = picture == null ? null : ByteBuffer.allocateDirect(width * height * 4);
             long sent = 0;
             // AUDIO FOLLOWS EVERY FRAME, LIKE A CAPTURE WOULD INTERLEAVE IT

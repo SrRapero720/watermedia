@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.watermedia.api.codecs.CodecException;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.ImageData;
+import org.watermedia.api.codecs.LegacyImageData;
 import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.UnsupportedFormatException;
 import org.watermedia.api.util.PixelFormat;
@@ -96,7 +96,7 @@ public class JpegTest {
                 }));
 
                 tests.add(dynamicTest("JPEG pixels [" + fixture.id + " " + fixture.label + "]", () -> {
-                    final ImageData image = CodecsAPI.decode(Fixtures.readAll(fixture.jpeg()), PixelFormat.BGRA);
+                    final LegacyImageData image = CodecsAPI.decode(Fixtures.readAll(fixture.jpeg()), PixelFormat.BGRA);
                     final PamImage reference = PamImage.read(fixture.raw());
                     assertEquals(reference.width(), image.width(), fixture.label + " width");
                     assertEquals(reference.height(), image.height(), fixture.label + " height");
@@ -118,8 +118,8 @@ public class JpegTest {
             final byte[] baseline = Fixtures.readAll(BASELINE.jpeg());
             final byte[] extended = baseline.clone();
             extended[sof(extended) + 1] = (byte) 0xC1;
-            final ImageData expected = CodecsAPI.decode(baseline, PixelFormat.BGRA);
-            final ImageData actual = CodecsAPI.decode(extended, PixelFormat.BGRA);
+            final LegacyImageData expected = CodecsAPI.decode(baseline, PixelFormat.BGRA);
+            final LegacyImageData actual = CodecsAPI.decode(extended, PixelFormat.BGRA);
             assertEquals(expected.width(), actual.width());
             assertEquals(expected.height(), actual.height());
             assertEquals(expected.frames()[0], actual.frames()[0], "the SOF1 pixels equal the SOF0 ones");
@@ -145,8 +145,8 @@ public class JpegTest {
         void orientationRotates() throws IOException {
             final byte[] plain = Fixtures.readAll(Fixtures.JPEG_GRAY);
             final byte[] exif = new ImageBytes().ascii("Exif").raw(0, 0).raw(ImageBytes.exif(6)).bytes();
-            final ImageData upright = CodecsAPI.decode(plain, PixelFormat.BGRA);
-            final ImageData turned = CodecsAPI.decode(withSegment(plain, 0xE1, exif), PixelFormat.BGRA);
+            final LegacyImageData upright = CodecsAPI.decode(plain, PixelFormat.BGRA);
+            final LegacyImageData turned = CodecsAPI.decode(withSegment(plain, 0xE1, exif), PixelFormat.BGRA);
             final int w = upright.width(), h = upright.height();
             assertEquals(h, turned.width(), "rotated width");
             assertEquals(w, turned.height(), "rotated height");

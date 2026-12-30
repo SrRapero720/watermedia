@@ -9,7 +9,7 @@ import org.junit.jupiter.api.TestFactory;
 import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.codecs.CodecException;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.ImageData;
+import org.watermedia.api.codecs.LegacyImageData;
 import org.watermedia.api.codecs.ImageMetadata;
 import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.UnsupportedFormatException;
@@ -211,7 +211,7 @@ public class PngTest {
             for (final Path imageFile: this.fixtures()) {
                 final String name = imageFile.getFileName().toString();
                 tests.add(dynamicTest("PNG decode and match [" + name + "]", () -> {
-                    final ImageData decoded = CodecsAPI.decode(Fixtures.readAll(imageFile));
+                    final LegacyImageData decoded = CodecsAPI.decode(Fixtures.readAll(imageFile));
                     assertEquals(PixelFormat.BGRA, decoded.format(), name + " decodes natively to BGRA");
                     for (int i = 0; i < decoded.frames().length; i++)
                         assertEquals(decoded.width() * decoded.height() * 4, decoded.frames()[i].remaining(), "frame " + i + " bytes of " + name);
@@ -263,14 +263,14 @@ public class PngTest {
         @DisplayName("An APNG default image ahead of the first fcTL is not a frame")
         void defaultImageIsNotAFrame() throws IOException {
             // 1x1 RGBA: A RED DEFAULT IMAGE, THEN TWO ANIMATION FRAMES, GREEN AND BLUE, OF 100 MS EACH
-            final ImageData image = CodecsAPI.decode(png(ihdr(1, 1, 8, 6),
+            final LegacyImageData image = CodecsAPI.decode(png(ihdr(1, 1, 8, 6),
                     actl(2),
                     idat(0, 255, 0, 0, 255),
                     pngChunk("fcTL", fctl(0)), fdat(1, 0, 0, 255, 0, 255),
                     pngChunk("fcTL", fctl(2)), fdat(3, 0, 0, 0, 255, 255)));
             assertEquals(2, image.frames().length, "the default image is not part of the animation");
             assertArrayEquals(new long[] { 100L, 100L }, image.delays());
-            assertEquals(ImageData.REPEAT_FOREVER, image.repeat());
+            assertEquals(LegacyImageData.REPEAT_FOREVER, image.repeat());
             assertEquals(0xFF00FF00, PamImage.argb(image, 0)[0], "the first frame is the green animation frame, not the red default image");
             assertEquals(0xFF0000FF, PamImage.argb(image, 1)[0], "the second frame is the blue one");
         }
@@ -303,7 +303,7 @@ public class PngTest {
                     pngChunk("fcTL", fctl(0)), fdat(1, 0, 0, 255, 0, 255));
             try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(bytes))) {
                 assertEquals(1, reader.frameCount(), "frames scanned");
-                final ImageData image = reader.readAll();
+                final LegacyImageData image = reader.readAll();
                 assertEquals(1, image.frames().length, "the default image is not a frame even with one fcTL");
                 assertEquals(0xFF00FF00, PamImage.argb(image, 0)[0], "the frame is the green fdAT one");
                 final Map<?, ?> texts = assertInstanceOf(Map.class, reader.metadata().value(CodecsAPI.PNG_METAKEY_COMPRESSED_TEXT));
@@ -392,7 +392,7 @@ public class PngTest {
         @DisplayName("A tRNS met between APNG frames leaves the transparency of later frames alone")
         void lateTransparencyIgnored() throws IOException {
             // 16-BIT GREY 0x1200 IN BOTH FRAMES, WITH A tRNS KEYED ON IT ONLY AFTER THE FIRST IDAT
-            final ImageData image = CodecsAPI.decode(png(ihdr(1, 1, 16, 0), actl(2),
+            final LegacyImageData image = CodecsAPI.decode(png(ihdr(1, 1, 16, 0), actl(2),
                     pngChunk("fcTL", fctl(0)), idat(0, 0x12, 0x00),
                     pngChunk("tRNS", new byte[] { 0x12, 0x00 }),
                     pngChunk("fcTL", fctl(1)), fdat(2, 0, 0x12, 0x00)));
@@ -788,7 +788,7 @@ public class PngTest {
                 // THE FRAMES BEHIND THE SEVENTH ARE STILL DECODING AHEAD WHEN THE READER REWINDS AGAIN
                 for (int i = 0; i < 7; i++) assertArrayEquals(streamed.get(i), argb(reader.next()), "frame " + i + " of the cut pass");
                 assertTrue(reader.reset(), "the rewind in the middle of a pass");
-                final ImageData all = reader.readAll();
+                final LegacyImageData all = reader.readAll();
                 assertEquals(streamed.size(), all.frames().length, "frames read by readAll()");
                 for (int i = 0; i < streamed.size(); i++) assertArrayEquals(streamed.get(i), argb(all.frames()[i]), "frame " + i + " of readAll()");
             }
@@ -939,10 +939,10 @@ public class PngTest {
         @DisplayName("The requested RGBA and GRAY layouts are honoured")
         void requestedLayout() throws IOException {
             final byte[] bytes = png(ihdr(1, 1, 8, 6), idat(0, 255, 0, 0, 255));
-            final ImageData rgba = CodecsAPI.decode(bytes, PixelFormat.RGBA);
+            final LegacyImageData rgba = CodecsAPI.decode(bytes, PixelFormat.RGBA);
             assertEquals(PixelFormat.RGBA, rgba.format());
             assertEquals(0xFF0000FF, PamImage.argb(rgba, 0)[0], "red lands in the first byte under RGBA");
-            final ImageData gray = CodecsAPI.decode(bytes, PixelFormat.GRAY);
+            final LegacyImageData gray = CodecsAPI.decode(bytes, PixelFormat.GRAY);
             assertEquals(PixelFormat.GRAY, gray.format());
             assertEquals(1, gray.frames()[0].remaining(), "one byte per pixel");
             assertEquals(77, gray.frames()[0].get(0) & 0xFF, "BT.601 luma of pure red");

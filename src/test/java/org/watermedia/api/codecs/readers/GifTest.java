@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.watermedia.api.codecs.CodecException;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.ImageData;
+import org.watermedia.api.codecs.LegacyImageData;
 import org.watermedia.api.codecs.ImageMetadata;
 import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.common.Limits;
@@ -85,7 +85,7 @@ public class GifTest {
         @DisplayName("A frame hanging past the logical screen is clipped, not sheared")
         void frameOutsideCanvasIsClipped() throws IOException {
             // 4x4 SCREEN AND ONE 4x4 RED FRAME AT (2,2): ONLY ITS TOP-LEFT QUARTER LIES INSIDE THE SCREEN
-            final ImageData image = CodecsAPI.decode(new Gif(4, 4).frame(2, 2, 4, 4).bytes());
+            final LegacyImageData image = CodecsAPI.decode(new Gif(4, 4).frame(2, 2, 4, 4).bytes());
             assertEquals(1, image.frames().length);
             final int[] expected = new int[16];
             for (int y = 0; y < 4; y++)
@@ -97,7 +97,7 @@ public class GifTest {
         @DisplayName("Disposing a frame that lies entirely outside the canvas leaves the canvas untouched")
         void offCanvasDisposal() throws IOException {
             for (final int disposal: new int[] { 2, 3 }) {
-                final ImageData image = CodecsAPI.decode(new Gif(2, 2).frame(0, 0, 2, 2)
+                final LegacyImageData image = CodecsAPI.decode(new Gif(2, 2).frame(0, 0, 2, 2)
                         .gce(0, disposal).frame(5, 0, 1, 1).frame(0, 0, 1, 1).bytes());
                 assertEquals(3, image.frames().length, "disposal " + disposal);
                 assertArrayEquals(PamImage.argb(image, 0), PamImage.argb(image, 2), "disposal " + disposal);
@@ -108,7 +108,7 @@ public class GifTest {
         @DisplayName("A frame whose LZW data ends early paints only the pixels it decoded, like browsers")
         void truncatedFrameKeepsCanvas() throws IOException {
             // A RED 2x2 FRAME, THEN A 2x2 FRAME WHOSE DATA STOPS AFTER ONE BLACK PIXEL: THE OTHER THREE KEEP THE RED
-            final ImageData image = CodecsAPI.decode(new Gif(2, 2).gce(5, 0).frame(0, 0, 2, 2).frame(0, 0, 2, 2, 0, 1).bytes());
+            final LegacyImageData image = CodecsAPI.decode(new Gif(2, 2).gce(5, 0).frame(0, 0, 2, 2).frame(0, 0, 2, 2, 0, 1).bytes());
             assertEquals(2, image.frames().length);
             assertArrayEquals(new int[] { 0xFF000000, 0xFFFF0000, 0xFFFF0000, 0xFFFF0000 }, PamImage.argb(image, 1));
         }
@@ -122,7 +122,7 @@ public class GifTest {
                     .gce(5, 3).frame(0, 4, 4, 1, 0, 4)
                     .gce(5, 0).frame(3, 0, 1, 1, 0, 1)
                     .bytes();
-            final ImageData image = CodecsAPI.decode(gif);
+            final LegacyImageData image = CodecsAPI.decode(gif);
             final int red = 0xFFFF0000;
             final int black = 0xFF000000;
             final int[] third = new int[24];
@@ -164,7 +164,7 @@ public class GifTest {
                 reader.next();
                 assertEquals(0L, reader.delay(), "the streamed delay agrees with the scan");
             }
-            final ImageData image = CodecsAPI.decode(gif);
+            final LegacyImageData image = CodecsAPI.decode(gif);
             assertArrayEquals(new long[] { 0L }, image.delays(), "readAll() agrees with the scan");
             assertEquals(1, image.repeat());
         }
@@ -185,7 +185,7 @@ public class GifTest {
         @Test
         @DisplayName("NETSCAPE loop count N plays N + 1 times, 0 loops forever, and the raw value reaches the metadata")
         void loopCount() throws IOException {
-            for (final int[] loop: new int[][] { { 0, ImageData.REPEAT_FOREVER }, { 1, 2 }, { 65_535, 65_536 } }) {
+            for (final int[] loop: new int[][] { { 0, LegacyImageData.REPEAT_FOREVER }, { 1, 2 }, { 65_535, 65_536 } }) {
                 final byte[] gif = new Gif(1, 1).netscape(loop[0]).frame(0, 0, 1, 1).frame(0, 0, 1, 1).bytes();
                 try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(gif))) {
                     assertEquals(loop[1], reader.repeat(), "loop count " + loop[0]);
@@ -264,7 +264,7 @@ public class GifTest {
                 // THE RESET LANDS WHILE THE FRAMES AFTER THE ELEVENTH DECODE AHEAD: THEY ARE DROPPED AND THE PASS STARTS OVER
                 for (int i = 0; i < 11; i++) assertArrayEquals(streamed.get(i), sha(reader.next()), "frame " + i + " before the reset");
                 assertTrue(reader.reset(), "the GIF reader rewinds in the middle of a pass");
-                final ImageData all = reader.readAll();
+                final LegacyImageData all = reader.readAll();
                 assertEquals(streamed.size(), all.frames().length, "frames of readAll()");
                 for (int i = 0; i < streamed.size(); i++) assertArrayEquals(streamed.get(i), sha(all.frames()[i]), "frame " + i + " of readAll()");
             }

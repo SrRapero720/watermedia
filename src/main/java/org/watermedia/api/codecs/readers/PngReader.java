@@ -6,7 +6,7 @@ import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.codecs.CodecException;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.ImageData;
+import org.watermedia.api.codecs.LegacyImageData;
 import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.UnsupportedFormatException;
 import org.watermedia.api.codecs.common.Canvas;
@@ -144,7 +144,7 @@ public final class PngReader extends ImageReader {
     private boolean done; // TRUE ONCE IEND SEEN OR EOF REACHED
     private int animFrames; // fcTL-DRIVEN FRAMES LOCATED IN THIS PASS
     private int batch; // INFLATE BATCH OF THE LARGEST FRAME LOCATED SO FAR, AT MOST STAGE_BYTES
-    private final ImageData.Scan scan;
+    private final LegacyImageData.Scan scan;
 
     // APNG LOOKAHEAD: THE FRAMES LOCATED AND OFFERED BUT NOT TAKEN YET (IN STREAM ORDER), THE SCRATCH NO FRAME HOLDS AND THE
     // LOCATE ERROR WAITING FOR THE CALL THAT REACHES ITS FRAME. close() MAY DISPOSE ON ANOTHER THREAD, SO THEY CHANGE ONLY
@@ -249,7 +249,7 @@ public final class PngReader extends ImageReader {
 
     @Override public int width() { return this.ihdr.width(); }
     @Override public int height() { return this.ihdr.height(); }
-    @Override public ImageData.Scan scan() { return this.scan; }
+    @Override public LegacyImageData.Scan scan() { return this.scan; }
 
     // INTERNAL API
     @Override protected PixelFormat decodedFormat() { return PixelFormat.BGRA; }
@@ -1111,7 +1111,7 @@ public final class PngReader extends ImageReader {
 
     // STREAM SCAN
     // WALKS THE CHUNK LAYOUT WITHOUT CRC OR PIXEL WORK FOR THE acTL PLAYS AND THE fcTL DELAYS, AND SETS fctlSeen
-    private ImageData.Scan scan(final ByteBuffer source) {
+    private LegacyImageData.Scan scan(final ByteBuffer source) {
         final ByteBuffer buffer = source.slice().order(ByteOrder.BIG_ENDIAN);
         final List<Long> delays = new ArrayList<>();
         int declaredFrameCount = 0;
@@ -1129,8 +1129,8 @@ public final class PngReader extends ImageReader {
                 declaredFrameCount = buffer.getInt(dataPos);
                 final int plays = buffer.getInt(dataPos + 4);
                 // num_plays IS UNSIGNED IN THE APNG SPEC, SO A HIGH-BIT VALUE READS BACK NEGATIVE AND
-                // ImageData'S COMPACT CONSTRUCTOR REJECTS IT. TREAT ANY NON-POSITIVE COUNT AS "LOOP FOREVER"
-                declaredRepeat = (plays <= 0) ? ImageData.REPEAT_FOREVER : plays;
+                // LegacyImageData'S COMPACT CONSTRUCTOR REJECTS IT. TREAT ANY NON-POSITIVE COUNT AS "LOOP FOREVER"
+                declaredRepeat = (plays <= 0) ? LegacyImageData.REPEAT_FOREVER : plays;
             } else if (type == FCTL.SIGNATURE && length == FCTL.LENGTH) {
                 final int delayNum = ((buffer.get(dataPos + 20) & 0xFF) << 8) | (buffer.get(dataPos + 21) & 0xFF);
                 int delayDen = ((buffer.get(dataPos + 22) & 0xFF) << 8) | (buffer.get(dataPos + 23) & 0xFF);
@@ -1150,7 +1150,7 @@ public final class PngReader extends ImageReader {
                 ? Math.min(declaredFrameCount, delays.size())
                 : delays.size();
         this.fctlSeen = !delays.isEmpty();
-        if (frameCount <= 1) return ImageData.Scan.EMPTY;
+        if (frameCount <= 1) return LegacyImageData.Scan.EMPTY;
 
         final long[] delayArray = new long[frameCount];
         long total = 0L;
@@ -1158,7 +1158,7 @@ public final class PngReader extends ImageReader {
             delayArray[i] = delays.get(i);
             total += delayArray[i];
         }
-        return new ImageData.Scan(frameCount, delayArray, total, declaredRepeat);
+        return new LegacyImageData.Scan(frameCount, delayArray, total, declaredRepeat);
     }
 
     // UTILITY

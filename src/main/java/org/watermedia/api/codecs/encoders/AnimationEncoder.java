@@ -2,7 +2,7 @@ package org.watermedia.api.codecs.encoders;
 
 import org.watermedia.WaterMedia;
 import org.watermedia.api.codecs.Container;
-import org.watermedia.api.codecs.Encoder;
+import org.watermedia.api.codecs.LegacyEncoder;
 import org.watermedia.tools.DataTool;
 
 import java.io.IOException;
@@ -11,7 +11,7 @@ import java.nio.ByteBuffer;
 
 // BASE OF THE HOUSE-MADE ANIMATION ENCODERS: IT HOLDS EACH FRAME UNTIL THE NEXT TIMESTAMP GIVES ITS DURATION, SO EVERY
 // PICTURE IS WRITTEN KNOWING HOW LONG IT SHOWS. THE LAST ONE LASTS 1 / fps
-abstract class AnimationEncoder extends Encoder {
+abstract class AnimationEncoder extends LegacyEncoder {
     final OutputStream out;
     private ByteBuffer held; // COPY OF THE LAST FRAME, WRITTEN ONCE THE NEXT TIMESTAMP OR close() GIVES ITS DURATION
     private long heldPtsUs;

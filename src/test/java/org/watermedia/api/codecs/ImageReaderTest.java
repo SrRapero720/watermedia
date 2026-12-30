@@ -199,7 +199,7 @@ public class ImageReaderTest {
                 final ImageReader reader = new ImageReader(ByteBuffer.allocate(0)) {
                     @Override public int width() { return 1; }
                     @Override public int height() { return 1; }
-                    @Override public ImageData.Scan scan() { return ImageData.Scan.EMPTY; }
+                    @Override public LegacyImageData.Scan scan() { return LegacyImageData.Scan.EMPTY; }
                     @Override protected PixelFormat decodedFormat() { return PixelFormat.BGRA; }
                     @Override protected ByteBuffer decode() { return ByteBuffer.allocateDirect(4); }
 

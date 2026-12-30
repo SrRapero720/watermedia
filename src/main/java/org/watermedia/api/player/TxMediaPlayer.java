@@ -6,7 +6,7 @@ import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.DownscaleFilter;
-import org.watermedia.api.codecs.ImageData;
+import org.watermedia.api.codecs.LegacyImageData;
 import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.util.MathUtil;
 import org.watermedia.api.util.PixelFormat;
@@ -685,7 +685,7 @@ public final class TxMediaPlayer extends MediaPlayer {
             reader.addFilter(new DownscaleFilter(this.outWidth, this.outHeight));
         // DECODE EVERY FRAME. IF readAll() YIELDS ONLY ONE FRAME (E.G. APNG WITH A SINGLE FCTL)
         // FALL BACK TO STATIC SEMANTICS RATHER THAN BUILDING A CLOCK FOR NOTHING.
-        final ImageData data = reader.readAll();
+        final LegacyImageData data = reader.readAll();
         // A TRUNCATED/CORRUPT ANIMATION CAN DECODE TO ZERO FRAMES EVEN THOUGH frameCount() REPORTED >1;
         // FAIL CLEANLY INSTEAD OF INDEXING frames()[0] (AIOOBE SWALLOWED AS A VAGUE "Lifecycle error").
         if (data.frames().length == 0) throw new IOException(DataTool.errCode(WaterMedia.ERR_TXPLAYER_NO_FRAMES) + "Failed to decode the image due to no frames: " + this.source);

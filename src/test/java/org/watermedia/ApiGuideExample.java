@@ -4,7 +4,7 @@ import org.watermedia.api.codecs.AudioCodec;
 import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.Container;
 import org.watermedia.api.codecs.DownscaleFilter;
-import org.watermedia.api.codecs.Encoder;
+import org.watermedia.api.codecs.LegacyEncoder;
 import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.player.ALEngine;
@@ -135,9 +135,9 @@ public final class ApiGuideExample {
     }
 
     public static void encode(final Path target, final ByteBuffer frame, final long ptsUs, final ByteBuffer pcm) throws IOException {
-        final Encoder.Video video = new Encoder.Video(VideoCodec.H264, 1_280, 720, PixelFormat.BGRA, 60);
-        final Encoder.Audio audio = new Encoder.Audio(AudioCodec.AAC, 48_000, 2, SampleType.S16);
-        try (final Encoder encoder = CodecsAPI.encoder(Container.MP4, target, video, audio)) {
+        final LegacyEncoder.Video video = new LegacyEncoder.Video(VideoCodec.H264, 1_280, 720, PixelFormat.BGRA, 60);
+        final LegacyEncoder.Audio audio = new LegacyEncoder.Audio(AudioCodec.AAC, 48_000, 2, SampleType.S16);
+        try (final LegacyEncoder encoder = CodecsAPI.encoder(Container.MP4, target, video, audio)) {
             encoder.video(frame, ptsUs);
             encoder.audio(pcm);
         }

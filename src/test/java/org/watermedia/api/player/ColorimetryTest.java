@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.Container;
-import org.watermedia.api.codecs.Encoder;
+import org.watermedia.api.codecs.LegacyEncoder;
 import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.player.Colorimetry.Matrix;
 import org.watermedia.api.player.Colorimetry.Transfer;
@@ -165,7 +165,7 @@ public class ColorimetryTest {
             final int r = 230, g = 20, b = 230;
             final ByteArrayOutputStream out = new ByteArrayOutputStream();
             // 256x160 IS SD, SO ONLY THE TAG MAKES IT BT.709, AND LARGE ENOUGH FOR HARDWARE VP9 DECODERS (128 PX MINIMUM)
-            try (final Encoder writer = CodecsAPI.encoder(Container.WEBM, out, new Encoder.Video(VideoCodec.VP9, 256, 160, PixelFormat.BGRA, 30, 100, 0), null)) {
+            try (final LegacyEncoder writer = CodecsAPI.encoder(Container.WEBM, out, new LegacyEncoder.Video(VideoCodec.VP9, 256, 160, PixelFormat.BGRA, 30, 100, 0), null)) {
                 final ByteBuffer frame = ByteBuffer.allocateDirect(256 * 160 * 4);
                 for (int i = 0; i < 256 * 160; i++) frame.put((byte) b).put((byte) g).put((byte) r).put((byte) 0xFF);
                 frame.flip();

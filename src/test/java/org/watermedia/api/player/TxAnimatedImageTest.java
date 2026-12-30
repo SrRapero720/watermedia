@@ -5,7 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.ImageData;
+import org.watermedia.api.codecs.LegacyImageData;
 import org.watermedia.api.player.MediaPlayer.Status;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.MediaBootstrap;
@@ -101,7 +101,7 @@ public class TxAnimatedImageTest {
     void steppedFramesMatchTheDecoder(final String name) throws IOException {
         // THE PREFETCHED FRAMES AND THE STEP BACK REUSE POOLED BUFFERS THAT HOLD OLDER FRAMES AND RECEIVE ONLY WHAT CHANGED
         final Path file = Fixtures.RESOURCES.resolve(name);
-        final ImageData expected = CodecsAPI.decode(Fixtures.readAll(file));
+        final LegacyImageData expected = CodecsAPI.decode(Fixtures.readAll(file));
         final long[] starts = new long[expected.frames().length];
         for (int i = 1; i < starts.length; i++) starts[i] = starts[i - 1] + expected.delays()[i - 1];
         final MRL mrl = PlayerAPI.mrl(Fixtures.fileUri(file));

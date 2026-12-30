@@ -10,7 +10,7 @@ import org.watermedia.WaterMedia;
 import org.watermedia.api.codecs.AudioCodec;
 import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.Container;
-import org.watermedia.api.codecs.Encoder;
+import org.watermedia.api.codecs.LegacyEncoder;
 import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.natives.ffmpeg.avcodec.AVCodec;
@@ -52,7 +52,7 @@ import static org.watermedia.WaterMedia.LOGGER;
  * cut into the codec's frame size, and both tracks are interleaved into one file. Codecs are software encoders:
  * the GPL natives add libx264 and libx265 ahead of OpenH264 and Kvazaar.
  */
-public final class FFEncoder extends Encoder {
+public final class FFEncoder extends LegacyEncoder {
     private static final Marker IT = MarkerManager.getMarker(FFEncoder.class.getSimpleName());
 
     // TIMING

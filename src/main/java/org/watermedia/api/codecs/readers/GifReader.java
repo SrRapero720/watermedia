@@ -5,7 +5,7 @@ import org.apache.logging.log4j.MarkerManager;
 import org.watermedia.WaterMedia;
 import org.watermedia.api.codecs.CodecException;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.ImageData;
+import org.watermedia.api.codecs.LegacyImageData;
 import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.common.Canvas;
 import org.watermedia.api.codecs.common.Limits;
@@ -80,7 +80,7 @@ public final class GifReader extends ImageReader {
     private final ColorTable globalColorTable;
     private final int backgroundColor;
     private final int bodyStart;           // FIRST BLOCK AFTER THE GLOBAL COLOR TABLE; reset() REPLAYS FROM HERE
-    private final ImageData.Scan scan;
+    private final LegacyImageData.Scan scan;
 
     // CANVAS STATE: ALLOCATED ON THE FIRST FRAME, SO A STREAM WITHOUT FRAMES NEVER PAYS FOR IT
     private int[] canvas;
@@ -126,7 +126,7 @@ public final class GifReader extends ImageReader {
 
     @Override public int width() { return this.lsd.width(); }
     @Override public int height() { return this.lsd.height(); }
-    @Override public ImageData.Scan scan() { return this.scan; }
+    @Override public LegacyImageData.Scan scan() { return this.scan; }
 
     // INTERNAL API
     @Override protected PixelFormat decodedFormat() { return PixelFormat.BGRA; }
@@ -518,7 +518,7 @@ public final class GifReader extends ImageReader {
     // STREAM SCAN
     // WALKS THE BLOCK STREAM ONCE WITHOUT DECODING: FRAME DELAYS, THE LOOP COUNT, COMMENTS AND APPLICATION EXTENSIONS.
     // IT SKIPS EXACTLY WHAT locate() SKIPS, SO BOTH AGREE ON THE FRAME COUNT, AND A MALFORMED BLOCK ENDS THE WALK
-    private ImageData.Scan scan(final ByteBuffer buffer) {
+    private LegacyImageData.Scan scan(final ByteBuffer buffer) {
         final List<Long> delays = new ArrayList<>();
         final Map<String, List<byte[]>> extensions = new LinkedHashMap<>();
         long delay = Limits.delay(0L); // A FRAME WITHOUT A GCE PLAYS AT THE BROWSER FLOOR
@@ -583,11 +583,11 @@ public final class GifReader extends ImageReader {
         LOGGER.debug(IT, "GIF scanned: {} frames, loop count {}, {} metadata records", delays.size(), loops, records);
 
         // ONE FRAME IS A STILL IMAGE WHATEVER ITS GCE OR LOOPING EXTENSION DECLARE
-        if (delays.size() <= 1) return ImageData.Scan.EMPTY;
+        if (delays.size() <= 1) return LegacyImageData.Scan.EMPTY;
         final long[] delayArray = new long[delays.size()];
         for (int i = 0; i < delayArray.length; i++) delayArray[i] = delays.get(i);
         // NETSCAPE COUNTS EXTRA LOOPS AFTER THE FIRST PLAY WHILE THE API COUNTS PLAYS; 0 LOOPS FOREVER IN BOTH
-        return ImageData.Scan.of(delayArray, loops < 0 ? 1 : loops == 0 ? ImageData.REPEAT_FOREVER : loops + 1);
+        return LegacyImageData.Scan.of(delayArray, loops < 0 ? 1 : loops == 0 ? LegacyImageData.REPEAT_FOREVER : loops + 1);
     }
 
     // UTILITY

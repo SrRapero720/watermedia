@@ -76,7 +76,7 @@ public final class CodecsAPI extends WaterMedia.Module {
     public static final String METAKEY_XMP = "xmp";
     /** EXIF orientation already applied to the delivered pixels, as {@code Integer}; published by JPEG and WebP. */
     public static final String METAKEY_ORIENTATION = "orientation";
-    /** Loop count exactly as the container declares it, as {@code Integer}; {@link ImageData#repeat()} carries the normalized plays. */
+    /** Loop count exactly as the container declares it, as {@code Integer}; {@link LegacyImageData#repeat()} carries the normalized plays. */
     public static final String METAKEY_LOOP_COUNT = "loop_count";
 
     /** PNG tEXt entries as {@code Map<String, List<String>>}, keyword to values. */
@@ -284,7 +284,7 @@ public final class CodecsAPI extends WaterMedia.Module {
 
     /**
      * Decodes every frame of an encoded image in the reader's own layout: BGRA for every format
-     * except a grayscale JPEG, which stays one luma byte per pixel; {@link ImageData#format()}
+     * except a grayscale JPEG, which stays one luma byte per pixel; {@link LegacyImageData#format()}
      * tells which. Use {@link #decode(byte[], PixelFormat)} when a uniform layout matters.
      *
      * @param data the whole encoded file
@@ -292,7 +292,7 @@ public final class CodecsAPI extends WaterMedia.Module {
      * @throws IOException on unsupported format or malformed bitstream
      * @see #reader(ByteBuffer)
      */
-    public static ImageData decode(final byte[] data) throws IOException {
+    public static LegacyImageData decode(final byte[] data) throws IOException {
         return decode(data, null);
     }
 
@@ -307,25 +307,25 @@ public final class CodecsAPI extends WaterMedia.Module {
      * @throws IllegalArgumentException when {@code data} is null or the matched reader is asked for another layout
      * @see #reader(ByteBuffer, PixelFormat)
      */
-    public static ImageData decode(final byte[] data, final PixelFormat requestedFormat) throws IOException {
+    public static LegacyImageData decode(final byte[] data, final PixelFormat requestedFormat) throws IOException {
         if (data == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_DECODE_NULL_DATA) + "Failed to decode the image due to null data");
         return decode(ByteBuffer.wrap(data), requestedFormat);
     }
 
     /** Decodes every frame of an encoded image held in a buffer; see {@link #decode(byte[])}. */
-    public static ImageData decode(final ByteBuffer source) throws IOException {
+    public static LegacyImageData decode(final ByteBuffer source) throws IOException {
         return decode(source, null);
     }
 
     /** Decodes every frame of an encoded image held in a buffer into the requested layout; see {@link #decode(byte[], PixelFormat)}. */
-    public static ImageData decode(final ByteBuffer source, final PixelFormat requestedFormat) throws IOException {
+    public static LegacyImageData decode(final ByteBuffer source, final PixelFormat requestedFormat) throws IOException {
         try (final ImageReader reader = reader(source, requestedFormat)) {
             return reader.readAll();
         }
     }
 
     /** Decodes every frame of an encoded image read from a stream, which stays open; see {@link #decode(byte[])}. */
-    public static ImageData decode(final InputStream in) throws IOException {
+    public static LegacyImageData decode(final InputStream in) throws IOException {
         return decode(in, null);
     }
 
@@ -334,13 +334,13 @@ public final class CodecsAPI extends WaterMedia.Module {
      * stream is read to its end, at most {@link ImageReader#MAX_DECODED_BYTES} encoded bytes, and
      * stays open; see {@link #decode(byte[], PixelFormat)}.
      */
-    public static ImageData decode(final InputStream in, final PixelFormat requestedFormat) throws IOException {
+    public static LegacyImageData decode(final InputStream in, final PixelFormat requestedFormat) throws IOException {
         if (in == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_DECODE_NULL_STREAM) + "Failed to decode the image due to null stream");
         return decode(ByteBuffer.wrap(IOTool.readLimited(in, ImageReader.MAX_DECODED_BYTES, -1L, 0L)), requestedFormat);
     }
 
     /**
-     * Opens an {@link Encoder} that writes {@code container} into {@code file}, replacing it; FFmpeg containers
+     * Opens an {@link LegacyEncoder} that writes {@code container} into {@code file}, replacing it; FFmpeg containers
      * encode into {@code <file>.part} and rename it over the target once finished.
      *
      * @param container the format to write
@@ -350,9 +350,9 @@ public final class CodecsAPI extends WaterMedia.Module {
      * @throws IllegalArgumentException when a track does not fit the container or its codec refuses the track
      * @throws IOException              when FFmpeg or the codec is unavailable, or the file cannot be written
      */
-    public static Encoder encoder(final Container container, final Path file, final Encoder.Video video, final Encoder.Audio audio) throws IOException {
+    public static LegacyEncoder encoder(final Container container, final Path file, final LegacyEncoder.Video video, final LegacyEncoder.Audio audio) throws IOException {
         if (file == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_ENCODER_NULL_FILE) + "Failed to open the encoder due to null target file");
-        Encoder.check(container, video, audio);
+        LegacyEncoder.check(container, video, audio);
         return switch (container) {
             case PNG -> new PngEncoder(new LazyFile(file), video);
             case GIF -> new GifEncoder(new LazyFile(file), video);
@@ -361,10 +361,10 @@ public final class CodecsAPI extends WaterMedia.Module {
     }
 
     /**
-     * Opens an {@link Encoder} that writes {@code container} into {@code out}; once open, the encoder owns the
+     * Opens an {@link LegacyEncoder} that writes {@code container} into {@code out}; once open, the encoder owns the
      * stream and closes it, while a refused open leaves it with the caller. Audio and video containers encode into
      * a private temporary file, since MP4 and Matroska patch their header once the last frame is in, and copy it
-     * to {@code out} on {@link Encoder#close()}.
+     * to {@code out} on {@link LegacyEncoder#close()}.
      *
      * @param container the format to write
      * @param out       the target stream
@@ -373,9 +373,9 @@ public final class CodecsAPI extends WaterMedia.Module {
      * @throws IllegalArgumentException when a track does not fit the container or its codec refuses the track
      * @throws IOException              when FFmpeg or the codec is unavailable, or setup fails
      */
-    public static Encoder encoder(final Container container, final OutputStream out, final Encoder.Video video, final Encoder.Audio audio) throws IOException {
+    public static LegacyEncoder encoder(final Container container, final OutputStream out, final LegacyEncoder.Video video, final LegacyEncoder.Audio audio) throws IOException {
         if (out == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_ENCODER_NULL_OUT) + "Failed to open the encoder due to null output stream");
-        Encoder.check(container, video, audio);
+        LegacyEncoder.check(container, video, audio);
         return switch (container) {
             case PNG -> new PngEncoder(out, video);
             case GIF -> new GifEncoder(out, video);

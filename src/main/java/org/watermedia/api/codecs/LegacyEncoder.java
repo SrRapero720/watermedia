@@ -18,7 +18,7 @@ import java.nio.ByteBuffer;
  * {@link #close()} finishes the file and closes the target. An encoder is not thread-safe: feed it from one
  * thread, or under the caller's own lock.
  */
-public abstract class Encoder implements Closeable {
+public abstract class LegacyEncoder implements Closeable {
     /** Quality a track gets when it names none: a balanced size for lossy codecs. */
     public static final int DEFAULT_QUALITY = 50;
 
@@ -28,7 +28,7 @@ public abstract class Encoder implements Closeable {
     private long lastPtsUs = -1;
     private boolean closed;
 
-    protected Encoder(final Container container, final Video video, final Audio audio) {
+    protected LegacyEncoder(final Container container, final Video video, final Audio audio) {
         check(container, video, audio);
         this.container = container;
         this.video = video;
@@ -127,7 +127,7 @@ public abstract class Encoder implements Closeable {
      * @param codec   picture compression, one of the container's {@link Container#video()}
      * @param width   picture width in pixels
      * @param height  picture height in pixels
-     * @param format  layout of the frames given to {@link Encoder#video(ByteBuffer, long)}; block-compressed layouts are refused
+     * @param format  layout of the frames given to {@link LegacyEncoder#video(ByteBuffer, long)}; block-compressed layouts are refused
      * @param fps     nominal frame rate: the rate control hint and the duration of the last frame
      * @param quality 0 (smallest) to 100 (best); lossless codecs ignore it
      * @param repeat  plays of an animation, 0 for forever; video containers ignore it
@@ -159,7 +159,7 @@ public abstract class Encoder implements Closeable {
      * @param codec      sound compression, one of the container's {@link Container#audio()}
      * @param sampleRate rate of the given samples in Hz; the encoder resamples when its codec needs another
      * @param channels   interleaved channels of the given samples, 1 to 8
-     * @param type       sample type of the PCM given to {@link Encoder#audio(ByteBuffer)}
+     * @param type       sample type of the PCM given to {@link LegacyEncoder#audio(ByteBuffer)}
      * @param bitrate    target bits per second for lossy codecs, 0 for the codec default
      */
     public record Audio(AudioCodec codec, int sampleRate, int channels, SampleType type, int bitrate) {

@@ -20,10 +20,10 @@ import java.util.Arrays;
  * @param repeat   total plays: {@link #REPEAT_FOREVER} to loop forever, otherwise the number of
  *                 plays the container declares, {@code 1} for a static image
  */
-public record ImageData(ByteBuffer[] frames, PixelFormat format, int width, int height, long[] delays, long duration, int repeat) {
+public record LegacyImageData(ByteBuffer[] frames, PixelFormat format, int width, int height, long[] delays, long duration, int repeat) {
     public static final int REPEAT_FOREVER = 0;
 
-    public ImageData {
+    public LegacyImageData {
         if (frames == null || frames.length == 0) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_IMAGEDATA_NO_FRAMES) + "Failed to create the image data due to no frames, at least one image is required");
         if (format == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_IMAGEDATA_NULL_FORMAT) + "Failed to create the image data due to null pixel format");
         if (width <= 0 || height <= 0) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_IMAGEDATA_SIZE) + "Failed to create the image data due to non-positive width or height");
@@ -34,7 +34,7 @@ public record ImageData(ByteBuffer[] frames, PixelFormat format, int width, int 
     }
 
     /** Creates image data whose single-cycle duration is the sum of {@code delays}. */
-    public ImageData(final ByteBuffer[] frames, final PixelFormat format, final int width, final int height, final long[] delays, final int repeat) {
+    public LegacyImageData(final ByteBuffer[] frames, final PixelFormat format, final int width, final int height, final long[] delays, final int repeat) {
         this(frames, format, width, height, delays, sum(delays), repeat);
     }
 

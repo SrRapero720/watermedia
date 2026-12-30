@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.watermedia.api.codecs.CodecException;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.ImageData;
+import org.watermedia.api.codecs.LegacyImageData;
 import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.UnsupportedFormatException;
 import org.watermedia.test.support.Fixtures;
@@ -89,11 +89,11 @@ public class NetpbmTest {
         return Arrays.copyOfRange(file, header.length(), file.length);
     }
 
-    private static ImageData decode(final String text) throws IOException {
+    private static LegacyImageData decode(final String text) throws IOException {
         return decode(text, new byte[0]);
     }
 
-    private static ImageData decode(final String header, final byte[] raster) throws IOException {
+    private static LegacyImageData decode(final String header, final byte[] raster) throws IOException {
         return CodecsAPI.decode(bytes(header, raster));
     }
 
@@ -120,7 +120,7 @@ public class NetpbmTest {
             final List<DynamicTest> tests = new ArrayList<>();
             for (final String name: FIXTURES) {
                 tests.add(dynamicTest("Decode " + name, () -> {
-                    final ImageData image = CodecsAPI.decode(Fixtures.readAll(Fixtures.NETPBM_DIR.resolve(name)));
+                    final LegacyImageData image = CodecsAPI.decode(Fixtures.readAll(Fixtures.NETPBM_DIR.resolve(name)));
                     assertEquals(SIZE, image.width(), name + " width");
                     assertEquals(SIZE, image.height(), name + " height");
                     assertArrayEquals(expected(name), PamImage.argb(image, 0), name + " raster");
@@ -140,7 +140,7 @@ public class NetpbmTest {
         @Test
         @DisplayName("P1 bits need no separator and accept comments")
         void plainBitmap() throws IOException {
-            final ImageData image = decode("P1\n# two rows\n3 2\n101\n0 1 0\n");
+            final LegacyImageData image = decode("P1\n# two rows\n3 2\n101\n0 1 0\n");
             assertEquals(3, image.width());
             assertEquals(2, image.height());
             assertArrayEquals(new int[] { 0xFF000000, 0xFFFFFFFF, 0xFF000000, 0xFFFFFFFF, 0xFF000000, 0xFFFFFFFF }, PamImage.argb(image, 0));
@@ -161,7 +161,7 @@ public class NetpbmTest {
         @Test
         @DisplayName("PAM GRAYSCALE_ALPHA keeps its alpha")
         void grayscaleAlpha() throws IOException {
-            final ImageData image = decode("P7\nWIDTH 2\nHEIGHT 1\nDEPTH 2\nMAXVAL 255\nTUPLTYPE GRAYSCALE_ALPHA\nENDHDR\n",
+            final LegacyImageData image = decode("P7\nWIDTH 2\nHEIGHT 1\nDEPTH 2\nMAXVAL 255\nTUPLTYPE GRAYSCALE_ALPHA\nENDHDR\n",
                     new byte[] { 0x2A, (byte) 0x80, (byte) 0xFF, 0x00 });
             assertArrayEquals(new int[] { 0x802A2A2A, 0x00FFFFFF }, PamImage.argb(image, 0));
         }
@@ -169,7 +169,7 @@ public class NetpbmTest {
         @Test
         @DisplayName("PAM BLACKANDWHITE_ALPHA keeps its alpha")
         void blackAndWhiteAlpha() throws IOException {
-            final ImageData image = decode("P7\nWIDTH 2\nHEIGHT 1\nDEPTH 2\nMAXVAL 1\nTUPLTYPE BLACKANDWHITE_ALPHA\nENDHDR\n",
+            final LegacyImageData image = decode("P7\nWIDTH 2\nHEIGHT 1\nDEPTH 2\nMAXVAL 1\nTUPLTYPE BLACKANDWHITE_ALPHA\nENDHDR\n",
                     new byte[] { 1, 1, 0, 0 });
             assertArrayEquals(new int[] { 0xFFFFFFFF, 0x00000000 }, PamImage.argb(image, 0));
         }
@@ -177,7 +177,7 @@ public class NetpbmTest {
         @Test
         @DisplayName("16-bit samples are read big-endian and rescaled")
         void sixteenBit() throws IOException {
-            final ImageData image = decode("P5 2 1 65535\n", new byte[] { (byte) 0xFF, (byte) 0xFF, (byte) 0x80, 0x00 });
+            final LegacyImageData image = decode("P5 2 1 65535\n", new byte[] { (byte) 0xFF, (byte) 0xFF, (byte) 0x80, 0x00 });
             assertArrayEquals(new int[] { 0xFFFFFFFF, 0xFF7F7F7F }, PamImage.argb(image, 0));
         }
     }

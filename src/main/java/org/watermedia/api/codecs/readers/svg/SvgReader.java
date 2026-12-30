@@ -2,7 +2,7 @@ package org.watermedia.api.codecs.readers.svg;
 
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
-import org.watermedia.api.codecs.ImageData;
+import org.watermedia.api.codecs.LegacyImageData;
 import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.CodecException;
 import org.watermedia.api.util.PixelFormat;
@@ -44,7 +44,7 @@ public final class SvgReader extends ImageReader {
 
     @Override public int width() { return this.w; }
     @Override public int height() { return this.h; }
-    @Override public ImageData.Scan scan() { return ImageData.Scan.EMPTY; }
+    @Override public LegacyImageData.Scan scan() { return LegacyImageData.Scan.EMPTY; }
 
     // INTERNAL API
     @Override protected PixelFormat decodedFormat() { return this.format; }

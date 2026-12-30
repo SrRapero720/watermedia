@@ -114,11 +114,11 @@ public abstract class ImageReader implements Closeable {
     /**
      * Pre-generated animation summary computed during construction. Animated formats walk the
      * container chunk structure (without decoding pixel data) to populate this; static formats
-     * return {@link ImageData.Scan#EMPTY}.
+     * return {@link LegacyImageData.Scan#EMPTY}.
      */
-    public abstract ImageData.Scan scan();
+    public abstract LegacyImageData.Scan scan();
 
-    /** Total plays of an animation: {@link ImageData#REPEAT_FOREVER} (0) to loop forever, otherwise the count; a static image reports 1. */
+    /** Total plays of an animation: {@link LegacyImageData#REPEAT_FOREVER} (0) to loop forever, otherwise the count; a static image reports 1. */
     public int repeat() { return this.scan().repeat(); }
     /** Total frame count; one for a static image. */
     public int frameCount() { return this.scan().frameCount(); }
@@ -159,12 +159,12 @@ public abstract class ImageReader implements Closeable {
     }
 
     /**
-     * Decodes every available frame and returns a detached {@link ImageData} instance.
+     * Decodes every available frame and returns a detached {@link LegacyImageData} instance.
      * Frames the reader would reuse are copied, frames a filter allocated are retained as they are,
      * and the resulting geometry is the last filter's output.
      * @throws IllegalStateException when the reader is closed
      */
-    public ImageData readAll() throws IOException {
+    public LegacyImageData readAll() throws IOException {
         this.checkOpen();
         final List<ByteBuffer> frames = new ArrayList<>();
         final List<Long> frameDelays = new ArrayList<>();
@@ -184,7 +184,7 @@ public abstract class ImageReader implements Closeable {
         if (frames.isEmpty()) throw new CodecException(DataTool.errCode(WaterMedia.ERR_IMAGEREADER_NO_FRAMES) + "Failed to read all frames due to no frames decoded by " + this.name());
         final long[] delayArray = new long[frameDelays.size()];
         for (int i = 0; i < delayArray.length; i++) delayArray[i] = frameDelays.get(i);
-        return new ImageData(frames.toArray(ByteBuffer[]::new), this.pixelFormat(), this.frameWidth(), this.frameHeight(),
+        return new LegacyImageData(frames.toArray(ByteBuffer[]::new), this.pixelFormat(), this.frameWidth(), this.frameHeight(),
                 delayArray, this.repeat());
     }
 

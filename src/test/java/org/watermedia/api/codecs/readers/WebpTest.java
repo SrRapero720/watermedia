@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.ImageData;
+import org.watermedia.api.codecs.LegacyImageData;
 import org.watermedia.api.codecs.ImageMetadata;
 import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.readers.WebPReader.FourCC;
@@ -66,7 +66,7 @@ public class WebpTest {
     // UTILITY
     // DECODES A STILL WITH THE NO-ARG OVERLOAD, CHECKS IT IS NATIVE TIGHTLY PACKED BGRA AND DIFFS IT AGAINST raw/<name>.pam
     private static PixelDiff diff(final Path imageFile, final Path dir, final int smallDiff) throws IOException {
-        final ImageData decoded = CodecsAPI.decode(Fixtures.readAll(imageFile));
+        final LegacyImageData decoded = CodecsAPI.decode(Fixtures.readAll(imageFile));
         assertEquals(PixelFormat.BGRA, decoded.format(), imageFile + " decodes natively to BGRA");
         assertEquals(decoded.width() * decoded.height() * 4, decoded.frames()[0].remaining(), imageFile + " frame bytes");
         final Path pamPath = dir.resolve("raw").resolve(imageFile.getFileName().toString().replace(".webp", ".pam"));
@@ -204,14 +204,14 @@ public class WebpTest {
             final byte[] exif = ImageBytes.exif(6);
             for (final Path fixture: List.of(Fixtures.WEBP_LOSSLESS, Fixtures.WEBP_ANIMATED)) {
                 final byte[] plain = Fixtures.readAll(fixture);
-                final ImageData upright = CodecsAPI.decode(plain, PixelFormat.BGRA);
+                final LegacyImageData upright = CodecsAPI.decode(plain, PixelFormat.BGRA);
                 final int w = upright.width(), h = upright.height();
                 final byte[] tagged = withExif(plain, exif, w, h);
                 try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(tagged))) {
                     assertEquals(6, reader.metadata().value(CodecsAPI.METAKEY_ORIENTATION), fixture + " orientation key");
                     assertArrayEquals(exif, (byte[]) reader.metadata().value(CodecsAPI.METAKEY_EXIF), fixture + " EXIF payload");
                 }
-                final ImageData turned = CodecsAPI.decode(tagged, PixelFormat.BGRA);
+                final LegacyImageData turned = CodecsAPI.decode(tagged, PixelFormat.BGRA);
                 assertEquals(h, turned.width(), fixture + " rotated width");
                 assertEquals(w, turned.height(), fixture + " rotated height");
                 assertEquals(upright.frames().length, turned.frames().length, fixture + " frames");
@@ -230,10 +230,10 @@ public class WebpTest {
         @DisplayName("Every EXIF orientation of an animation re-orients only what each frame changed and matches DataTool.orient")
         void everyOrientationOfAnAnimation() throws IOException {
             final byte[] plain = Fixtures.readAll(Fixtures.WEBP_ANIMATED);
-            final ImageData upright = CodecsAPI.decode(plain, PixelFormat.BGRA);
+            final LegacyImageData upright = CodecsAPI.decode(plain, PixelFormat.BGRA);
             final int w = upright.width(), h = upright.height();
             for (int orientation = 2; orientation <= 8; orientation++) {
-                final ImageData turned = CodecsAPI.decode(withExif(plain, ImageBytes.exif(orientation), w, h), PixelFormat.BGRA);
+                final LegacyImageData turned = CodecsAPI.decode(withExif(plain, ImageBytes.exif(orientation), w, h), PixelFormat.BGRA);
                 assertEquals(upright.frames().length, turned.frames().length, "orientation " + orientation + " frames");
                 for (int f = 0; f < upright.frames().length; f++) {
                     final ByteBuffer expected = ByteBuffer.allocate(w * h * 4);
@@ -277,7 +277,7 @@ public class WebpTest {
             final byte[] plain = Fixtures.readAll(Fixtures.WEBP_ANIMATED);
             try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(plain))) {
                 assertEquals(0, reader.metadata().value(CodecsAPI.METAKEY_LOOP_COUNT));
-                assertEquals(ImageData.REPEAT_FOREVER, reader.repeat());
+                assertEquals(LegacyImageData.REPEAT_FOREVER, reader.repeat());
             }
             // ANIM BODY: BACKGROUND COLOR (4), THEN THE LITTLE-ENDIAN LOOP COUNT
             final int anim = indexOf(plain, FourCC.ANIM);
@@ -318,8 +318,8 @@ public class WebpTest {
             final byte[] plain = Fixtures.readAll(Fixtures.WEBP_ANIMATED);
             final byte[] junk = Arrays.copyOf(plain, plain.length + 7);
             Arrays.fill(junk, plain.length, junk.length, (byte) 0x5A);
-            final ImageData expected = CodecsAPI.decode(plain);
-            final ImageData actual = CodecsAPI.decode(junk);
+            final LegacyImageData expected = CodecsAPI.decode(plain);
+            final LegacyImageData actual = CodecsAPI.decode(junk);
             assertTrue(expected.frames().length > 1, "the fixture is animated");
             assertEquals(expected.frames().length, actual.frames().length, "frames");
             for (int f = 0; f < expected.frames().length; f++) assertEquals(expected.frames()[f], actual.frames()[f], "frame " + f);
@@ -331,7 +331,7 @@ public class WebpTest {
             // 13 BYTES: ODD, SO A PAD BYTE WOULD FOLLOW
             final byte[] xmp = "<x:xmpmeta/> ".getBytes(StandardCharsets.UTF_8);
             final byte[] tagged = append(Fixtures.readAll(Fixtures.WEBP_ANIMATED), FourCC.XMP, xmp, false);
-            final ImageData image = CodecsAPI.decode(tagged);
+            final LegacyImageData image = CodecsAPI.decode(tagged);
             assertTrue(image.frames().length > 1, "the fixture is animated");
             // A READER BUILT DIRECTLY OVER THE CHUNKS SEES THE SAME BUFFER CodecsAPI HANDS IT
             try (final WebPReader reader = new WebPReader(ByteBuffer.wrap(tagged, 12, tagged.length - 12))) {
@@ -360,7 +360,7 @@ public class WebpTest {
                     assertTrue(reader.reset(), "an animation rewinds");
                     for (int f = 0; f < 5; f++) reader.next();
                     assertTrue(reader.reset(), "a pass rewinds in the middle");
-                    final ImageData all = reader.readAll();
+                    final LegacyImageData all = reader.readAll();
                     assertEquals(streamed.size(), all.frames().length, "frames");
                     for (int f = 0; f < streamed.size(); f++) {
                         assertEquals(streamed.get(f), all.frames()[f], "frame " + f);
@@ -374,7 +374,7 @@ public class WebpTest {
         @DisplayName("Lossy frames with compressed and raw ALPH planes, lossless frames and smaller frames at offsets compose exactly as their stills")
         void mixedFramesMatchTheirStills() throws IOException {
             final Mixed mixed = Mixed.build();
-            final ImageData image = CodecsAPI.decode(mixed.file());
+            final LegacyImageData image = CodecsAPI.decode(mixed.file());
             assertEquals(mixed.expected().size(), image.frames().length, "frames");
             for (int f = 0; f < image.frames().length; f++) assertArrayEquals(mixed.expected().get(f), PamImage.argb(image, f), "frame " + f);
         }

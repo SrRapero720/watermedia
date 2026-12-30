@@ -9,8 +9,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.watermedia.api.codecs.CodecException;
 import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.Container;
-import org.watermedia.api.codecs.Encoder;
-import org.watermedia.api.codecs.ImageData;
+import org.watermedia.api.codecs.LegacyEncoder;
+import org.watermedia.api.codecs.LegacyImageData;
 import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.codecs.common.gif.ColorTable;
@@ -56,15 +56,15 @@ public class GifEncoderTest {
     private static byte[] encode(final int width, final int height, final PixelFormat format, final int quality, final int repeat,
                                  final long[] ptsUs, final byte[]... frames) throws IOException {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        try (final Encoder encoder = CodecsAPI.encoder(Container.GIF, out, new Encoder.Video(VideoCodec.GIF, width, height, format, FPS, quality, repeat), null)) {
+        try (final LegacyEncoder encoder = CodecsAPI.encoder(Container.GIF, out, new LegacyEncoder.Video(VideoCodec.GIF, width, height, format, FPS, quality, repeat), null)) {
             for (int f = 0; f < frames.length; f++) encoder.video(ByteBuffer.wrap(frames[f]), ptsUs[f]);
         }
         return out.toByteArray();
     }
 
     // DECODES THE GIF AND MATCHES EVERY COMPOSED FRAME AGAINST ITS SOURCE, THRESHOLDED TO ONE-BIT ALPHA
-    private static ImageData assertComposition(final byte[] gif, final PixelFormat format, final byte[]... frames) throws IOException {
-        final ImageData image = CodecsAPI.decode(gif);
+    private static LegacyImageData assertComposition(final byte[] gif, final PixelFormat format, final byte[]... frames) throws IOException {
+        final LegacyImageData image = CodecsAPI.decode(gif);
         assertEquals(frames.length, image.frames().length, "frame count");
         for (int f = 0; f < frames.length; f++) assertArrayEquals(argb(frames[f], format), pixels(image, f), "frame " + f);
         return image;
@@ -136,7 +136,7 @@ public class GifEncoderTest {
     }
 
     // DECODED BGRA READ AS LITTLE-ENDIAN INTS, WHICH IS ARGB
-    private static int[] pixels(final ImageData image, final int frame) {
+    private static int[] pixels(final LegacyImageData image, final int frame) {
         final int[] pixels = new int[image.width() * image.height()];
         image.frames()[frame].duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(pixels);
         return pixels;
@@ -207,7 +207,7 @@ public class GifEncoderTest {
         void roundTrip(final PixelFormat format) throws IOException {
             final byte[][] frames = new byte[6][];
             for (int f = 0; f < frames.length; f++) frames[f] = picture(41, 29, format, f);
-            assertComposition(encode(41, 29, format, Encoder.DEFAULT_QUALITY, 0, steps(frames.length), frames), format, frames);
+            assertComposition(encode(41, 29, format, LegacyEncoder.DEFAULT_QUALITY, 0, steps(frames.length), frames), format, frames);
         }
 
         @Test
@@ -215,7 +215,7 @@ public class GifEncoderTest {
         void fullPalette() throws IOException {
             final byte[] gray = new byte[256];
             for (int i = 0; i < gray.length; i++) gray[i] = (byte) (i * 167); // 167 IS ODD, SO EVERY BYTE VALUE SHOWS UP ONCE
-            final byte[] gif = encode(16, 16, PixelFormat.GRAY, Encoder.DEFAULT_QUALITY, 0, steps(1), gray);
+            final byte[] gif = encode(16, 16, PixelFormat.GRAY, LegacyEncoder.DEFAULT_QUALITY, 0, steps(1), gray);
             assertComposition(gif, PixelFormat.GRAY, gray);
             assertEquals(7, images(gif).get(0).descriptor().localColorTableSize(), "256 colors take the full 8-bit table");
         }
@@ -236,7 +236,7 @@ public class GifEncoderTest {
             // THE SECOND FRAME SHIFTS A RUN OF 20000 PIXELS ONE PLACE LEFT
             final byte[] second = first.clone();
             System.arraycopy(first, 30_003, second, 30_000, 60_000);
-            final byte[] gif = encode(256, 192, PixelFormat.RGB, Encoder.DEFAULT_QUALITY, 0, steps(2), first, second);
+            final byte[] gif = encode(256, 192, PixelFormat.RGB, LegacyEncoder.DEFAULT_QUALITY, 0, steps(2), first, second);
             assertComposition(gif, PixelFormat.RGB, first, second);
 
             final BufferedImage image = ImageIO.read(new ByteArrayInputStream(gif));
@@ -259,7 +259,7 @@ public class GifEncoderTest {
                 frame[i * 4 + 2] = (byte) (i * 7);
                 frame[i * 4 + 3] = (byte) alphas[i % alphas.length];
             }
-            final int[] decoded = pixels(CodecsAPI.decode(encode(4, 4, PixelFormat.RGBA, Encoder.DEFAULT_QUALITY, 0, steps(1), frame)), 0);
+            final int[] decoded = pixels(CodecsAPI.decode(encode(4, 4, PixelFormat.RGBA, LegacyEncoder.DEFAULT_QUALITY, 0, steps(1), frame)), 0);
             for (int i = 0; i < 16; i++) {
                 final int expected = alphas[i % alphas.length] < 128 ? 0 : 0xFF000000 | (i * 16) << 16 | (255 - i * 16) << 8 | i * 7;
                 assertEquals(expected, decoded[i], "pixel " + i);
@@ -276,7 +276,7 @@ public class GifEncoderTest {
                     scene(24, 16, 0, 0, 0, 0),                   // NOTHING AT ALL
                     scene(24, 16, 0, 0xFF00C000, 2, 8)           // A GREEN SQUARE OVER NOTHING
             };
-            final byte[] gif = encode(24, 16, PixelFormat.BGRA, Encoder.DEFAULT_QUALITY, 0, steps(frames.length), frames);
+            final byte[] gif = encode(24, 16, PixelFormat.BGRA, LegacyEncoder.DEFAULT_QUALITY, 0, steps(frames.length), frames);
             assertComposition(gif, PixelFormat.BGRA, frames);
             final BufferedImage image = ImageIO.read(new ByteArrayInputStream(gif));
             assertArrayEquals(argb(frames[0], PixelFormat.BGRA), image.getRGB(0, 0, 24, 16, null, 0, 24), "the JDK decoder reads a two-color frame");
@@ -296,7 +296,7 @@ public class GifEncoderTest {
         void movingSprite() throws IOException {
             final byte[][] frames = new byte[8][];
             for (int f = 0; f < frames.length; f++) frames[f] = scene(64, 32, 0, 0xFFFF8000, 3 + f * 5, 2 + f);
-            final byte[] gif = encode(64, 32, PixelFormat.BGRA, Encoder.DEFAULT_QUALITY, 0, steps(frames.length), frames);
+            final byte[] gif = encode(64, 32, PixelFormat.BGRA, LegacyEncoder.DEFAULT_QUALITY, 0, steps(frames.length), frames);
             assertComposition(gif, PixelFormat.BGRA, frames);
             final List<Image> images = images(gif);
             for (int f = 1; f < images.size(); f++) {
@@ -327,15 +327,15 @@ public class GifEncoderTest {
                     }
                 }
             }
-            final byte[] plain = encode(128, 128, PixelFormat.RGB, Encoder.DEFAULT_QUALITY - 1, 0, steps(2), frames);
-            final byte[] dithered = encode(128, 128, PixelFormat.RGB, Encoder.DEFAULT_QUALITY, 0, steps(2), frames);
+            final byte[] plain = encode(128, 128, PixelFormat.RGB, LegacyEncoder.DEFAULT_QUALITY - 1, 0, steps(2), frames);
+            final byte[] dithered = encode(128, 128, PixelFormat.RGB, LegacyEncoder.DEFAULT_QUALITY, 0, steps(2), frames);
             final List<Image> images = images(plain);
             assertEquals(7, images.get(0).descriptor().localColorTableSize(), "a lossy frame uses the whole table");
             final ImageDescriptor window = images.get(1).descriptor();
             assertArrayEquals(new int[] { 48, 56, 40, 30 }, new int[] { window.left(), window.top(), window.width(), window.height() }, "only the shifted window is quantized again");
 
-            final ImageData flatImage = CodecsAPI.decode(plain);
-            final ImageData noisyImage = CodecsAPI.decode(dithered);
+            final LegacyImageData flatImage = CodecsAPI.decode(plain);
+            final LegacyImageData noisyImage = CodecsAPI.decode(dithered);
             for (int f = 0; f < frames.length; f++) {
                 final int[] expected = argb(frames[f], PixelFormat.RGB);
                 final double[] flat = error(expected, pixels(flatImage, f), 128);
@@ -384,10 +384,10 @@ public class GifEncoderTest {
             final byte[][] frames = new byte[pts.length][];
             for (int f = 0; f < frames.length; f++) frames[f] = picture(8, 8, PixelFormat.RGB, f);
             final ByteArrayOutputStream out = new ByteArrayOutputStream();
-            try (final Encoder encoder = CodecsAPI.encoder(Container.GIF, out, new Encoder.Video(VideoCodec.GIF, 8, 8, PixelFormat.RGB, 30), null)) {
+            try (final LegacyEncoder encoder = CodecsAPI.encoder(Container.GIF, out, new LegacyEncoder.Video(VideoCodec.GIF, 8, 8, PixelFormat.RGB, 30), null)) {
                 for (int f = 0; f < frames.length; f++) encoder.video(ByteBuffer.wrap(frames[f]), pts[f]);
             }
-            final ImageData image = CodecsAPI.decode(out.toByteArray());
+            final LegacyImageData image = CodecsAPI.decode(out.toByteArray());
             for (final long delay: image.delays()) assertTrue(delay == 30L || delay == 40L, "delay " + delay);
             // 31 FRAMES OF 1/30 S, THE LAST ONE LASTING 1 / fps AS WELL
             assertTrue(Math.abs(image.duration() - 31_000L / 30) <= 5L, "duration " + image.duration());
@@ -397,7 +397,7 @@ public class GifEncoderTest {
         @DisplayName("Frames shorter than 20 ms play 20 ms, not the 100 ms readers give to 0 and 1 cs, and the last lasts 1 / fps")
         void shortFrames() throws IOException {
             final byte[][] frames = { picture(8, 8, PixelFormat.RGB, 0), picture(8, 8, PixelFormat.RGB, 1), picture(8, 8, PixelFormat.RGB, 2) };
-            final ImageData image = CodecsAPI.decode(encode(8, 8, PixelFormat.RGB, Encoder.DEFAULT_QUALITY, 0, new long[] { 0L, 4_000L, 8_000L }, frames));
+            final LegacyImageData image = CodecsAPI.decode(encode(8, 8, PixelFormat.RGB, LegacyEncoder.DEFAULT_QUALITY, 0, new long[] { 0L, 4_000L, 8_000L }, frames));
             assertArrayEquals(new long[] { 20L, 20L, 1_000L / FPS }, image.delays(), "delays in ms");
         }
 
@@ -406,7 +406,7 @@ public class GifEncoderTest {
         @DisplayName("The NETSCAPE loop round-trips the play count, and a single play writes none")
         void repeat(final int repeat) throws IOException {
             final byte[][] frames = { picture(8, 8, PixelFormat.GRAY, 0), picture(8, 8, PixelFormat.GRAY, 1) };
-            final byte[] gif = encode(8, 8, PixelFormat.GRAY, Encoder.DEFAULT_QUALITY, repeat, steps(2), frames);
+            final byte[] gif = encode(8, 8, PixelFormat.GRAY, LegacyEncoder.DEFAULT_QUALITY, repeat, steps(2), frames);
             try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(gif))) {
                 assertEquals(repeat, reader.repeat(), "the play count reads back");
                 // NETSCAPE STORES THE LOOPS AFTER THE FIRST PLAY, 0 STILL MEANING FOREVER
@@ -418,7 +418,7 @@ public class GifEncoderTest {
         @Test
         @DisplayName("A single frame is a still image without a loop or a delay")
         void still() throws IOException {
-            final byte[] gif = encode(8, 8, PixelFormat.GRAY, Encoder.DEFAULT_QUALITY, 0, steps(1), picture(8, 8, PixelFormat.GRAY, 0));
+            final byte[] gif = encode(8, 8, PixelFormat.GRAY, LegacyEncoder.DEFAULT_QUALITY, 0, steps(1), picture(8, 8, PixelFormat.GRAY, 0));
             try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(gif))) {
                 assertEquals(1, reader.repeat(), "a still image plays once");
                 assertNull(reader.metadata().value(CodecsAPI.METAKEY_LOOP_COUNT), "a still image writes no NETSCAPE loop");
@@ -435,7 +435,7 @@ public class GifEncoderTest {
         @DisplayName("Identical frames shrink to a single pixel")
         void identical() throws IOException {
             final byte[] frame = picture(64, 48, PixelFormat.RGBA, 0);
-            final byte[] gif = encode(64, 48, PixelFormat.RGBA, Encoder.DEFAULT_QUALITY, 0, steps(4), frame, frame, frame, frame);
+            final byte[] gif = encode(64, 48, PixelFormat.RGBA, LegacyEncoder.DEFAULT_QUALITY, 0, steps(4), frame, frame, frame, frame);
             assertComposition(gif, PixelFormat.RGBA, frame, frame, frame, frame);
             final List<Image> images = images(gif);
             for (int f = 1; f < images.size(); f++) {
@@ -449,7 +449,7 @@ public class GifEncoderTest {
         void unchangedThenCleared() throws IOException {
             final byte[] sprite = scene(64, 32, 0, 0xFF3080FF, 40, 20);
             final byte[] empty = scene(64, 32, 0, 0, 0, 0);
-            final byte[] gif = encode(64, 32, PixelFormat.BGRA, Encoder.DEFAULT_QUALITY, 0, steps(3), sprite, sprite, empty);
+            final byte[] gif = encode(64, 32, PixelFormat.BGRA, LegacyEncoder.DEFAULT_QUALITY, 0, steps(3), sprite, sprite, empty);
             assertComposition(gif, PixelFormat.BGRA, sprite, sprite, empty);
             final List<Image> images = images(gif);
             final ImageDescriptor cleared = images.get(1).descriptor();
@@ -464,7 +464,7 @@ public class GifEncoderTest {
             final byte[] first = picture(40, 30, PixelFormat.RGB, 0);
             final byte[] second = first.clone();
             for (int y = 11; y <= 13; y++) for (int x = 20; x <= 24; x++) second[(y * 40 + x) * 3] ^= 0x55;
-            final byte[] gif = encode(40, 30, PixelFormat.RGB, Encoder.DEFAULT_QUALITY, 0, steps(2), first, second);
+            final byte[] gif = encode(40, 30, PixelFormat.RGB, LegacyEncoder.DEFAULT_QUALITY, 0, steps(2), first, second);
             assertComposition(gif, PixelFormat.RGB, first, second);
             final ImageDescriptor descriptor = images(gif).get(1).descriptor();
             assertArrayEquals(new int[] { 20, 11, 5, 3 }, new int[] { descriptor.left(), descriptor.top(), descriptor.width(), descriptor.height() }, "the second frame covers the 5x3 change");
@@ -479,7 +479,7 @@ public class GifEncoderTest {
         @EnumSource(value = PixelFormat.class, names = { "YUYV", "NV12", "YUV420P", "YUVA444P" })
         @DisplayName("Layouts other than RGBA, BGRA, RGB and GRAY are refused")
         void refusedFormat(final PixelFormat format) {
-            final Encoder.Video video = new Encoder.Video(VideoCodec.GIF, 16, 16, format, FPS);
+            final LegacyEncoder.Video video = new LegacyEncoder.Video(VideoCodec.GIF, 16, 16, format, FPS);
             assertThrows(IllegalArgumentException.class, () -> CodecsAPI.encoder(Container.GIF, new ByteArrayOutputStream(), video, null), format + " is refused");
         }
 
@@ -487,10 +487,10 @@ public class GifEncoderTest {
         @DisplayName("Sides above 65535 pixels and more than 65536 plays are refused")
         void refusedSize() {
             final ByteArrayOutputStream out = new ByteArrayOutputStream();
-            assertThrows(IllegalArgumentException.class, () -> new GifEncoder(out, new Encoder.Video(VideoCodec.GIF, 65_536, 1, PixelFormat.GRAY, FPS)), "a width of 65536 is refused");
-            assertThrows(IllegalArgumentException.class, () -> new GifEncoder(out, new Encoder.Video(VideoCodec.GIF, 1, 65_536, PixelFormat.GRAY, FPS)), "a height of 65536 is refused");
-            assertThrows(IllegalArgumentException.class, () -> new GifEncoder(out, new Encoder.Video(VideoCodec.GIF, 8, 8, PixelFormat.GRAY, FPS, 50, 65_537)), "65537 plays are refused");
-            assertDoesNotThrow(() -> new GifEncoder(out, new Encoder.Video(VideoCodec.GIF, 65_535, 1, PixelFormat.GRAY, FPS)), "a side of 65535 is taken");
+            assertThrows(IllegalArgumentException.class, () -> new GifEncoder(out, new LegacyEncoder.Video(VideoCodec.GIF, 65_536, 1, PixelFormat.GRAY, FPS)), "a width of 65536 is refused");
+            assertThrows(IllegalArgumentException.class, () -> new GifEncoder(out, new LegacyEncoder.Video(VideoCodec.GIF, 1, 65_536, PixelFormat.GRAY, FPS)), "a height of 65536 is refused");
+            assertThrows(IllegalArgumentException.class, () -> new GifEncoder(out, new LegacyEncoder.Video(VideoCodec.GIF, 8, 8, PixelFormat.GRAY, FPS, 50, 65_537)), "65537 plays are refused");
+            assertDoesNotThrow(() -> new GifEncoder(out, new LegacyEncoder.Video(VideoCodec.GIF, 65_535, 1, PixelFormat.GRAY, FPS)), "a side of 65535 is taken");
         }
 
         @Test
@@ -500,12 +500,12 @@ public class GifEncoderTest {
             final Path file = Path.of("build", "test-gif-encoder", "animation.gif");
             Files.createDirectories(file.getParent());
             final byte[][] frames = { picture(30, 20, PixelFormat.RGBA, 0), picture(30, 20, PixelFormat.RGBA, 1), picture(30, 20, PixelFormat.RGBA, 2) };
-            try (final Encoder encoder = CodecsAPI.encoder(Container.GIF, file, new Encoder.Video(VideoCodec.GIF, 30, 20, PixelFormat.RGBA, FPS), null)) {
+            try (final LegacyEncoder encoder = CodecsAPI.encoder(Container.GIF, file, new LegacyEncoder.Video(VideoCodec.GIF, 30, 20, PixelFormat.RGBA, FPS), null)) {
                 for (int f = 0; f < frames.length; f++) encoder.video(ByteBuffer.wrap(frames[f]), f * 100_000L);
             }
-            final ImageData image = assertComposition(Files.readAllBytes(file), PixelFormat.RGBA, frames);
+            final LegacyImageData image = assertComposition(Files.readAllBytes(file), PixelFormat.RGBA, frames);
             assertArrayEquals(new long[] { 100L, 100L, 40L }, image.delays(), "delays in ms, the last one 1 / fps");
-            assertEquals(ImageData.REPEAT_FOREVER, image.repeat(), "the default track repeats forever");
+            assertEquals(LegacyImageData.REPEAT_FOREVER, image.repeat(), "the default track repeats forever");
         }
     }
 

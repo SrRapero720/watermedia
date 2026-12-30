@@ -13,7 +13,7 @@ import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.Container;
-import org.watermedia.api.codecs.Encoder;
+import org.watermedia.api.codecs.LegacyEncoder;
 import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.player.MediaPlayer.Status;
 import org.watermedia.api.util.PixelFormat;
@@ -346,8 +346,8 @@ public class FFControlContractTest {
             // A ONE-FRAME VP8 WEBM IS A TRUE SINGLE-FRAME SOURCE DECODED IN SOFTWARE: THE BUNDLED FFMPEG DECODES NO PICTURE FORMAT
             // WATERMEDIA READS ITSELF (PPM INCLUDED), AND THE GRAY JPEG IS REFUSED BY HARDWARE DECODERS
             final Path still = directory.resolve("still.webm");
-            final Encoder.Video video = new Encoder.Video(VideoCodec.VP8, 64, 48, PixelFormat.BGRA, 30);
-            try (final Encoder encoder = CodecsAPI.encoder(Container.WEBM, still, video, null)) {
+            final LegacyEncoder.Video video = new LegacyEncoder.Video(VideoCodec.VP8, 64, 48, PixelFormat.BGRA, 30);
+            try (final LegacyEncoder encoder = CodecsAPI.encoder(Container.WEBM, still, video, null)) {
                 encoder.video(ByteBuffer.allocateDirect((int) video.frameBytes()), 0L);
             }
             final HeadlessGFXEngine gfx = new HeadlessGFXEngine(false);
