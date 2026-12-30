@@ -8,8 +8,9 @@ import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.Container;
 import org.watermedia.api.codecs.LegacyEncoder;
 import org.watermedia.api.codecs.VideoCodec;
-import org.watermedia.api.player.Colorimetry.Matrix;
-import org.watermedia.api.player.Colorimetry.Transfer;
+import org.watermedia.api.util.Colorimetry;
+import org.watermedia.api.util.Colorimetry.Matrix;
+import org.watermedia.api.util.Colorimetry.Transfer;
 import org.watermedia.api.player.MediaPlayer.Status;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.test.support.Fixtures;
@@ -75,13 +76,13 @@ public class ColorimetryTest {
             final Colorimetry limited = new Colorimetry(Matrix.BT709, false, true, false, Transfer.SDR, false);
             final Colorimetry full = new Colorimetry(Matrix.BT709, true, true, false, Transfer.SDR, false);
             assertArrayEquals(new float[] { 255f / 219f, 16f / 219f, 255f / 224f, 128f / 224f },
-                    slice(limited.constants(PixelFormat.YUV420P, 4, 4, 8), 0), EPSILON, "limited 8-bit");
+                    slice(GFXEngine.constants(limited, PixelFormat.YUV420P, 4, 4, 8), 0), EPSILON, "limited 8-bit");
             assertArrayEquals(new float[] { 1_023f / 876f, 16f / 219f, 1_023f / 896f, 128f / 224f },
-                    slice(limited.constants(PixelFormat.YUV420P, 4, 4, 10), 0), EPSILON, "limited 10-bit");
+                    slice(GFXEngine.constants(limited, PixelFormat.YUV420P, 4, 4, 10), 0), EPSILON, "limited 10-bit");
             assertArrayEquals(new float[] { 65_535f / 56_064f, 16f / 219f, 65_535f / 57_344f, 128f / 224f },
-                    slice(limited.constants(PixelFormat.NV12, 4, 4, 16), 0), EPSILON, "limited 16-bit");
-            assertArrayEquals(new float[] { 1f, 0f, 1f, 128f / 255f }, slice(full.constants(PixelFormat.YUV420P, 4, 4, 8), 0), EPSILON, "full 8-bit");
-            assertArrayEquals(new float[] { 1f, 0f, 1f, 512f / 1_023f }, slice(full.constants(PixelFormat.YUV420P, 4, 4, 10), 0), EPSILON, "full 10-bit");
+                    slice(GFXEngine.constants(limited, PixelFormat.NV12, 4, 4, 16), 0), EPSILON, "limited 16-bit");
+            assertArrayEquals(new float[] { 1f, 0f, 1f, 128f / 255f }, slice(GFXEngine.constants(full, PixelFormat.YUV420P, 4, 4, 8), 0), EPSILON, "full 8-bit");
+            assertArrayEquals(new float[] { 1f, 0f, 1f, 512f / 1_023f }, slice(GFXEngine.constants(full, PixelFormat.YUV420P, 4, 4, 10), 0), EPSILON, "full 10-bit");
         }
 
         @Test
@@ -93,9 +94,11 @@ public class ColorimetryTest {
                     case BT601 -> new float[] { 1.402f, 0.34414f, 0.71414f, 1.772f };
                     case BT709 -> new float[] { 1.5748f, 0.18732f, 0.46812f, 1.8556f };
                     case BT2020 -> new float[] { 1.4746f, 0.16455f, 0.57135f, 1.8814f };
+                    case RGB -> null; // NOT A YCBCR MATRIX
                 };
+                if (expected == null) continue;
                 final Colorimetry color = new Colorimetry(matrix, false, true, false, Transfer.SDR, false);
-                assertArrayEquals(expected, slice(color.constants(PixelFormat.YUV420P, 4, 4, 8), 4), EPSILON, matrix.name());
+                assertArrayEquals(expected, slice(GFXEngine.constants(color, PixelFormat.YUV420P, 4, 4, 8), 4), EPSILON, matrix.name());
             }
         }
 
@@ -105,26 +108,26 @@ public class ColorimetryTest {
             final Colorimetry cosited = new Colorimetry(Matrix.BT709, false, true, true, Transfer.SDR, false);
             final Colorimetry centered = new Colorimetry(Matrix.BT709, false, false, false, Transfer.SDR, false);
             assertArrayEquals(new float[] { 853f / 854f, 481f / 482f, 0.25f / 427f, 0.25f / 241f },
-                    slice(cosited.constants(PixelFormat.YUV420P, 853, 481, 8), 8), EPSILON, "an odd 4:2:0 frame scales to its rounded-up chroma");
-            assertArrayEquals(new float[] { 1f, 1f, 0f, 0f }, slice(centered.constants(PixelFormat.NV12, 4, 4, 8), 8), EPSILON,
+                    slice(GFXEngine.constants(cosited, PixelFormat.YUV420P, 853, 481, 8), 8), EPSILON, "an odd 4:2:0 frame scales to its rounded-up chroma");
+            assertArrayEquals(new float[] { 1f, 1f, 0f, 0f }, slice(GFXEngine.constants(centered, PixelFormat.NV12, 4, 4, 8), 8), EPSILON,
                     "centered chroma needs no offset");
-            assertArrayEquals(new float[] { 1f, 1f, 0.25f / 2f, 0f }, slice(cosited.constants(PixelFormat.YUV422P, 4, 4, 8), 8), EPSILON,
+            assertArrayEquals(new float[] { 1f, 1f, 0.25f / 2f, 0f }, slice(GFXEngine.constants(cosited, PixelFormat.YUV422P, 4, 4, 8), 8), EPSILON,
                     "4:2:2 subsamples only horizontally");
-            assertArrayEquals(new float[] { 1f, 1f, 0f, 0f }, slice(cosited.constants(PixelFormat.YUV444P, 5, 3, 8), 8), EPSILON,
+            assertArrayEquals(new float[] { 1f, 1f, 0f, 0f }, slice(GFXEngine.constants(cosited, PixelFormat.YUV444P, 5, 3, 8), 8), EPSILON,
                     "4:4:4 has no subsampled chroma");
-            assertArrayEquals(new float[] { 1f, 1f, 0f, 0f }, slice(cosited.constants(PixelFormat.YUYV, 5, 3, 8), 8), EPSILON,
+            assertArrayEquals(new float[] { 1f, 1f, 0f, 0f }, slice(GFXEngine.constants(cosited, PixelFormat.YUYV, 5, 3, 8), 8), EPSILON,
                     "packed pairs fetch their own chroma");
         }
 
         @Test
         @DisplayName("Display constants carry the transfer and the BT.2020 primaries")
         void displayConstants() {
-            assertArrayEquals(new float[] { 0f, 0f, 0f, 0f }, slice(Colorimetry.guess(PixelFormat.YUV420P, 4, 4).constants(PixelFormat.YUV420P, 4, 4, 8), 12),
+            assertArrayEquals(new float[] { 0f, 0f, 0f, 0f }, slice(GFXEngine.constants(Colorimetry.guess(PixelFormat.YUV420P, 4, 4), PixelFormat.YUV420P, 4, 4, 8), 12),
                     "an untagged frame is SDR without BT.2020 primaries");
             final Colorimetry pq = new Colorimetry(Matrix.BT2020, false, true, false, Transfer.PQ, true);
-            assertArrayEquals(new float[] { 1f, 1f, 0f, 0f }, slice(pq.constants(PixelFormat.YUV420P, 4, 4, 10), 12), "PQ with BT.2020 primaries");
+            assertArrayEquals(new float[] { 1f, 1f, 0f, 0f }, slice(GFXEngine.constants(pq, PixelFormat.YUV420P, 4, 4, 10), 12), "PQ with BT.2020 primaries");
             final Colorimetry hlg = new Colorimetry(Matrix.BT2020, false, true, false, Transfer.HLG, false);
-            assertArrayEquals(new float[] { 2f, 0f, 0f, 0f }, slice(hlg.constants(PixelFormat.YUV420P, 4, 4, 10), 12), "HLG without BT.2020 primaries");
+            assertArrayEquals(new float[] { 2f, 0f, 0f, 0f }, slice(GFXEngine.constants(hlg, PixelFormat.YUV420P, 4, 4, 10), 12), "HLG without BT.2020 primaries");
         }
     }
 

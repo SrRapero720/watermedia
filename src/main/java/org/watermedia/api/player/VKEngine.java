@@ -14,6 +14,7 @@ import org.lwjgl.system.windows.Kernel32;
 import org.lwjgl.vulkan.*;
 import org.watermedia.WaterMedia;
 import org.watermedia.api.codecs.CodecsAPI;
+import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.natives.ffmpeg.avutil.AVBufferRef;
 import org.watermedia.natives.ffmpeg.avutil.AVFrame;
@@ -213,7 +214,7 @@ public final class VKEngine extends GFXEngine {
     private int outFormat;       // MANAGED IMAGE FORMAT
     private int outUsage;        // MANAGED IMAGE USAGE
     private float bitScale = 1.0f;
-    private float[] colorimetry; // Colorimetry.constants OF THE LAYOUT, PUSHED AFTER THE FOUR SCALARS
+    private float[] colorimetry; // GFXEngine.constants OF THE LAYOUT, PUSHED AFTER THE FOUR SCALARS
     private int planeCount;      // SOURCE PLANES PER FRAME; PASSTHROUGH HAS ONE, COPIED STRAIGHT INTO THE MANAGED IMAGE
     private final PlaneSpec[] planeSpecs = new PlaneSpec[MAX_PLANES];
     private int formatGen;       // BUMPED ON EVERY FORMAT CHANGE; SLOTS REBUILD WHEN STALE
@@ -400,7 +401,7 @@ public final class VKEngine extends GFXEngine {
         // BUILD THE FORMAT TABLE IN ONE PASS: PER-PLANE SPECS, OUTPUT FORMAT/USAGE, COMPUTE MODE
         // AND THE OPTIONAL SAMPLER-YCBCR ROUTE, ALL DERIVED FROM THE NEW FORMAT.
         this.bitScale = bitScale(bits);
-        this.colorimetry = color.constants(format, width, height, bits);
+        this.colorimetry = constants(color, format, width, height, bits);
         final int rF = redFormat(bits);
 
         this.convert = true;
@@ -744,7 +745,7 @@ public final class VKEngine extends GFXEngine {
             if (fc.width() != this.frameW || fc.height() != this.frameH) {
                 this.frameW = fc.width();
                 this.frameH = fc.height();
-                this.frameColorimetry = this.color.constants(this.format, this.frameW, this.frameH, this.bits);
+                this.frameColorimetry = constants(this.color, this.format, this.frameW, this.frameH, this.bits);
                 LOGGER.debug(IT, "Decoded frames: {} {}x{} in {} image(s) of vkFormat {} {} on the {} route into {}x{}", this.format, fc.width(), fc.height(),
                         images, vfc.format(0), twin != null ? "imported from the twin" : "sampled in place", this.ycbcrFmt != 0 ? "YCbCr sampler" : "compute",
                         this.width, this.height);
@@ -1551,7 +1552,7 @@ public final class VKEngine extends GFXEngine {
         if (this.ycbcr != null) return;
         final int model = switch (this.color.matrix()) {
             case BT601 -> VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_601;
-            case BT709 -> VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_709;
+            case BT709, RGB -> VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_709;
             case BT2020 -> VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_2020;
         };
         final int range = this.color.full() ? VK_SAMPLER_YCBCR_RANGE_ITU_FULL : VK_SAMPLER_YCBCR_RANGE_ITU_NARROW;

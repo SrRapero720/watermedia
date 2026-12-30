@@ -5,6 +5,7 @@ import org.apache.logging.log4j.MarkerManager;
 import org.lwjgl.opengl.*;
 import org.lwjgl.system.MemoryUtil;
 import org.watermedia.WaterMedia;
+import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.MathUtil;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.tools.DataTool;
@@ -419,7 +420,7 @@ public final class GLEngine extends GFXEngine {
 
         // DERIVE BIT DEPTH STATE: 10 AND 12-BIT SAMPLES LIVE IN 16-BIT TEXELS, STRETCHED BY bitScale IN THE SHADER
         this.bitScale = bitScale(bits);
-        this.colorimetry = color.constants(format, width, height, bits);
+        this.colorimetry = constants(color, format, width, height, bits);
         switch (bits) {
             case 10, 12, 16 -> {
                 this.glInternalR = GL30.GL_R16;

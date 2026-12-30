@@ -10,6 +10,7 @@ import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.codecs.decoders.FFDecoder;
 import org.watermedia.api.codecs.decoders.FrameQueue;
+import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.MathUtil;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.MediaQuality;
@@ -619,7 +620,7 @@ public final class FFMediaPlayer extends MediaPlayer {
         if (this.swsContext != null && dstFormat == AV_PIX_FMT_BGRA && !color.equals(this.swsColor)) {
             final IntPointer coefficients = swscale.sws_getCoefficients(switch (color.matrix()) {
                 case BT601 -> swscale.SWS_CS_ITU601;
-                case BT709 -> swscale.SWS_CS_ITU709;
+                case BT709, RGB -> swscale.SWS_CS_ITU709;
                 case BT2020 -> swscale.SWS_CS_BT2020;
             });
             final int details = swscale.sws_setColorspaceDetails(this.swsContext, coefficients, color.full() ? 1 : 0, coefficients, 1, 0, 1 << 16, 1 << 16);

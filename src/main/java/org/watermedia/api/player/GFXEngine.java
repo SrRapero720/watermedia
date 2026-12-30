@@ -1,6 +1,7 @@
 package org.watermedia.api.player;
 
 import org.watermedia.WaterMedia;
+import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.tools.DataTool;
 
@@ -169,6 +170,50 @@ public abstract sealed class GFXEngine permits VKEngine, GLEngine, HeadlessGFXEn
             case 10 -> 65_535.0f / 1_023.0f;
             case 12 -> 65_535.0f / 4_095.0f;
             default -> 1.0f;
+        };
+    }
+
+    // CONSTANTS OF shaders/colorimetry.glsl AS FOUR vec4: RANGE (Y SCALE, Y OFFSET, C SCALE, C OFFSET), MATRIX (Cr TO R, Cb TO G,
+    // Cr TO G, Cb TO B), CHROMA COORDINATES (SCALE XY, OFFSET XY) AND DISPLAY (TRANSFER CODE, BT.2020 PRIMARIES)
+    static float[] constants(final Colorimetry color, final PixelFormat format, final int width, final int height, final int bits) {
+        // SAMPLES ARRIVE NORMALIZED OVER 2^bits - 1 CODES (FLOAT SAMPLES AS 8-BIT ONES); LIMITED RANGE IS 16..235 LUMA
+        // AND 16..240 CHROMA AT 8 BITS, EACH CODE SHIFTED LEFT FOR DEEPER SAMPLES
+        final float codes = bits == 32 ? 255.0f : (float) ((1L << bits) - 1);
+        final float unit = bits == 32 ? 1.0f : (float) (1L << (bits - 8));
+
+        // RED AND BLUE LUMA WEIGHTS OF EACH STANDARD; THE SHADER NEVER APPLIES THEM TO RGB
+        final float kr = switch (color.matrix()) {
+            case BT601 -> 0.299f;
+            case BT709, RGB -> 0.2126f;
+            case BT2020 -> 0.2627f;
+        };
+        final float kb = switch (color.matrix()) {
+            case BT601 -> 0.114f;
+            case BT709, RGB -> 0.0722f;
+            case BT2020 -> 0.0593f;
+        };
+        final float kg = 1.0f - kr - kb;
+
+        // A SUBSAMPLED CHROMA TEXEL SPANS TWO LUMA PIXELS: CENTERED BETWEEN THEM, OR A QUARTER TEXEL RIGHT/DOWN WHEN
+        // CO-SITED WITH THE FIRST. PLANES ROUND UP, SO THE SCALE IS width / (2 * chromaWidth), NOT ALWAYS 1/2
+        final int cw = format.planes() > 1 ? format.planeWidth(1, width) : width;
+        final int ch = format.planes() > 1 ? format.planeHeight(1, height) : height;
+        final boolean halfX = cw < width;
+        final boolean halfY = ch < height;
+        final boolean full = color.full();
+        return new float[] {
+                full ? 1.0f : codes / (219.0f * unit), full ? 0.0f : 16.0f / 219.0f,
+                full ? 1.0f : codes / (224.0f * unit), full ? (codes + 1.0f) / 2.0f / codes : 128.0f / 224.0f,
+                2.0f * (1.0f - kr), 2.0f * kb * (1.0f - kb) / kg,
+                2.0f * kr * (1.0f - kr) / kg, 2.0f * (1.0f - kb),
+                halfX ? width / (2.0f * cw) : 1.0f, halfY ? height / (2.0f * ch) : 1.0f,
+                halfX && color.cositedX() ? 0.25f / cw : 0.0f, halfY && color.cositedY() ? 0.25f / ch : 0.0f,
+                switch (color.transfer()) {
+                    case SDR -> 0.0f;
+                    case PQ -> 1.0f;
+                    case HLG -> 2.0f;
+                },
+                color.wide() ? 1.0f : 0.0f, 0.0f, 0.0f
         };
     }
 }
