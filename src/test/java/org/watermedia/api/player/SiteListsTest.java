@@ -325,6 +325,23 @@ public class SiteListsTest {
     }
 
     @Nested
+    @DisplayName("water://virtual")
+    class Virtual {
+
+        @Test
+        @DisplayName("A thumbnail is judged by the link of its media, which also blocks it before any request")
+        void judgesTheMedia() throws IOException {
+            final URI media = copy("virtual.mp4").toUri(); // A PICTURE NAMED .mp4: ONLY THE LINK MATTERS HERE
+            final URI link = Thumbnails.address(Thumbnails.hash(media), 0);
+            settled(media);
+            whitelist(false, "youtube.com");
+            final MRL thumbnail = settled(link);
+            assertSame(MRL.Status.BLOCKED, thumbnail.status(), () -> "" + thumbnail.exception());
+            assertEquals(media, thumbnail.site(), "the media is what was judged");
+        }
+    }
+
+    @Nested
     @DisplayName("water://global")
     class GlobalStore {
 

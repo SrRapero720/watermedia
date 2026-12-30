@@ -8,6 +8,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.watermedia.WaterMedia;
+import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.test.support.LocalHttp;
 
@@ -110,6 +111,47 @@ public class NetworkCacheTest {
                 assertEquals("video/mp4", second.contentType());
                 assertArrayEquals(body, Files.readAllBytes(second.path()));
                 assertEquals(1, hits.get(), "only the first read reaches the origin");
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Bytes made here")
+    class Made {
+
+        @Test
+        @DisplayName("Come back until they expire or are dropped, and survive a restart of the store")
+        void comeBack(@TempDir final Path cache) throws Exception {
+            NetworkCache.start(cache);
+            final URI key = URI.create("water://virtual/made");
+            assertNull(NetworkCache.made(key), "nothing was made yet");
+            assertTrue(NetworkCache.make(key, new byte[] { 1, 2, 3 }, System.currentTimeMillis() + 60_000L));
+            NetworkCache.start(cache);
+            assertArrayEquals(new byte[] { 1, 2, 3 }, NetworkCache.made(key).bytes());
+            NetworkCache.drop(key);
+            assertNull(NetworkCache.made(key));
+            NetworkCache.make(key, new byte[] { 4 }, System.currentTimeMillis() - 1L);
+            assertNull(NetworkCache.made(key), "expired");
+        }
+
+        @Test
+        @DisplayName("Reading them renews their use, so the budget evicts the ones nobody looks at")
+        void readingRenews(@TempDir final Path cache) throws Exception {
+            final int budget = WaterMediaConfig.player.cacheBudget;
+            WaterMediaConfig.player.cacheBudget = 1;
+            try {
+                NetworkCache.start(cache);
+                final URI seen = URI.create("water://virtual/seen");
+                final URI forgotten = URI.create("water://virtual/forgotten");
+                final long end = System.currentTimeMillis() + 60_000L;
+                NetworkCache.make(seen, new byte[400 * 1_024], end);
+                NetworkCache.make(forgotten, new byte[400 * 1_024], end);
+                assertNotNull(NetworkCache.made(seen));
+                NetworkCache.make(URI.create("water://virtual/new"), new byte[400 * 1_024], end);
+                assertNotNull(NetworkCache.made(seen), "it was just read");
+                assertNull(NetworkCache.made(forgotten), "it was the least used");
+            } finally {
+                WaterMediaConfig.player.cacheBudget = budget;
             }
         }
     }

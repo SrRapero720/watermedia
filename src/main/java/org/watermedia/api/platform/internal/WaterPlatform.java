@@ -19,6 +19,8 @@ public final class WaterPlatform implements Platform {
     public static final String HOST_LOCAL = "local";
     public static final String HOST_REMOTE = "remote";
     public static final String HOST_GLOBAL = "global";
+    /** Host of the thumbnails WaterMedia takes from the media; {@code MRL} opens them itself, so they have no location. */
+    public static final String HOST_VIRTUAL = "virtual";
 
     public static final String GLOBAL_SERVER = "https://watermedia.srrapero720.me/";
 

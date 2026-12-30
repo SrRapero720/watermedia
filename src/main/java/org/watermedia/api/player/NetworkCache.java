@@ -91,6 +91,8 @@ final class NetworkCache {
     /** Reads at most {@code maxBytes} of any NetRequest source; enabled HTTP(S) reads go through the cache, sharing one download per key. */
     public static CachedBytes read(final URI uri, final HttpHeaders headers, final String accept,
                                    final long maxBytes, final boolean enabled) throws IOException {
+        // A THUMBNAIL IS NO ADDRESS OF THE NETWORK: ITS MRL KEEPS IT HERE AND TAKES IT AGAIN WHEN IT IS GONE
+        if (Thumbnails.virtual(uri)) return MRL.thumbnail(uri);
         final Store store = active;
         if (!enabled || !isHttp(uri) || store == null) {
             final Abort abort = new Abort();
@@ -98,29 +100,34 @@ final class NetworkCache {
         }
         final byte[] hash = keyHash(uri, headers, accept);
         final String hex = HexFormat.of().formatHex(hash);
-        final Entry entry;
+        final CachedBytes hit = payload(store, hex, maxBytes);
+        return hit != null ? hit : fetchShared(store, hex, hash, uri, headers, accept, maxBytes, false).body();
+    }
+
+    /** Returns the bytes WaterMedia made for {@code key}, renewing their use, or null when they expired or are gone. */
+    public static CachedBytes made(final URI key) throws IOException {
+        final Store store = active;
+        return store == null ? null : payload(store, HexFormat.of().formatHex(keyHash(key, null, null)), Long.MAX_VALUE);
+    }
+
+    /** Stores bytes WaterMedia made until {@code expiresAt} within the budget of the downloads; false when they did not reach the disk. */
+    public static boolean make(final URI key, final byte[] bytes, final long expiresAt) {
+        final Store store = active;
+        if (store == null) return false;
+        final byte[] hash = keyHash(key, null, null);
+        return store(store, HexFormat.of().formatHex(hash), hash, new CachedBytes(bytes, null, false, expiresAt)) != null;
+    }
+
+    /** Forgets the bytes WaterMedia made for {@code key}. */
+    public static void drop(final URI key) {
+        final Store store = active;
+        if (store == null) return;
+        final String hex = HexFormat.of().formatHex(keyHash(key, null, null));
         synchronized (store) {
-            entry = stored(store, hex);
+            if (!store.index.containsKey(hex)) return;
+            try { delete(store, hex); }
+            catch (final IOException failure) { LOGGER.debug(IT, "Failed to delete the media cache entry of {}", key, failure); }
         }
-        // THE PAYLOAD IS READ OUTSIDE THE MONITOR SO ONE SLOW DISK HIT NEVER STALLS THE OTHER CACHE USERS
-        if (entry != null && entry.size <= maxBytes) {
-            final Path file = file(store, hex);
-            try {
-                return new CachedBytes(Files.readAllBytes(file), entry.contentType, true, entry.expiresAt);
-            } catch (final NoSuchFileException evicted) {
-                // ANOTHER WRITE EVICTED THE ENTRY BETWEEN THE LOOKUP AND THE READ, WHICH IS A PLAIN MISS
-                LOGGER.debug(IT, "Media cache entry {} was evicted while being read", file);
-            } catch (final IOException failure) {
-                synchronized (store) {
-                    if (store.index.get(hex) == entry) {
-                        try { delete(store, hex); }
-                        catch (final IOException ignored) { /* THE NEXT LOOKUP RETRIES THE DELETE */ }
-                    }
-                }
-                LOGGER.warn(IT, "Dropping unreadable media cache entry {}", file, failure);
-            }
-        }
-        return fetchShared(store, hex, hash, uri, headers, accept, maxBytes, false).body();
     }
 
     /** Returns a cached media file, or null when the cache is off, the source is not HTTP(S) or the body is a playlist, uncacheable or unstored. */
@@ -155,6 +162,33 @@ final class NetworkCache {
     }
 
     // UTILITY
+
+    // THE BYTES OF AN ENTRY, OR NULL ON A MISS
+    private static CachedBytes payload(final Store store, final String hex, final long maxBytes) throws IOException {
+        final Entry entry;
+        synchronized (store) {
+            entry = stored(store, hex);
+        }
+        // THE PAYLOAD IS READ OUTSIDE THE MONITOR SO ONE SLOW DISK HIT NEVER STALLS THE OTHER CACHE USERS
+        if (entry != null && entry.size <= maxBytes) {
+            final Path file = file(store, hex);
+            try {
+                return new CachedBytes(Files.readAllBytes(file), entry.contentType, true, entry.expiresAt);
+            } catch (final NoSuchFileException evicted) {
+                // ANOTHER WRITE EVICTED THE ENTRY BETWEEN THE LOOKUP AND THE READ, WHICH IS A PLAIN MISS
+                LOGGER.debug(IT, "Media cache entry {} was evicted while being read", file);
+            } catch (final IOException failure) {
+                synchronized (store) {
+                    if (store.index.get(hex) == entry) {
+                        try { delete(store, hex); }
+                        catch (final IOException ignored) { /* THE NEXT LOOKUP RETRIES THE DELETE */ }
+                    }
+                }
+                LOGGER.warn(IT, "Dropping unreadable media cache entry {}", file, failure);
+            }
+        }
+        return null;
+    }
 
     // ONE TRANSFER PER KEY, SHARED BY CONCURRENT CALLERS. SOCKET I/O IGNORES INTERRUPTS, SO THE TRANSFER RUNS ON A CACHE WORKER
     // AND EVERY CALLER WAITS INTERRUPTIBLY: A STOPPED PLAYER LEAVES AT ONCE AND THE SHARED TRANSFER STILL FILLS THE CACHE

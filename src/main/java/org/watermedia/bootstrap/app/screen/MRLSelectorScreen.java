@@ -1,6 +1,8 @@
 package org.watermedia.bootstrap.app.screen;
 
 import org.watermedia.WaterMedia;
+import org.watermedia.api.network.NetworkAPI;
+import org.watermedia.api.platform.internal.WaterPlatform;
 import org.watermedia.api.player.MRL;
 import org.watermedia.api.player.MediaPlayer;
 import org.watermedia.api.player.PlayerAPI;
@@ -354,9 +356,7 @@ public final class MRLSelectorScreen extends BaseScreen {
             boolean pendingThumbnail = false;
 
             // TRY THE THUMBNAIL URI FIRST
-            for (final MRL.Source src: sources) {
-                final URI thumbnailUri = src.thumbnail();
-                if (thumbnailUri == null) continue;
+            for (final URI thumbnailUri: thumbnails(sources)) {
                 final MRL thumbnailMrl = PlayerAPI.mrl(thumbnailUri.toString());
                 final MRL.Status thumbStatus = thumbnailMrl.status();
                 if (thumbStatus == MRL.Status.FETCHING) {
@@ -390,6 +390,23 @@ public final class MRLSelectorScreen extends BaseScreen {
                 this.thumbPlayers.put(name, player);
             }
         }
+    }
+
+    // THE THUMBNAILS WORTH TRYING: THE ONES OF THE PLATFORM, THEN ONE GENERATED WHEN NO SOURCE IS A PICTURE BY ITSELF. EACH GENERATED ONE OPENS ITS
+    // MEDIA, SO AN ALBUM WITHOUT COVERS WOULD OPEN EVERY SONG
+    static List<URI> thumbnails(final List<MRL.Source> sources) {
+        final List<URI> found = new ArrayList<>();
+        URI generated = null;
+        boolean picture = false;
+        for (final MRL.Source source: sources) {
+            final URI thumbnail = source.thumbnail();
+            picture |= source.type() == MediaType.IMAGE;
+            if (thumbnail == null) continue;
+            if (!NetworkAPI.PROTOCOL_WATER.equalsIgnoreCase(thumbnail.getScheme()) || !WaterPlatform.HOST_VIRTUAL.equalsIgnoreCase(thumbnail.getHost())) found.add(thumbnail);
+            else if (generated == null) generated = thumbnail;
+        }
+        if (generated != null && !picture) found.add(generated);
+        return found;
     }
 
     private void releaseThumbs() {

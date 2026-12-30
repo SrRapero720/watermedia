@@ -5,17 +5,19 @@ import org.apache.logging.log4j.MarkerManager;
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.codecs.CodecsAPI;
+import org.watermedia.api.codecs.common.Registry;
 import org.watermedia.api.platform.*;
 import org.watermedia.api.util.*;
 import org.watermedia.tools.DataTool;
 import org.watermedia.tools.M3UTool;
 import org.watermedia.tools.ThreadTool;
 
-import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
@@ -43,6 +45,7 @@ public final class MRL {
 
     // CONSTANTS
     private static final Duration MASTER_TTL = Duration.ofMinutes(30); // THE VARIANTS READ FROM AN HLS MASTER LINK
+    private static final int SNIFF_BYTES = 4_096; // WHAT CodecsAPI.sniff LOOKS AT
 
     // INSTANCE FIELDS
     private final URI uri;
@@ -59,10 +62,20 @@ public final class MRL {
     private boolean loading;
     private boolean reloadPending;
 
+    // THUMBNAILS. A VIRTUAL MRL IS THE GENERATED THUMBNAIL OF ANOTHER ONE, ITS ORIGIN
+    private final boolean virtual;
+    private volatile String hash;    // NAMES THIS MRL IN THE ADDRESSES OF ITS THUMBNAILS
+    private volatile URI site;       // THE LINK OF THE ORIGIN, WHICH THE SITE LISTS JUDGE
+    private volatile boolean orphan; // ITS ORIGIN WAS NOT LOADED, SO IT TRIES AGAIN ONCE IT IS
+    private boolean renewed;         // THIS LOAD ALREADY RELOADED AN ORIGIN, WHICH MAY COME BACK EXPIRED. ONLY THE LOADER TOUCHES IT
+    private volatile int revision;   // COUNTS THE RELOADS, SO A THUMBNAIL OF WHAT WAS THERE BEFORE IS NOT KEPT
+    private final List<URI> outdated = new ArrayList<>(); // GUARDED BY loadLock: THE THUMBNAILS THE NEXT LOAD DROPS
+
     private MRL(final URI uri, final Session owner) {
         if (uri == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_MRL_CREATE_NULL_URI) + "Failed to create the MRL due to null URI");
         this.uri = uri;
         this.owner = owner;
+        this.virtual = owner != null && Thumbnails.virtual(uri);
     }
 
     // PUBLIC API
@@ -80,12 +93,9 @@ public final class MRL {
                     this.reloadPending = true;
                     return this;
                 }
-                this.sources = null;
-                this.expiresAt = null;
-                this.status = Status.FETCHING;
-                this.exception = null;
+                this.reset();
             }
-            this.owner.executor.execute(this::load);
+            this.enqueue();
             return this;
         }
     }
@@ -204,11 +214,11 @@ public final class MRL {
         synchronized (current) {
             return current.loaded.compute(uri, (key, existing) -> {
                 if (existing != null) {
-                    if (existing.status() == Status.EXPIRED || existing.unblocked()) existing.reload();
+                    if (existing.status() == Status.EXPIRED || existing.unblocked() || existing.adopted()) existing.reload();
                     return existing;
                 }
                 final MRL mrl = new MRL(key, current);
-                current.executor.execute(mrl::load);
+                mrl.enqueue();
                 return mrl;
             });
         }
@@ -250,11 +260,31 @@ public final class MRL {
         if (this.status != Status.BLOCKED) return false;
         if (this.exception instanceof MatureContentException) return WaterMediaConfig.platforms.allowMatureContent;
         try {
-            MediaPlayer.checkSite(this.uri);
+            MediaPlayer.checkSite(this.site());
             return true;
         } catch (final BlacklistException | WhitelistException refusal) {
             return false;
         }
+    }
+
+    // THE LINK THE SITE LISTS JUDGE: ITS OWN, OR THE ONE OF THE MEDIA A THUMBNAIL SHOWS
+    URI site() {
+        final URI origin = this.site;
+        return origin == null ? this.uri : origin;
+    }
+
+    // THE BYTES OF A GENERATED THUMBNAIL, TAKEN AGAIN WHEN THEY ARE GONE. BLOCKS THE PLAYER THAT READS THEM, AND AN INTERRUPT ENDS THE WAIT
+    static NetworkCache.CachedBytes thumbnail(final URI uri) throws IOException {
+        MRL mrl = get(uri);
+        Thumbnails.Image image = mrl.kept();
+        if (image == null) {
+            if (mrl.status() != Status.FETCHING) mrl = mrl.reload();
+            final boolean done = mrl.await(2 * Thumbnails.LIMIT_MS);
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException(DataTool.errCode(WaterMedia.ERR_THUMBNAIL_INTERRUPTED) + "Failed to wait for the thumbnail due to interruption");
+            image = done ? mrl.kept() : null;
+            if (image == null) throw new IOException(DataTool.errCode(WaterMedia.ERR_THUMBNAIL_GONE) + "Failed to read the thumbnail: " + uri, mrl.exception());
+        }
+        return new NetworkCache.CachedBytes(image.png(), "image/png", true, image.expiresAt());
     }
 
     // RELABELS THE UNKNOWN QUALITY OF SOURCE sourceIndex AS to ONCE A PLAYER DECODED THE REAL SIZE OF uri; TRUE ALSO WHEN AN EARLIER
@@ -278,14 +308,62 @@ public final class MRL {
 
     // HELPERS
 
+    // A THUMBNAIL TAKES SECONDS, SO IT NEVER HOLDS A LOADER
+    private void enqueue() { (this.virtual ? this.owner.thumbnails : this.owner.executor).execute(this::load); }
+
+    // BACK TO THE START, UNDER loadLock
+    private void reset() {
+        if (this.sources != null && !this.virtual) for (final Source source: this.sources) if (source.thumbnail() != null && Thumbnails.virtual(source.thumbnail())) this.outdated.add(source.thumbnail());
+        this.sources = null;
+        this.expiresAt = null;
+        this.status = Status.FETCHING;
+        this.exception = null;
+        this.orphan = false;
+        this.revision++;
+    }
+
+    private String hash() {
+        String known = this.hash;
+        if (known == null) this.hash = known = Thumbnails.hash(this.uri);
+        return known;
+    }
+
+    // THE MRL A THUMBNAIL SHOWS, OR NULL WHEN THIS SESSION DOES NOT HOLD IT
+    private MRL origin() {
+        final String wanted = Thumbnails.parse(this.uri).hash();
+        for (final MRL mrl: this.owner.loaded.values()) if (!mrl.virtual && mrl.hash().equals(wanted)) return mrl;
+        return null;
+    }
+
+    // THE KEPT PICTURE OF THIS THUMBNAIL, OR NULL
+    private Thumbnails.Image kept() throws IOException {
+        final MRL origin = this.origin();
+        return Thumbnails.cached(this.uri, origin == null ? null : origin.source(Thumbnails.parse(this.uri).index()));
+    }
+
+    // WHETHER A THUMBNAIL THAT FAILED WITHOUT ITS ORIGIN HAS IT NOW
+    private boolean adopted() {
+        if (!this.orphan || this.status != Status.ERROR) return false;
+        final MRL origin = this.origin();
+        return origin != null && origin.status() == Status.LOADED;
+    }
+
+    // THE THUMBNAILS OF THIS MRL SOMEBODY HOLDS
+    private List<MRL> dependents() {
+        final List<MRL> found = new ArrayList<>();
+        for (final MRL mrl: this.owner.loaded.values()) if (mrl.virtual && mrl.uri.getPath().startsWith("/" + this.hash() + "-")) found.add(mrl);
+        return found;
+    }
+
     private void load() {
         // CLAIM THE SINGLE IN-FLIGHT SLOT; LOSERS (STALE OR DUPLICATE QUEUED LOADS) BAIL OUT
         synchronized (this.loadLock) {
             if (this.status != Status.FETCHING || this.loading) return;
             this.loading = true;
         }
+        MRL awaited = null;
         try {
-            this.doLoad();
+            awaited = this.doLoad();
         } finally {
             boolean requeue = false;
             synchronized (this.loadLock) {
@@ -293,18 +371,18 @@ public final class MRL {
                 // A reload() ARRIVED MID-FETCH: RESET STATE NOW AND RE-QUEUE EXACTLY ONE FRESH LOAD
                 if (this.reloadPending) {
                     this.reloadPending = false;
-                    this.sources = null;
-                    this.expiresAt = null;
-                    this.status = Status.FETCHING;
-                    this.exception = null;
+                    this.reset();
                     requeue = true;
                 }
             }
-            if (requeue) this.owner.executor.execute(this::load);
+            if (requeue) this.enqueue();
+            // A THUMBNAIL GOES ON WHEN ITS ORIGIN ENDS, WITHOUT A THREAD WAITING FOR IT
+            else if (awaited != null) awaited.subscribe(origin -> this.enqueue());
         }
     }
 
-    private void doLoad() {
+    // RETURNS THE ORIGIN A THUMBNAIL STILL WAITS FOR, OR NULL ONCE THE LOAD ENDED
+    private MRL doLoad() {
         try {
             if (this.owner.nextClean <= System.currentTimeMillis()) {
                 synchronized (this.owner) {
@@ -330,9 +408,27 @@ public final class MRL {
             // CLEANUP OF UNRELATED, EXPIRED MRLs FAILED: NON-FATAL FOR THIS LOAD, KEEP GOING.
             LOGGER.error(IT, DataTool.errCode(WaterMedia.ERR_MRL_DISPOSE_FORGOTTEN) + "Failed to dispose forgotten MRLs", ex);
         }
+        // WHAT THE LAST RELOAD LEFT BEHIND
+        final List<URI> old;
+        synchronized (this.loadLock) {
+            old = List.copyOf(this.outdated);
+            this.outdated.clear();
+        }
+        if (!old.isEmpty()) {
+            old.forEach(Thumbnails::drop);
+            for (final MRL thumbnail: this.dependents()) {
+                synchronized (thumbnail.loadLock) {
+                    if (thumbnail.status == Status.LOADED || thumbnail.status == Status.ERROR && !thumbnail.orphan) thumbnail.status = Status.EXPIRED;
+                }
+            }
+        }
+
         try {
+            if (this.virtual) return this.loadThumbnail();
+
             // THE SITE LISTS JUDGE THE LINK BEFORE ANY PLATFORM OR REQUEST TOUCHES IT
             MediaPlayer.checkSite(this.uri);
+            boolean registered = false; // ITS FIRST BYTES NAME A FORMAT A MOD REGISTERED, WHICH OPENS WITHOUT FFMPEG
 
             // NO HANDLER CLAIMS A DIRECT LINK; THE PROBE BELOW RESOLVES IT FROM ITS CONTENT TYPE
             Platform.Resolution data = PlatformAPI.fetch(this.uri);
@@ -398,7 +494,9 @@ public final class MRL {
                                     null, null)));
                         }
                     } else {
-                        data = new Platform.Resolution(null, List.of(new Platform.Source(sniffType(req, this.uri), null, null,
+                        final Sniffed sniffed = sniff(req, this.uri);
+                        registered = sniffed.registered();
+                        data = new Platform.Resolution(null, List.of(new Platform.Source(sniffed.type(), null, null,
                                 HttpHeaders.defaults(this.uri),
                                 List.of(new Platform.Quality(this.uri, 0, 0)),
                                 null, null)));
@@ -411,7 +509,9 @@ public final class MRL {
                 final Platform.Source entry = data.sources().get(0);
                 final URI target = entry.qualities().get(0).uri();
                 try (final NetRequest req = new NetRequest(target).headers(entry.headers()).accept(NetRequest.ACCEPT_MEDIA).send()) {
-                    final MediaType type = req.statusCode() >= 400 ? MediaType.UNKNOWN : sniffType(req, target);
+                    final Sniffed sniffed = req.statusCode() >= 400 ? new Sniffed(MediaType.UNKNOWN, false) : sniff(req, target);
+                    final MediaType type = sniffed.type();
+                    registered = sniffed.registered();
                     if (type != MediaType.UNKNOWN)
                         data = new Platform.Resolution(data.expires(), new Platform.Source(type, entry.thumbnail(), entry.metadata(),
                                 entry.headers(), entry.qualities(), entry.audioTracks(), entry.subtitleTracks()));
@@ -436,17 +536,15 @@ public final class MRL {
                 final EnumMap<MediaQuality, URI> qualities = new EnumMap<>(MediaQuality.class);
                 best.forEach((bucket, v) -> qualities.put(bucket, v.uri()));
 
-                sources[i] = new Source(entry.type(), entry.thumbnail(), entry.metadata(),
+                // WITHOUT ONE OF THE PLATFORM, THE ADDRESS OF A PICTURE TAKEN FROM THE MEDIA WHEN SOMEBODY ASKS FOR IT. OPENING EVERY CHANNEL OF AN
+                // IPTV LIST (UNKNOWN) WOULD SPEND THE CONNECTIONS OF ITS PROVIDER
+                final boolean generated = entry.thumbnail() == null && (entry.type() == MediaType.VIDEO || entry.type() == MediaType.AUDIO) && (registered || CodecsAPI.ffmpegLoaded());
+                sources[i] = new Source(entry.type(), generated ? Thumbnails.address(this.hash(), i) : entry.thumbnail(), entry.metadata(),
                         entry.headers(), qualities, entry.audioTracks(), entry.subtitleTracks());
             }
 
-            synchronized (this.loadLock) {
-                this.sources = sources;
-                this.expiresAt = data.expires();
-                this.status = Status.LOADED;
-            }
-            this.fireListeners();
-            LOGGER.info(IT, "Loaded {} uri(s) for: {}", data.sourceCount(), this.uri);
+            this.publish(sources, data.expires());
+            for (final MRL thumbnail: this.dependents()) if (thumbnail.adopted()) thumbnail.reload();
         } catch (final Throwable t) {
             // STORE THE FAILURE VERBATIM SO exception() EXPOSES THE REAL MESSAGE, CAUSE AND STACK TO DEVS.
             final boolean blocked = t instanceof MatureContentException || t instanceof BlacklistException || t instanceof WhitelistException;
@@ -458,11 +556,67 @@ public final class MRL {
             // A BLOCK IS EXPECTED AND SELF-DESCRIBING (WARN WITHOUT TRACE); EVERY OTHER FAILURE TRAVELS WITH ITS THROWABLE
             if (blocked)
                 LOGGER.warn(IT, "Blocked {}: {}", this.uri, t.getMessage());
+            else if (t instanceof Thumbnails.NoPicture)
+                LOGGER.debug(IT, "No thumbnail for {}: {}", this.site(), t.getMessage());
             else
                 LOGGER.error(IT, DataTool.errCode(WaterMedia.ERR_MRL_RESOLVE) + "Failed to resolve {}", this.uri, t);
 
             this.fireListeners();
+            if (this.adopted()) this.reload(); // ITS ORIGIN LOADED WHILE THIS ONE WAS FAILING WITHOUT IT
         }
+        return null;
+    }
+
+    // THE LOAD OF A GENERATED THUMBNAIL: JUDGES THE LINK OF ITS ORIGIN AND PUBLISHES THE KEPT PICTURE OR A NEW ONE. RETURNS AN ORIGIN THAT IS STILL
+    // LOADING, WHICH LEAVES THIS MRL FETCHING
+    private MRL loadThumbnail() throws Throwable {
+        final int index = Thumbnails.parse(this.uri).index();
+        final MRL origin = this.origin();
+        final Status state = origin == null ? Status.FORGOTTEN : origin.status();
+        if (state == Status.FETCHING) return origin;
+        if (origin != null) {
+            this.site = origin.uri;
+            MediaPlayer.checkSite(origin.uri);
+        } else {
+            // KNOWN BEFORE IT IS JUDGED, SO A BLOCKED ONE STAYS BLOCKED UNTIL THE LISTS CHANGE
+            final Thumbnails.Image kept = Thumbnails.kept(this.uri);
+            this.site = kept == null ? null : kept.site();
+        }
+        if (!this.renewed && (state == Status.EXPIRED || state == Status.BLOCKED && origin.unblocked())) {
+            this.renewed = true;
+            return origin.reload();
+        }
+        this.renewed = false;
+        if (state == Status.BLOCKED && origin.exception != null) throw origin.exception;
+
+        Thumbnails.Image image = this.kept();
+        if (image == null) {
+            final int revision = origin == null ? 0 : origin.revision;
+            final Source source = origin == null ? null : origin.source(index);
+            if (origin == null || origin.sources == null) {
+                this.orphan = true;
+                throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_THUMBNAIL_ORPHAN) + "Failed to take the thumbnail due to its media not being loaded, load it and ask its source again");
+            }
+            if (source == null || source.type() != MediaType.VIDEO && source.type() != MediaType.AUDIO)
+                throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_THUMBNAIL_SOURCE) + "Failed to take the thumbnail due to no video or audio at source " + index + " of " + origin.uri);
+            image = Thumbnails.generate(origin.uri, source, origin.expiresAt);
+            // THE ORIGIN WAS RELOADED MEANWHILE: THIS PICTURE IS OF WHAT IT WAS
+            if (origin.revision != revision) return origin;
+            Thumbnails.keep(this.uri, image);
+        }
+        this.publish(new Source[] { new Source(MediaType.IMAGE, null, null, new HttpHeaders(), Map.of(MediaQuality.of(image.width(), image.height()), this.uri), null, null) },
+                Instant.ofEpochMilli(image.expiresAt()));
+        return null;
+    }
+
+    private void publish(final Source[] sources, final Instant expiresAt) {
+        synchronized (this.loadLock) {
+            this.sources = sources;
+            this.expiresAt = expiresAt;
+            this.status = Status.LOADED;
+        }
+        this.fireListeners();
+        LOGGER.info(IT, "Loaded {} uri(s) for: {}", sources.length, this.uri);
     }
 
     // RUNS OUTSIDE ANY MONITOR: A LISTENER MAY WAIT ON A THREAD THAT IS SUBSCRIBING TO THIS SAME MRL. EACH LISTENER IS
@@ -479,23 +633,33 @@ public final class MRL {
 
     // RESOLVES THE MEDIA TYPE OF AN OPEN REQUEST: CONTENT-TYPE FIRST, THEN LEADING-BYTE SNIFF
     // (AUTHORITATIVE FOR AMBIGUOUS MIMES LIKE application/octet-stream), THEN THE URL EXTENSION.
-    private static MediaType sniffType(final NetRequest req, final URI uri) {
+    private static Sniffed sniff(final NetRequest req, final URI uri) {
         MediaType type = MediaType.of(req.contentType());
-        if (type != MediaType.UNKNOWN) return type;
+        boolean registered = false;
+        // A KNOWN TYPE SAVES THE READ, UNLESS ONLY A REGISTERED FORMAT COULD GIVE IT A THUMBNAIL
+        if (type != MediaType.UNKNOWN && (CodecsAPI.ffmpegLoaded() || !Registry.registered())) return new Sniffed(type, false);
         try (final InputStream in = req.inputStream()) {
-            type = CodecsAPI.sniff(new BufferedInputStream(in));
+            final byte[] head = in.readNBytes(SNIFF_BYTES);
+            registered = Thumbnails.registered(head);
+            if (type == MediaType.UNKNOWN) type = CodecsAPI.sniff(ByteBuffer.wrap(head));
         } catch (final IOException e) {
             LOGGER.warn(IT, "Failed to sniff media type for {}", uri, e);
         }
-        return type != MediaType.UNKNOWN ? type : MediaType.ofExtension(uri.getPath());
+        return new Sniffed(type != MediaType.UNKNOWN ? type : MediaType.ofExtension(uri.getPath()), registered);
     }
 
     // NESTED TYPES
+
+    // THE TYPE OF A LINK AND WHETHER A MOD REGISTERED ITS FORMAT
+    private record Sniffed(MediaType type, boolean registered) {}
 
     /**
      * A URI Source container with multiple quality support and optional secondary tracks. Each
      * {@link MediaQuality} bucket keeps one URL: the widest rendition the platform listed, then the
      * tallest, then the one with the highest frame rate, then the first listed. The headers are frozen.
+     * The {@code thumbnail} opens like any link: the platform's own, or a {@code water://virtual} address for a
+     * {@code VIDEO} or {@code AUDIO} source without one, whose picture is taken from the media on request. It is
+     * null for the rest and without FFmpeg, and a generated one is never worth saving: ask the source each time.
      * The {@code audioTracks} are separate audio inputs played instead of the qualities' own audio, the
      * original (or default) one first (see {@link MediaPlayer#audioTracks()}).
      */
@@ -565,6 +729,7 @@ public final class MRL {
     private static final class Session {
         final Map<URI, MRL> loaded = new ConcurrentHashMap<>(1_024);
         final ExecutorService executor = Executors.newFixedThreadPool(Math.min(4, Runtime.getRuntime().availableProcessors()), ThreadTool.workerFactory("MRL-Loader", Thread.NORM_PRIORITY - 1));
+        final ExecutorService thumbnails = Executors.newFixedThreadPool(Thumbnails.THREADS, ThreadTool.workerFactory("Thumbnails", Thread.NORM_PRIORITY - 1));
         volatile long nextClean = System.currentTimeMillis() + MathUtil.minutesToMs(WaterMediaConfig.player.mrlCleanupInterval);
     }
 }
