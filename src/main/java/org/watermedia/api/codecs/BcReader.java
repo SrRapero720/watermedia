@@ -1,7 +1,7 @@
 package org.watermedia.api.codecs;
 
 import org.watermedia.WaterMedia;
-import org.watermedia.api.codecs.common.dds.DdsHeader;
+import org.watermedia.api.codecs.dds.DdsHeader;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.tools.DataTool;
 

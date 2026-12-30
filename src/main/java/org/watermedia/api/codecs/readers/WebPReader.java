@@ -13,9 +13,9 @@ import org.watermedia.api.codecs.common.Limits;
 import org.watermedia.api.codecs.common.Lookahead;
 import org.watermedia.api.codecs.common.Tiff;
 import org.watermedia.api.codecs.common.Xmp;
-import org.watermedia.api.codecs.readers.webp.AlphaDecoder;
-import org.watermedia.api.codecs.readers.webp.lossless.VP8LosslessDecoder;
-import org.watermedia.api.codecs.readers.webp.lossy.VP8LossyDecoder;
+import org.watermedia.api.codecs.webp.AlphaDecoder;
+import org.watermedia.api.codecs.webp.lossless.VP8LosslessDecoder;
+import org.watermedia.api.codecs.webp.lossy.VP8LossyDecoder;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.tools.DataTool;
 
