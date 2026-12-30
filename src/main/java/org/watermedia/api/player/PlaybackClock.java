@@ -10,7 +10,7 @@ import java.util.function.BiConsumer;
 
 // TIME, STATUS AND SEEK REQUESTS OF ONE PLAYER, WHICH NO MasterClock OF THE HOST CAN BREAK: THE PLAYER READS THAT ONE AND MOVES THIS ONE TO IT
 // (follow). MUTATIONS RUN UNDER THE LOCK AND STATUS IS VOLATILE FOR READS
-// PTS-DRIFT BASED LIKE FFPLAY: time = ptsDrift + now - elapsed * (1 - speed) WHILE PLAYING, time = pts WHEN FROZEN
+// PTS-DRIFT BASED LIKE FFPLAY: time = ptsDrift + now - elapsed * (1 - speed) WHILE PLAYING, time = pts WHEN FROZEN. A NEGATIVE SPEED RUNS IT BACKWARDS
 // A START, SEEK OR REBUFFER LEAVES IT BUFFERING UNTIL THE PLAYER LANDS IT ON THE FRAMES EVERY STREAM HAS (land)
 final class PlaybackClock {
     // AUDIO PTS DRIFT FROM THE CLOCK, IN SECONDS, PAST WHICH update() RECALIBRATES ptsDrift
@@ -178,7 +178,7 @@ final class PlaybackClock {
                 this.lastUpdated = now;
             }
             // STOPPED MEANS "BACK AT THE BEGINNING" FOR EVERY PLAYER
-            if (newStatus == Status.STOPPED) this.pts = 0;
+            if (newStatus == Status.STOPPED || newStatus == Status.ENDED && this.speed < 0.0) this.pts = 0; // SO DOES A PLAYBACK THAT RAN BACKWARDS TO ITS END
             if (newStatus == Status.PAUSED) this.heldSinceNs = System.nanoTime();
             // A REBUFFER LEAVES ONLY THROUGH land()
             if (newStatus == Status.BUFFERING) this.unsettled = true;
@@ -230,13 +230,14 @@ final class PlaybackClock {
         return true;
     }
 
-    /** Leaves loading once the input is open: the clock buffers, frozen where a seek requested while loading sent it or at 0, until the player lands it. */
-    public void start() {
+    /** Leaves loading once the input is open: the clock buffers, frozen where a seek requested while loading sent it or at {@code atSec}, until the player lands it. */
+    public void start(final double atSec) {
         this.lock.lock();
         try {
             final Status prev = this.status;
             // A RUN THAT WAS STOPPED OR FAILED WHILE OPENING MUST NOT COME BACK TO LIFE
             if (prev != Status.LOADING && prev != Status.WAITING) return;
+            if (this.epoch == 0) this.pts = atSec;
             final double now = wallclock();
             this.ptsDrift = this.pts - now;
             this.lastUpdated = now;

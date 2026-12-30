@@ -227,13 +227,14 @@ public class AWTEngineTest {
         }
 
         @Test
-        @DisplayName("Only 8-bit BGRA/RGBA are accepted; planar, RGB and deep color decline so the producer converts")
+        @DisplayName("Only 8-bit BGRA/RGBA are accepted; planar, RGB, BCn and deep color decline so the producer converts")
         void formatDeclines() {
             final AWTEngine engine = PlayerAPI.awtEngine(null);
             assertTrue(engine.supports(PixelFormat.BGRA));
             assertTrue(engine.supports(PixelFormat.RGBA));
             assertFalse(engine.supports(PixelFormat.RGB));
             assertFalse(engine.supports(PixelFormat.YUV420P));
+            for (final PixelFormat blocks: new PixelFormat[] { PixelFormat.BC1, PixelFormat.BC3, PixelFormat.BC7 }) assertFalse(engine.supports(blocks), blocks + " has no software decoder");
             assertFalse(engine.supports(PixelFormat.RGBA, 16), "a software surface copies four bytes per pixel");
         }
     }

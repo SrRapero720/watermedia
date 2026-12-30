@@ -86,6 +86,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
     private boolean hostImport;
     private long minAlign;
     private boolean wideLines;
+    private boolean blockTextures;
     private boolean ycbcrSampler;
     // WHAT THE DEVICE WAS CREATED WITH, LENT THROUGH VKContext#deviceInfo SO FFMPEG DECODES ON IT: THE FEATURE CHAIN
     // LIVES AS LONG AS THE DEVICE, THE EXTENSION LISTS AND QUEUE COUNTS ARE FIXED, AND THE RENDER QUEUE IS THE LAST OF
@@ -756,6 +757,9 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
     }
 
     @Override
+    public boolean textureCompressionBC() { return this.blockTextures; }
+
+    @Override
     public VKContext.DeviceInfo deviceInfo() {
         return new VKContext.DeviceInfo(this.features, List.copyOf(this.instanceExtensions), List.copyOf(this.deviceExtensions), this.queueCounts.clone());
     }
@@ -852,6 +856,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
             final VkPhysicalDeviceFeatures feats = VkPhysicalDeviceFeatures.malloc(stack);
             vkGetPhysicalDeviceFeatures(best, feats);
             this.wideLines = feats.wideLines();
+            this.blockTextures = feats.textureCompressionBC();
         }
     }
 
@@ -932,7 +937,7 @@ public final class VulkanRenderBackend implements RenderBackend, VKContext {
             // WITH (OPTIONAL 1.1 FEATURE), THE TIMELINE SEMAPHORES AND synchronization2 DECODING RUNS ON AND WHAT
             // LIBPLACEBO AND FFMPEG'S FILTER SHADERS NEED, EACH WHEN OFFERED
             this.features = VkPhysicalDeviceFeatures2.calloc().sType$Default();
-            this.features.features().wideLines(this.wideLines);
+            this.features.features().wideLines(this.wideLines).textureCompressionBC(this.blockTextures);
             if (api >= VK_API_VERSION_1_1) {
                 final VkPhysicalDeviceSamplerYcbcrConversionFeatures ycbcr = VkPhysicalDeviceSamplerYcbcrConversionFeatures.calloc(stack).sType$Default();
                 final VkPhysicalDeviceVulkan12Features vulkan12 = VkPhysicalDeviceVulkan12Features.calloc(stack).sType$Default();

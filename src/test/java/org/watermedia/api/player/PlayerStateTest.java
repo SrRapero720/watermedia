@@ -164,10 +164,22 @@ public class PlayerStateTest {
         }
 
         @Test
-        @DisplayName("NaN, infinite and out-of-range speeds are rejected")
+        @DisplayName("A speed that is no number, infinite or 0 is rejected")
         void invalidSpeed() {
-            for (final float speed: new float[] { Float.NaN, Float.POSITIVE_INFINITY, 0f, -0f, -1f, Math.nextUp(4f), 4.5f })
+            for (final float speed: new float[] { Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, 0f, -0f })
                 rejected(ByteBuffer.wrap(bytes(SAMPLE)).putFloat(SPEED_OFFSET, speed), "speed " + speed);
+        }
+
+        @Test
+        @DisplayName("Any other speed travels as it is, backwards and past 4x too, in the bytes it always took")
+        void anySpeed() {
+            for (final float speed: new float[] { -1f, -4f, 4.5f, -0.25f, 60f, -Float.MAX_VALUE }) {
+                final MediaPlayer.PlayerState state = new MediaPlayer.PlayerState(1, Status.PLAYING, 5L, 10L, speed, true, false);
+                final ByteBuffer wire = state.toBytes();
+                assertEquals(MediaPlayer.PlayerState.BYTES, wire.remaining());
+                assertEquals(speed, wire.getFloat(SPEED_OFFSET));
+                assertEquals(state, MediaPlayer.PlayerState.read(wire));
+            }
         }
 
         @Test
@@ -180,12 +192,12 @@ public class PlayerStateTest {
         }
 
         @Test
-        @DisplayName("The constructor rejects a null status, negative times and out-of-range speeds")
+        @DisplayName("The constructor rejects a null status, negative times and speeds that are not finite or 0")
         void constructorValidation() {
             assertThrows(IllegalArgumentException.class, () -> new MediaPlayer.PlayerState(1, null, 0L, 0L, 1f, false, false));
             assertThrows(IllegalArgumentException.class, () -> new MediaPlayer.PlayerState(1, Status.PLAYING, -1L, 0L, 1f, false, false));
             assertThrows(IllegalArgumentException.class, () -> new MediaPlayer.PlayerState(1, Status.PLAYING, 0L, -1L, 1f, false, false));
-            for (final float speed: new float[] { 0f, -1f, Math.nextUp(4f), Float.NaN, Float.POSITIVE_INFINITY })
+            for (final float speed: new float[] { 0f, -0f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY })
                 assertThrows(IllegalArgumentException.class, () -> new MediaPlayer.PlayerState(1, Status.PLAYING, 0L, 0L, speed, false, false), "speed " + speed);
         }
     }

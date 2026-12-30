@@ -103,7 +103,8 @@ import static org.watermedia.natives.ffmpeg.global.avutil.*;
  * unavailable or a buffer is unaligned, the engine falls back to a persistent host-visible staging
  * buffer per plane per slot, copies the bytes in, and copies that to the image.
  * <p>
- * <b>Conversion.</b> Passthrough formats (BGRA/RGBA) are copied directly into the managed image.
+ * <b>Conversion.</b> Passthrough formats (BGRA/RGBA, and BC1/BC3/BC7 blocks when the device enables
+ * {@code textureCompressionBC}) are copied directly into the managed image.
  * Every other format converts with the colorimetry of its layout: YCbCr matrix, sample range, chroma
  * siting and transfer curve. When the device enables {@code samplerYcbcrConversion}, an even-sized
  * 8-bit SDR frame without BT.2020 primaries in NV12 or planar YUV420/422/444 whose chroma siting the
@@ -196,6 +197,7 @@ public final class VKEngine extends GFXEngine {
     private final VkDevice device;
     private final VkPhysicalDeviceMemoryProperties memProps;
     private final int minAlign; // 0 WHEN HOST IMPORT IS UNAVAILABLE
+    private final boolean blocks; // textureCompressionBC IS ENABLED, WHICH ONLY THE CONSUMER KNOWS
     // THE DEVICE'S SHARED SAMPLER, LAYOUTS AND PIPELINES; LEFT ONLY AFTER EVERY OBJECT OF THIS ENGINE IS GONE
     private final Kit kit;
 
@@ -270,6 +272,7 @@ public final class VKEngine extends GFXEngine {
         this.device = ctx.vkDevice();
         this.memProps = ctx.memoryProperties();
         this.minAlign = ctx.hostImportSupported() ? (int) ctx.minImportedHostPointerAlignment() : 0;
+        this.blocks = ctx.textureCompressionBC();
         this.kit = Kit.acquire(ctx);
 
         // BUILD THE ENGINE OBJECTS (LIVE FOR THE WHOLE ENGINE LIFETIME).
@@ -354,7 +357,11 @@ public final class VKEngine extends GFXEngine {
 
     @Override
     public boolean supports(final PixelFormat format, final int bits) {
-        if (!super.supports(format, bits)) return false; // THE BASE DECLINES BCn: ITS SAMPLING IS NOT WIRED YET
+        if (format != null && format.compressed()) {
+            final int blocks = blockFormat(format);
+            return bits == 8 && this.blocks && blocks != VK_FORMAT_UNDEFINED && this.sampleable(blocks);
+        }
+        if (!super.supports(format, bits)) return false;
         // WITHOUT A WORKING SHADER COMPILER ONLY THE PASSTHROUGH LAYOUTS REMAIN; THE PRODUCER CONVERTS THE REST TO BGRA
         if (convertBroken && format != PixelFormat.BGRA && format != PixelFormat.RGBA) return false;
         return switch (format) {
@@ -458,7 +465,9 @@ public final class VKEngine extends GFXEngine {
                 this.mode = format == PixelFormat.UYVY ? MODE_UYVY : MODE_YUYV;
                 this.plane(0, VK_FORMAT_R8G8B8A8_UNORM); // ONE RGBA8 TEXEL PER PIXEL PAIR
             }
-            // RGB AND BCn NEVER PASS supports(), SO THEY CANNOT REACH THIS TABLE
+            // THE BLOCKS GO AS THEY ARE INTO AN IMAGE OF THE REAL SIZE, SO THE PADDING OF AN ODD ONE IS NEVER SAMPLED
+            case BC1, BC3, BC7 -> { this.convert = false; this.mode = MODE_RGBA; this.outFormat = blockFormat(format); this.plane(0, this.outFormat); }
+            // RGB, BC2 AND BC5 NEVER PASS supports(), SO THEY CANNOT REACH THIS TABLE
             default -> throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_VK_NO_UPLOAD_PATH) + "Failed to upload the frame due to no upload path: " + format);
         }
         if (this.convert) {
@@ -559,7 +568,7 @@ public final class VKEngine extends GFXEngine {
                 if (!this.shortWarned) LOGGER.warn(IT, "Plane {} buffer too small: {} < {}", i, bufs[i].remaining(), needed[i]);
                 this.shortWarned = true;
             } else {
-                rowLen[i] = strides[i] / spec.texelBytes; // A TIGHT STRIDE (0) IS ALSO VULKAN'S TIGHT ROW LENGTH
+                rowLen[i] = strides[i] / spec.texelBytes * (this.format.compressed() ? 4 : 1); // A TIGHT STRIDE (0) IS ALSO VULKAN'S TIGHT ROW LENGTH
                 continue;
             }
             // A DROPPED UPLOAD STILL COUNTS FOR RETENTION: THE LAST SUBMITTED FRAME FINISHES READING THE PRODUCER'S
@@ -1599,6 +1608,16 @@ public final class VKEngine extends GFXEngine {
     // PLANE FORMATS PER SAMPLE DEPTH: 8-BIT UNORM, 16-BIT UNORM FOR 10/12/16 (bitScale RESCALES), 32-BIT FLOAT
     private static int redFormat(final int bits) {
         return bits == 32 ? VK_FORMAT_R32_SFLOAT : (bits > 8 ? VK_FORMAT_R16_UNORM : VK_FORMAT_R8_UNORM);
+    }
+
+    // THE IMAGE FORMAT OF A BLOCK LAYOUT, OR UNDEFINED FOR ONE THAT IS NOT SAMPLED. BC1 KEEPS ITS TRANSPARENT INDEX, AS IN OPENGL
+    private static int blockFormat(final PixelFormat format) {
+        return switch (format) {
+            case BC1 -> VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+            case BC3 -> VK_FORMAT_BC3_UNORM_BLOCK;
+            case BC7 -> VK_FORMAT_BC7_UNORM_BLOCK;
+            default -> VK_FORMAT_UNDEFINED;
+        };
     }
 
     private static int redGreenFormat(final int bits) {

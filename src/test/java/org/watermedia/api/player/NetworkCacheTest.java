@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -132,6 +133,60 @@ public class NetworkCacheTest {
             assertNull(NetworkCache.made(key));
             NetworkCache.make(key, new byte[] { 4 }, System.currentTimeMillis() - 1L);
             assertNull(NetworkCache.made(key), "expired");
+        }
+
+        @Test
+        @DisplayName("A large body goes in as a file, which moves into the store, survives a restart and counts in the budget")
+        void files(@TempDir final Path cache) throws Exception {
+            final int budget = WaterMediaConfig.player.cacheBudget;
+            NetworkCache.start(cache);
+            try {
+                WaterMediaConfig.player.cacheBudget = 1;
+                final URI key = URI.create("water://textures/made");
+                assertNull(NetworkCache.madeFile(key), "nothing was made yet");
+                final Path part = NetworkCache.part();
+                assertTrue(part.toString().endsWith(".part"), "an unfinished one is swept as such");
+                Files.write(part, new byte[600_000]);
+                assertTrue(NetworkCache.make(key, part, System.currentTimeMillis() + 60_000L));
+                assertTrue(Files.notExists(part), "it moved");
+                NetworkCache.start(cache);
+                assertEquals(600_000L, Files.size(NetworkCache.madeFile(key)));
+
+                final Path second = NetworkCache.part();
+                Files.write(second, new byte[600_000]);
+                assertTrue(NetworkCache.make(URI.create("water://textures/second"), second, System.currentTimeMillis() + 60_000L));
+                assertNull(NetworkCache.madeFile(key), "both do not fit, so the older one goes");
+                final Path huge = NetworkCache.part();
+                Files.write(huge, new byte[1_100_000]);
+                assertFalse(NetworkCache.make(key, huge, System.currentTimeMillis() + 60_000L), "one over the budget never gets in");
+                assertTrue(Files.exists(huge), "and stays with its caller");
+                assertNotNull(NetworkCache.madeFile(URI.create("water://textures/second")), "without evicting anything");
+            } finally {
+                WaterMediaConfig.player.cacheBudget = budget;
+            }
+        }
+
+        @Test
+        @DisplayName("The stamp of a source names the body stored now, and there is none without one")
+        void stamps(@TempDir final Path cache) throws Exception {
+            NetworkCache.start(cache);
+            try (final LocalHttp server = LocalHttp.start("/a", exchange -> LocalHttp.respond(exchange, "image/png", new byte[] { 1, 2, 3 }, 3_600))) {
+                final URI uri = server.uri("/a");
+                assertNull(NetworkCache.stamp(uri, null, ACCEPT_IMAGE), "not read yet");
+                final long expiresAt = NetworkCache.read(uri, null, ACCEPT_IMAGE, READ_LIMIT_BYTES, true).expiresAt();
+                final NetworkCache.Stamp stamp = NetworkCache.stamp(uri, null, ACCEPT_IMAGE);
+                assertEquals(3L, stamp.size());
+                assertEquals(expiresAt, stamp.expiresAt());
+                assertEquals(stamp, NetworkCache.stamp(uri, null, ACCEPT_IMAGE), "the same body keeps its name");
+                assertNull(NetworkCache.stamp(uri, null, ACCEPT_VIDEO), "another request is another body");
+                assertNull(NetworkCache.stamp(cache.toUri(), null, ACCEPT_IMAGE), "only what the store keeps has one");
+
+                // ANOTHER BODY OF THE SAME SIZE. FILE DATES COUNT IN MILLISECONDS
+                Files.delete(cache.resolve("wm_" + stamp.name().substring(0, 64) + ".tmp"));
+                Thread.sleep(20L);
+                NetworkCache.read(uri, null, ACCEPT_IMAGE, READ_LIMIT_BYTES, true);
+                assertNotEquals(stamp.name(), NetworkCache.stamp(uri, null, ACCEPT_IMAGE).name(), "each download has its own name");
+            }
         }
 
         @Test

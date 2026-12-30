@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.abort;
@@ -47,6 +48,18 @@ public class JFXEngineTest {
         }
         assumeTrue(started.await(FX_TIMEOUT_MS, TimeUnit.MILLISECONDS), "JavaFX toolkit did not start");
         Platform.setImplicitExit(false);
+    }
+
+    @Test
+    @DisplayName("Block-compressed layouts are declined, as no software decoder reads them")
+    void blocksDeclined() {
+        final JFXEngine engine = PlayerAPI.jfxEngine(null);
+        try {
+            for (final PixelFormat format: new PixelFormat[] { PixelFormat.BC1, PixelFormat.BC3, PixelFormat.BC7 })
+                assertFalse(engine.format(format, 4, 4, 8), format.name());
+        } finally {
+            engine.release();
+        }
     }
 
     @Test

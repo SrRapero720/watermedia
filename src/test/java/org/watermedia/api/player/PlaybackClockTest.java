@@ -31,7 +31,7 @@ public class PlaybackClockTest {
     private static PlaybackClock playing() {
         final PlaybackClock clock = new PlaybackClock();
         clock.transition(Status.LOADING);
-        clock.start();
+        clock.start(0.0);
         assertTrue(clock.land(0.0, clock.epoch()), "a started clock lands");
         assertEquals(Status.PLAYING, clock.status());
         return clock;
@@ -48,7 +48,7 @@ public class PlaybackClockTest {
         void startBuffersUntilItLands() throws InterruptedException {
             final PlaybackClock clock = new PlaybackClock();
             clock.transition(Status.LOADING);
-            clock.start();
+            clock.start(0.0);
             assertEquals(Status.BUFFERING, clock.status(), "the input is open but no frame came yet");
             assertTrue(clock.unsettled());
             Thread.sleep(ADVANCE_MS);
@@ -92,7 +92,7 @@ public class PlaybackClockTest {
             assertEquals(Status.LOADING, clock.status(), "LOADING is left only by start() or a terminal state");
             assertFalse(clock.paused(true), "re-latching the same intent changes nothing");
             assertTrue(clock.pauseRequested());
-            clock.start();
+            clock.start(0.0);
             assertEquals(Status.BUFFERING, clock.status());
             assertTrue(clock.land(0.0, clock.epoch()));
             assertEquals(Status.PAUSED, clock.status());
@@ -111,7 +111,7 @@ public class PlaybackClockTest {
                 assertTrue(clock.reload(), running + " has a run to reload");
                 assertEquals(Status.LOADING, clock.status());
                 assertTrue(clock.time() >= ADVANCE_MS / 1_000.0, running + ": the reload keeps the time reached, not " + clock.time() + " s");
-                clock.start();
+                clock.start(0.0);
                 assertEquals(Status.BUFFERING, clock.status(), running + ": the new source buffers until it lands");
                 assertTrue(clock.land(clock.time(), clock.epoch()));
                 assertEquals(running == Status.PAUSED ? Status.PAUSED : Status.PLAYING, clock.status(), running + ": the latched intent survives the reload");
@@ -139,7 +139,7 @@ public class PlaybackClockTest {
             assertTrue(failed.transition(Status.ERROR));
             assertEquals(Status.ERROR, failed.halt());
             assertEquals(Status.STOPPED, failed.status());
-            failed.start();
+            failed.start(0.0);
             assertEquals(Status.STOPPED, failed.status(), "start() never revives a stopped run");
         }
 
@@ -159,7 +159,7 @@ public class PlaybackClockTest {
                 catch (final InterruptedException e) { Thread.currentThread().interrupt(); }
                 blocked[0] = seeker.isAlive();
             });
-            clock.start();
+            clock.start(0.0);
             clock.land(0.0, clock.epoch());
             clock.paused(true);
             assertFalse(blocked[0], "a seek from another thread must complete while the listener runs");
@@ -176,7 +176,7 @@ public class PlaybackClockTest {
                 assertEquals(next, clock.status(), "the status is published before the listener hears it");
             });
             clock.transition(Status.LOADING);
-            clock.start();
+            clock.start(0.0);
             clock.land(0.0, clock.epoch());
             clock.paused(true);
             clock.requestSeek(100L, true, false);
@@ -218,7 +218,7 @@ public class PlaybackClockTest {
             assertTrue(clock.requestSeek(4_000L, true, false));
             assertEquals(Status.LOADING, clock.status());
             assertTrue(clock.paused(true));
-            clock.start();
+            clock.start(0.0);
             assertEquals(Status.BUFFERING, clock.status());
             assertEquals(4_000L, clock.timeMs());
             assertTrue(clock.pauseRequested());
@@ -311,7 +311,7 @@ public class PlaybackClockTest {
             assertTrue(launched.paused(true));
             assertEquals(0L, launched.heldMs(), "a loading clock holds nothing yet");
             Thread.sleep(ADVANCE_MS);
-            launched.start();
+            launched.start(0.0);
             assertFalse(launched.holding(), "a paused start holds only once it lands");
             final long starting = System.nanoTime();
             assertTrue(launched.land(0.0, launched.epoch()));
@@ -325,7 +325,7 @@ public class PlaybackClockTest {
             final PlaybackClock clock = new PlaybackClock();
             final List<Status> seen = new ArrayList<>();
             clock.listener((prev, next) -> seen.add(next));
-            clock.start();
+            clock.start(0.0);
             assertTrue(clock.land(0.0, clock.epoch()));
             assertFalse(clock.reread(), "a playing clock is not holding");
             clock.requestSeek(3_000L, true, false);

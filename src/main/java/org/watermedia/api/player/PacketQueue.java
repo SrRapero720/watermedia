@@ -5,6 +5,7 @@ import org.watermedia.api.codecs.Packet;
 import org.watermedia.api.codecs.ffmpeg.FFPacket;
 
 import java.util.ArrayDeque;
+import java.util.List;
 
 // THE PACKETS OF ONE TRACK BETWEEN THE THREAD THAT READS THEM AND THE ONE THAT DECODES THEM. IT OWNS WHAT IT HOLDS AND CLOSES WHAT NOBODY
 // TAKES. ITS READER DECIDES HOW MUCH IS ENOUGH, SO A put NEVER WAITS
@@ -19,7 +20,7 @@ final class PacketQueue {
     private boolean aborted;
     private long totalBytes;
     private long totalMs;
-    private int count; // PACKETS, WITHOUT THE END MARKS
+    private int count; // PACKETS AND SPANS, WITHOUT THE END MARKS
 
     // ENQUEUES A PACKET, OR CLOSES IT WHEN THE QUEUE WAS ABORTED
     synchronized void put(final Packet packet, final int generation) {
@@ -29,9 +30,22 @@ final class PacketQueue {
         }
         final int bytes = packet.data().remaining() + ENTRY_BYTES;
         final long duration = Math.min(packet.durationMs(), PACKET_LIMIT_MS);
-        this.packets.addLast(new Entry(packet, generation, bytes, duration));
+        this.packets.addLast(new Entry(packet, null, generation, bytes, duration));
         this.totalBytes += bytes;
         this.totalMs += duration;
+        this.count++;
+        this.notifyAll();
+    }
+
+    // ENQUEUES WHAT PLAYS BACKWARDS AS ONE ENTRY, OR CLOSES IT WHEN THE QUEUE WAS ABORTED
+    synchronized void put(final Span span, final int generation) {
+        if (this.aborted) {
+            span.close();
+            return;
+        }
+        this.packets.addLast(new Entry(null, span, generation, span.bytes(), 1L));
+        this.totalBytes += span.bytes();
+        this.totalMs++;
         this.count++;
         this.notifyAll();
     }
@@ -39,7 +53,7 @@ final class PacketQueue {
     // MARKS THE END OF THE INPUT FOR A GENERATION: THE DECODER DRAINS WHEN THE MARK COMES OUT
     synchronized void finish(final int generation) {
         if (this.aborted) return;
-        this.packets.addLast(new Entry(null, generation, 0, 0L));
+        this.packets.addLast(new Entry(null, null, generation, 0, 0L));
         this.notifyAll();
     }
 
@@ -75,6 +89,7 @@ final class PacketQueue {
         while (!this.packets.isEmpty()) {
             final Entry entry = this.poll();
             if (entry.packet() != null) entry.packet().close();
+            if (entry.span() != null) entry.span().close();
         }
     }
 
@@ -86,7 +101,7 @@ final class PacketQueue {
     synchronized boolean empty() { return this.count == 0; }
 
     // WHETHER THE END OF THE INPUT CLOSES IT: NOTHING MORE COMES BEHIND WHAT IS QUEUED UNTIL A SEEK
-    synchronized boolean closed() { return !this.packets.isEmpty() && this.packets.peekLast().packet() == null; }
+    synchronized boolean closed() { return !this.packets.isEmpty() && this.packets.peekLast().end(); }
 
     synchronized long byteSize() { return this.totalBytes; }
 
@@ -124,7 +139,7 @@ final class PacketQueue {
         final Entry entry = this.packets.pollFirst();
         this.totalBytes -= entry.bytes();
         this.totalMs -= entry.durationMs();
-        if (entry.packet() != null) this.count--;
+        if (!entry.end()) this.count--;
         return entry;
     }
 
@@ -139,6 +154,14 @@ final class PacketQueue {
     }
 
     // NESTED TYPES
-    // A PACKET, OR THE END OF THE INPUT WHEN IT IS null, AND WHAT IT COUNTED FOR
-    record Entry(Packet packet, int generation, int bytes, long durationMs) {}
+    // A PACKET, A SPAN OR THE END OF THE INPUT WHEN BOTH ARE null, AND WHAT IT COUNTED FOR
+    record Entry(Packet packet, Span span, int generation, int bytes, long durationMs) {
+        boolean end() { return this.packet == null && this.span == null; }
+    }
+
+    // WHAT PLAYS BACKWARDS AT ONCE: PACKETS OF ONE TRACK IN THE ORDER THEY DECODE, THE FIRST ONE A KEYFRAME, OF WHICH ONLY fromMs TO untilMs PLAYS.
+    // A span THAT REACHES THE START OF THE MEDIA HAS NO fromMs (Long.MIN_VALUE)
+    record Span(List<Packet> packets, long fromMs, long untilMs, int bytes) {
+        void close() { this.packets.forEach(Packet::close); }
+    }
 }

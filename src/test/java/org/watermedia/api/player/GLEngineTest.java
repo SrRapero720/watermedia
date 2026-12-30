@@ -5,15 +5,19 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GLCapabilities;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.Colorimetry.Matrix;
 import org.watermedia.api.util.Colorimetry.Transfer;
 import org.watermedia.api.util.PixelFormat;
+import org.watermedia.test.support.BcBlocks;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.YuvFrames;
 
@@ -22,6 +26,7 @@ import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Queue;
+import java.util.Random;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -37,7 +42,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.lwjgl.glfw.GLFW.*;
 import static org.lwjgl.system.MemoryUtil.NULL;
 
-/** Verifies {@link GLEngine} plane layouts, colorimetry, the synchronous and render-thread upload pipelines and the shared programs on a real OpenGL 3.2 core context; skips without a display or a context. */
+/** Verifies {@link GLEngine} plane layouts, colorimetry, block-compressed textures, the synchronous and render-thread upload pipelines and the shared programs on a real OpenGL 3.2 core context; skips without a display or a context. */
 @DisplayName("GLEngine")
 public class GLEngineTest {
 
@@ -157,6 +162,38 @@ public class GLEngineTest {
         } finally {
             engine.release();
         }
+    }
+
+    // THE BLOCKS OF A LAYOUT OVER A width x height PICTURE. EVERY BIT PATTERN IS A BC1 AND A BC3 BLOCK, AND BC7 TAKES THE THREE MODES THE
+    // REFERENCE DECODES
+    private static ByteBuffer blocks(final PixelFormat format, final int width, final int height, final int seed) {
+        final byte[] bytes = new byte[(int) format.frameBytes(width, height, 8)];
+        new Random(seed).nextBytes(bytes);
+        if (format == PixelFormat.BC7) for (int b = 0; b < bytes.length; b += 16) {
+            final int mode = 4 + b / 16 % 3;
+            bytes[b] = (byte) (bytes[b] & -(2 << mode) | 1 << mode);
+        }
+        return BufferUtils.createByteBuffer(bytes.length).put(0, bytes);
+    }
+
+    // MATCHES THE TEXTURE, WHICH HAS THE REAL SIZE OF THE PICTURE, WITH THE SOFTWARE DECODE OF ITS BLOCKS. DRIVERS ROUND THE STEPS OF BC1 AND BC3 THEIR OWN WAY
+    private static void assertBlocks(final GLEngine engine, final ByteBuffer blocks, final PixelFormat format, final int width, final int height, final String what) {
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, (int) engine.texture());
+        assertEquals(width + "x" + height, GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH) + "x" + GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT), what + ": size");
+        assertEquals(GL11.GL_TRUE, GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL13.GL_TEXTURE_COMPRESSED), what + ": the texture stays compressed");
+        final int stride = (width + 3) / 4 * 4, tolerance = format == PixelFormat.BC7 ? 0 : 4;
+        final byte[] expected = BcBlocks.decode(blocks, format, stride, (height + 3) / 4 * 4);
+        final ByteBuffer actual = pixels(engine, width, height);
+        for (int i = 0; i < width * height * 4; i++) {
+            final int wanted = expected[(i / 4 / width * stride + i / 4 % width) * 4 + i % 4] & 0xFF;
+            assertEquals(wanted, actual.get(i) & 0xFF, tolerance, what + ": " + format + " pixel " + i / 4 % width + "," + i / 4 / width + " channel " + i % 4);
+        }
+    }
+
+    // SKIPS A LAYOUT THE CONTEXT DOES NOT HAVE
+    private static void assumeBlocks(final PixelFormat format) {
+        final GLCapabilities caps = GL.getCapabilities();
+        assumeTrue(format == PixelFormat.BC7 ? caps.OpenGL42 || caps.GL_ARB_texture_compression_bptc : caps.GL_EXT_texture_compression_s3tc, "the context has no " + format);
     }
 
     // READS THE ENGINE'S RGBA TEXTURE BACK, ROW 0 FIRST
@@ -406,6 +443,188 @@ public class GLEngineTest {
                 producer.shutdownNow();
                 engine.release();
                 pump(tasks);
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Block compression")
+    class Blocks {
+
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(value = PixelFormat.class, names = { "BC1", "BC3", "BC7" })
+        @DisplayName("Streamed frames of any size show the pixels of their blocks, through the alternating PBOs too")
+        void streamed(final PixelFormat format) {
+            assumeBlocks(format);
+            for (final int[] size: new int[][] { { 16, 8 }, { 37, 22 }, { 1, 1 }, { 5, 3 } }) {
+                final GLEngine engine = PlayerAPI.glEngine(null, null);
+                try {
+                    assertTrue(engine.format(format, size[0], size[1]), "the engine takes " + format);
+                    for (int f = 0; f < 4; f++) {
+                        final ByteBuffer frame = blocks(format, size[0], size[1], f);
+                        engine.upload(new ByteBuffer[] { frame }, new int[] { f % 2 == 0 ? 0 : (size[0] + 3) / 4 * format.blockBytes() });
+                        assertBlocks(engine, frame, format, size[0], size[1], size[0] + "x" + size[1] + " frame " + f);
+                    }
+                    assertEquals(GL11.GL_NO_ERROR, GL11.glGetError(), "no GL error");
+                } finally {
+                    engine.release();
+                }
+            }
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(value = PixelFormat.class, names = { "BC1", "BC3", "BC7" })
+        @DisplayName("A preloaded set keeps one compressed texture per frame")
+        void preloaded(final PixelFormat format) {
+            assumeBlocks(format);
+            final GLEngine engine = PlayerAPI.glEngine(null, null);
+            try {
+                assertTrue(engine.format(format, 37, 22), "the engine takes " + format);
+                final ByteBuffer[] frames = new ByteBuffer[3];
+                for (int f = 0; f < 3; f++) frames[f] = blocks(format, 37, 22, 10 + f);
+                assertTrue(engine.preload(frames), "the set is taken");
+                for (final int f: new int[] { 2, 0, 1 }) {
+                    engine.frame(f);
+                    assertBlocks(engine, frames[f], format, 37, 22, "frame " + f);
+                }
+                assertFalse(engine.preload(new ByteBuffer[] { ByteBuffer.allocateDirect(8) }), "a frame with missing blocks is refused");
+            } finally {
+                engine.release();
+            }
+        }
+
+        @Test
+        @DisplayName("A producer thread's blocks reach the texture through the ring, and its preloaded set one render task at a time")
+        void renderThread() throws Exception {
+            assumeBlocks(PixelFormat.BC7);
+            final Queue<Runnable> tasks = new ConcurrentLinkedQueue<>();
+            final GLEngine engine = PlayerAPI.glEngine(Thread.currentThread(), tasks::add);
+            final ExecutorService producer = Executors.newSingleThreadExecutor();
+            try {
+                assertFalse(engine.supports(PixelFormat.BC7), "nothing is known before the render thread answers");
+                assertFalse(producer.submit(() -> engine.format(PixelFormat.BC7, 37, 22)).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS), "so the layout is refused");
+                pump(tasks);
+                assertTrue(engine.supports(PixelFormat.BC7), "the context answered");
+                assertFalse(engine.supports(PixelFormat.BC7, 16), "blocks have no other depth");
+                assertTrue(producer.submit(() -> engine.format(PixelFormat.BC7, 37, 22)).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS), "and the layout is taken");
+                for (int f = 0; f < 3; f++) {
+                    final ByteBuffer frame = blocks(PixelFormat.BC7, 37, 22, f);
+                    producer.submit(() -> engine.upload(new ByteBuffer[] { frame }, new int[] { 0 })).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                    pump(tasks);
+                    assertBlocks(engine, frame, PixelFormat.BC7, 37, 22, "frame " + f);
+                }
+                assertEquals(ringCapable(), (long) field(engine, "ringAddr") != 0L, "the ring carries blocks too");
+
+                final ByteBuffer[] set = { blocks(PixelFormat.BC7, 37, 22, 7), blocks(PixelFormat.BC7, 37, 22, 8) };
+                assertTrue(producer.submit(() -> engine.preload(set)).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS), "the set is taken");
+                pump(tasks);
+                engine.frame(1);
+                assertBlocks(engine, set[1], PixelFormat.BC7, 37, 22, "the preloaded frame");
+            } finally {
+                producer.shutdownNow();
+                engine.release();
+                pump(tasks);
+            }
+        }
+
+        @Test
+        @DisplayName("An engine changes between BGRA, blocks and a converted layout of the same size, each with its own storage")
+        void formatChanges() {
+            assumeBlocks(PixelFormat.BC1);
+            final Colorimetry color = new Colorimetry(Matrix.BT601, false, true, false, Transfer.SDR, false);
+            final int[] converted = opaque(YuvFrames.rgb(BT601[0], BT601[1], false, 8, 120, 90, 200));
+            final GLEngine engine = PlayerAPI.glEngine(null, null);
+            try {
+                for (int round = 0; round < 2; round++) {
+                    assertTrue(engine.format(PixelFormat.BGRA, 2, 2), "BGRA");
+                    engine.upload(new ByteBuffer[] { bgra(40 + round) }, new int[] { 0 });
+                    YuvFrames.assertUniform(pixels(engine, 2, 2), new int[] { 40 + round, 40 + round, 40 + round, 40 + round }, 0, "BGRA of round " + round);
+                    assertTrue(engine.format(PixelFormat.YUV444P, 2, 2, 8, color), "YUV444P");
+                    engine.upload(uniform(120, 90, 200), new int[3]);
+                    YuvFrames.assertUniform(pixels(engine, 2, 2), converted, 3, "YUV before the blocks of round " + round);
+                    final ByteBuffer frame = blocks(PixelFormat.BC1, 2, 2, round);
+                    assertTrue(engine.format(PixelFormat.BC1, 2, 2), "BC1");
+                    engine.upload(new ByteBuffer[] { frame }, new int[] { 0 });
+                    assertBlocks(engine, frame, PixelFormat.BC1, 2, 2, "BC1 of round " + round);
+                    // THE CONVERSION RENDERS INTO THE TEXTURE THE BLOCKS LEFT COMPRESSED, WHICH NO FRAMEBUFFER TAKES
+                    assertTrue(engine.format(PixelFormat.YUV444P, 2, 2, 8, color), "YUV444P again");
+                    engine.upload(uniform(120, 90, 200), new int[3]);
+                    YuvFrames.assertUniform(pixels(engine, 2, 2), converted, 3, "YUV after the blocks of round " + round);
+                }
+                assertEquals(GL11.GL_NO_ERROR, GL11.glGetError(), "no GL error");
+            } finally {
+                engine.release();
+            }
+        }
+
+        @Test
+        @DisplayName("Short or padded blocks are dropped and the last frame stays")
+        void refusedFrames() {
+            assumeBlocks(PixelFormat.BC3);
+            final GLEngine engine = PlayerAPI.glEngine(null, null);
+            try {
+                assertTrue(engine.format(PixelFormat.BC3, 8, 8), "the engine takes BC3");
+                final ByteBuffer good = blocks(PixelFormat.BC3, 8, 8, 1);
+                engine.upload(new ByteBuffer[] { good }, new int[] { 0 });
+                engine.upload(new ByteBuffer[] { ByteBuffer.allocateDirect(48) }, new int[] { 0 });
+                engine.upload(new ByteBuffer[] { ByteBuffer.allocateDirect(256) }, new int[] { 48 });
+                assertBlocks(engine, good, PixelFormat.BC3, 8, 8, "the last good frame");
+            } finally {
+                engine.release();
+            }
+        }
+
+        @Test
+        @DisplayName("A release that overtakes the queued question, or an executor on another thread, leaves the blocks declined")
+        void unanswered() throws Exception {
+            final Queue<Runnable> tasks = new ConcurrentLinkedQueue<>();
+            final GLEngine released = PlayerAPI.glEngine(Thread.currentThread(), tasks::add);
+            released.release();
+            pump(tasks);
+            assertFalse(released.supports(PixelFormat.BC1), "a released engine asks nothing");
+            assertFalse(released.format(PixelFormat.BC1, 4, 4), "and takes nothing");
+
+            final ExecutorService stranger = Executors.newSingleThreadExecutor();
+            try {
+                final GLEngine misled = PlayerAPI.glEngine(Thread.currentThread(), task -> { try { stranger.submit(task).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS); } catch (final Exception e) { throw new AssertionError(e); } });
+                assertFalse(misled.supports(PixelFormat.BC7), "the answer never came from the context");
+                // A THREAD WITHOUT A CONTEXT GETS NO ANSWER, AND THE OWNER OF THE CONTEXT STILL DOES
+                final GLEngine lone = PlayerAPI.glEngine(null, null);
+                assertFalse(stranger.submit(() -> lone.supports(PixelFormat.BC1)).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS), "no context on that thread");
+                assertEquals(GL.getCapabilities().GL_EXT_texture_compression_s3tc, lone.supports(PixelFormat.BC1), "the thread of the context asks again");
+                lone.release();
+            } finally {
+                stranger.shutdownNow();
+            }
+        }
+
+        @Test
+        @DisplayName("S3TC and BPTC are asked apart, and BC2 and BC5 are always declined")
+        void separate() {
+            final GLEngine engine = PlayerAPI.glEngine(null, null);
+            try {
+                final GLCapabilities caps = GL.getCapabilities();
+                assertEquals(caps.GL_EXT_texture_compression_s3tc, engine.supports(PixelFormat.BC1), "BC1 follows S3TC");
+                assertEquals(caps.GL_EXT_texture_compression_s3tc, engine.supports(PixelFormat.BC3), "BC3 follows S3TC");
+                assertEquals(caps.OpenGL42 || caps.GL_ARB_texture_compression_bptc, engine.supports(PixelFormat.BC7), "BC7 follows BPTC");
+                assertFalse(engine.supports(PixelFormat.BC2), "BC2");
+                assertFalse(engine.supports(PixelFormat.BC5), "BC5");
+                // AS ON THE OPENGL 4.1 OF MACOS
+                set(engine, "bptc", false);
+                assertFalse(engine.supports(PixelFormat.BC7), "no BPTC, no BC7");
+                assertEquals(caps.GL_EXT_texture_compression_s3tc, engine.supports(PixelFormat.BC1), "and BC1 stays");
+            } finally {
+                engine.release();
+            }
+        }
+
+        private static void set(final GLEngine engine, final String member, final boolean value) {
+            try {
+                final Field field = GLEngine.class.getDeclaredField(member);
+                field.setAccessible(true);
+                field.set(engine, value);
+            } catch (final ReflectiveOperationException e) {
+                throw new AssertionError("GLEngine has no field " + member, e);
             }
         }
     }

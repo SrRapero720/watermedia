@@ -4,6 +4,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.watermedia.WaterMedia;
 import org.watermedia.api.player.MediaPlayer.PlayerState;
 import org.watermedia.api.player.MediaPlayer.Status;
 import org.watermedia.test.support.PlayerWait;
@@ -507,5 +508,100 @@ public class ServerMediaPlayerTest {
         private volatile Status from;
         private volatile Status to;
         @Override public void onStatus(final MediaPlayer player, final Status prev, final Status next) { this.from = prev; this.to = next; }
+    }
+    @Nested
+    @DisplayName("Backwards")
+    class Backwards {
+
+        @Test
+        @DisplayName("It starts from the end, which needs a duration, and ends at 0")
+        void startsFromTheEnd() throws InterruptedException {
+            final ServerMediaPlayer clock = new ServerMediaPlayer();
+            try {
+                assertTrue(clock.speed(-1f));
+                assertFalse(clock.start(), "nobody knows where the end is");
+                assertEquals(Status.WAITING, clock.status());
+                clock.syncDuration(400L);
+                assertTrue(clock.startPaused());
+                assertEquals(400L, clock.time());
+                assertTrue(clock.resume());
+                Thread.sleep(100L);
+                final MediaPlayer.PlayerState running = clock.snapshot();
+                assertTrue(running.time() < 400L && running.time() > 0L, () -> "it runs back, at " + running);
+                assertEquals(-1f, running.speed());
+                assertTrue(PlayerWait.awaitStatus(clock, 3_000L, Status.ENDED));
+                assertEquals(0L, clock.snapshot().time());
+                assertTrue(clock.start());
+                assertTrue(clock.time() > 300L, "it starts from the end again");
+            } finally {
+                clock.release();
+            }
+        }
+
+        @Test
+        @DisplayName("With repeat it wraps to the end with a new revision, and its time never leaves the media")
+        void wraps() {
+            final ServerMediaPlayer clock = new ServerMediaPlayer();
+            try {
+                clock.syncDuration(1_000L);
+                clock.repeat(true);
+                clock.speed(-4f);
+                clock.start();
+                clock.seek(150L);
+                final int revision = clock.revision();
+                assertTrue(PlayerWait.awaitCondition(() -> {
+                    final long time = clock.snapshot().time();
+                    assertTrue(time >= 0L && time <= 1_000L, () -> "outside the media, at " + time);
+                    return clock.revision() != revision;
+                }, 3_000L), "the wrap bumps the revision");
+                assertTrue(clock.playing());
+                assertTrue(clock.pause());
+                assertTrue(clock.time() >= 0L && clock.time() <= 1_000L);
+            } finally {
+                clock.release();
+            }
+        }
+
+        @Test
+        @DisplayName("Marked live it goes on forward at 1x from where it was, with a warning and a new revision")
+        void liveTurnsForward() {
+            final ServerMediaPlayer clock = new ServerMediaPlayer();
+            try {
+                clock.syncDuration(100_000L);
+                clock.speed(-2f);
+                clock.start();
+                final long started = System.nanoTime();
+                clock.seek(50_000L);
+                final int revision = clock.revision();
+                clock.live(true);
+                assertEquals(1f, clock.speed());
+                assertTrue(clock.revision() != revision);
+                assertEquals(WaterMedia.WARN_PLAYER_REVERSE, clock.warnings().get(0).code());
+                // THE CLOCK RUNS ON MEANWHILE, BACK AT 2x UNTIL IT IS LIVE AND FORWARD AT 1x FROM THERE
+                final long at = clock.time();
+                final long tookMs = (System.nanoTime() - started) / 1_000_000L + 1L;
+                assertTrue(at >= 50_000L - 2L * tookMs && at <= 50_000L + tookMs, () -> "it stays where it was, at " + at + " after " + tookMs);
+                assertFalse(clock.speed(-1f), "nothing live plays backwards");
+            } finally {
+                clock.release();
+            }
+        }
+
+        @Test
+        @DisplayName("A follower ages a snapshot in its direction, inside the media")
+        void authorityTime() throws InterruptedException {
+            final ServerMediaPlayer mirror = new ServerMediaPlayer();
+            try {
+                mirror.sync(new MediaPlayer.PlayerState(1, Status.PLAYING, 200L, 1_000L, -10f, false, false));
+                Thread.sleep(60L);
+                assertEquals(0L, mirror.authorityTime(), "without repeat it stays at 0");
+                mirror.sync(new MediaPlayer.PlayerState(2, Status.PLAYING, 200L, 100_000L, -10f, true, false));
+                Thread.sleep(60L);
+                assertTrue(mirror.authorityTime() > 90_000L, () -> "with repeat it goes on from the end, at " + mirror.authorityTime());
+                assertTrue(PlayerWait.awaitCondition(() -> mirror.speed() == -10f, 3_000L), "a session has no range");
+            } finally {
+                mirror.release();
+            }
+        }
     }
 }

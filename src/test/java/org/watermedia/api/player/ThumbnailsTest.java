@@ -9,15 +9,14 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
+import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.Container;
 import org.watermedia.api.codecs.Demuxer;
 import org.watermedia.api.codecs.Frame;
-import org.watermedia.api.codecs.LegacyEncoder;
 import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.Muldex;
+import org.watermedia.api.codecs.Muxer;
 import org.watermedia.api.codecs.Packet;
-import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.codecs.png.PngDemuxer;
 import org.watermedia.api.platform.Platform;
 import org.watermedia.api.platform.Platform.Quality;
@@ -90,11 +89,12 @@ public class ThumbnailsTest {
         this.whitelistSites = WaterMediaConfig.player.whitelist.sites;
         if (clip != null) return;
         final Path file = file(".webm");
-        try (final LegacyEncoder writer = CodecsAPI.encoder(Container.WEBM, file, new LegacyEncoder.Video(VideoCodec.VP9, 1_280, 720, PixelFormat.BGRA, FPS), null)) {
+        try (final Muxer writer = CodecsAPI.muxer(Muldex.WEBM, file)) {
+            writer.video(1_280, 720, FPS, Codec.VP9);
             for (int f = 0; f < 20 * FPS; f++) {
                 final ByteBuffer frame = ByteBuffer.allocateDirect(1_280 * 720 * 4);
                 while (frame.hasRemaining()) frame.putInt(f < FPS ? 0x000000FF : 0xFFFFFFFF);
-                writer.video(frame.flip(), f * 1_000_000L / FPS);
+                writer.frame(Frame.of(frame.flip(), 1_280, 720, PixelFormat.BGRA));
             }
         }
         clip = Files.readAllBytes(file);
@@ -239,7 +239,7 @@ public class ThumbnailsTest {
         @DisplayName("A video recorded on its side comes upright")
         void rotated() throws Exception {
             final Path plain = file(".mp4");
-            Fixtures.clip(plain, Container.MP4, VideoCodec.H264, null, 320, 160, 10, 1);
+            Fixtures.clip(plain, Muldex.MP4, Codec.H264, null, 320, 160, 10, 1);
             final Frame upright = picture(loaded(plain.toUri()).source(0).thumbnail());
             assertEquals("320x160", upright.width() + "x" + upright.height(), "a small one is not enlarged");
             // FFMPEG WRITES 90 AS THE MATRIX OF A CLOCKWISE QUARTER, WHICH TAKES THE PIXEL (x, y) TO (159 - y, x). THE OTHER WAY IT GOES TO (y, 319 - x)
@@ -257,7 +257,7 @@ public class ThumbnailsTest {
         @DisplayName("A video wider than 16:9 fits by its width")
         void wide() throws Exception {
             final Path file = file(".mp4");
-            Fixtures.clip(file, Container.MP4, VideoCodec.H264, null, 1_280, 320, 10, 1);
+            Fixtures.clip(file, Muldex.MP4, Codec.H264, null, 1_280, 320, 10, 1);
             final Frame frame = picture(loaded(file.toUri()).source(0).thumbnail());
             assertEquals("640x160", frame.width() + "x" + frame.height());
         }

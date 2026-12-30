@@ -4,14 +4,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.Container;
-import org.watermedia.api.codecs.LegacyEncoder;
-import org.watermedia.api.codecs.VideoCodec;
+import org.watermedia.api.codecs.Encoding;
+import org.watermedia.api.codecs.Frame;
+import org.watermedia.api.codecs.Muldex;
+import org.watermedia.api.codecs.Muxer;
+import org.watermedia.api.player.MediaPlayer.Status;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.Colorimetry.Matrix;
 import org.watermedia.api.util.Colorimetry.Transfer;
-import org.watermedia.api.player.MediaPlayer.Status;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.MediaBootstrap;
@@ -166,11 +168,12 @@ public class ColorimetryTest {
             final int r = 230, g = 20, b = 230;
             final ByteArrayOutputStream out = new ByteArrayOutputStream();
             // 256x160 IS SD, SO ONLY THE TAG MAKES IT BT.709, AND LARGE ENOUGH FOR HARDWARE VP9 DECODERS (128 PX MINIMUM)
-            try (final LegacyEncoder writer = CodecsAPI.encoder(Container.WEBM, out, new LegacyEncoder.Video(VideoCodec.VP9, 256, 160, PixelFormat.BGRA, 30, 100, 0), null)) {
+            try (final Muxer writer = CodecsAPI.muxer(Muldex.WEBM, Encoding.DEFAULT.quality(100), out)) {
+                writer.video(256, 160, 30f, Codec.VP9);
                 final ByteBuffer frame = ByteBuffer.allocateDirect(256 * 160 * 4);
                 for (int i = 0; i < 256 * 160; i++) frame.put((byte) b).put((byte) g).put((byte) r).put((byte) 0xFF);
                 frame.flip();
-                for (int f = 0; f < 10; f++) writer.video(frame, f * 1_000_000L / 30);
+                for (int f = 0; f < 10; f++) writer.frame(Frame.of(frame, 256, 160, PixelFormat.BGRA));
             }
             final Path file = directory.resolve("color.webm");
             Files.write(file, out.toByteArray());

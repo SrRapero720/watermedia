@@ -67,6 +67,9 @@ import static org.watermedia.WaterMedia.LOGGER;
  * changes on the fly; static images and preloaded texture sets (Modes 1-2) apply the target
  * at preparation time.
  * <p>
+ * Backwards the textures are walked the other way, and the streaming mode shows spans of frames its own thread decoded
+ * forward and kept, from the last to the first. An animation of unknown length has no end to start from and plays forward.
+ * <p>
  * A clock of the host drives the three modes: a still takes the pause from it, the textures its time each time they
  * are drawn, and the streaming loop seeks and drops frames to stay on it.
  */
@@ -81,6 +84,9 @@ public final class TxMediaPlayer extends MediaPlayer {
     private static final int POOL_SPARE = 2;
     private static final long PREFETCH_BUDGET_BYTES = 64L * 1_024 * 1_024;
     private static final long PREFETCH_SAFETY_MARGIN_MS = 2L;
+    // BACKWARDS: THE FRAMES DECODED AND THE ONES WAITING TO SHOW TAKE THESE BYTES EACH, AND NO MORE THAN THESE FRAMES
+    private static final long REWIND_BUDGET_BYTES = 64L * 1_024 * 1_024;
+    private static final int REWIND_MAX = 256;
     // ENGINES CONSUME OR DROP A SUBMITTED FRAME BEFORE THE SECOND SUBSEQUENT upload() RETURNS,
     // SO ONLY THE LAST TWO SUBMITTED BUFFERS MUST STAY UNTOUCHED.
     private static final int IN_FLIGHT_KEEP = 2;
@@ -182,12 +188,15 @@ public final class TxMediaPlayer extends MediaPlayer {
     private Correction correction;
     private boolean aligned;
     private volatile boolean governed;
+    private volatile boolean outside; // IT IS OUT OF THE ANIMATION, WHOSE TIME STANDS AT AN END
 
     // FRAME POOL: THE FRAMES CYCLE THROUGH QUEUE, UPLOAD AND SPARES INSTEAD OF BEING ALLOCATED, AND ONE THAT COMES BACK SOON ONLY TAKES WHAT CHANGED
     // SINCE (Demuxer.frame(Frame)). THE LAST IN_FLIGHT_KEEP UPLOADED ONES ARE HELD BACK TO HONOR THE ENGINE'S ASYNC CONSUMPTION CONTRACT
     private final ArrayDeque<Frame> spares = new ArrayDeque<>();
     private final ArrayDeque<Frame> inFlight = new ArrayDeque<>(IN_FLIGHT_KEEP + 1);
-    private int bufferByteSize;
+    private volatile int bufferByteSize;
+    private volatile int spareMax = PREFETCH_MAX + POOL_SPARE;
+    private Rewind rewind; // WHAT DECODES WHILE THE STREAM PLAYS BACKWARDS, ELSE null. IT OWNS THE SOURCE, full, scaler AND THE TARGET SIZE MEANWHILE
     // A scale/LOD TARGET: THE FRAME AT ITS NATIVE SIZE AND WHAT SHRINKS IT, REBUILT WHEN THE TARGET CHANGES
     private Frame full;
     private boolean shrunk; // THE SOURCE ALREADY DELIVERS THE TARGET SIZE, WHICH STAYS FOR A SET OF TEXTURES
@@ -463,7 +472,24 @@ public final class TxMediaPlayer extends MediaPlayer {
         // RESOLVE THE CALL BEFORE TAKING THE CLOCK: THE RENDER THREAD TAKES THIS SAME LOCK ON EVERY DRAW TO READ THE PASSIVE CLOCK
         final float old = this.speed();
         if (!super.speed(speed)) return false;
-        if (this.host() != null) return true; // ADOPTED WHEN THE CLOCK IS READ AGAIN
+        if (this.host() == null) this.changed(old); // THE ONE OF A HOST IS ADOPTED WHEN IT IS READ AGAIN
+        return true;
+    }
+
+    // INTERNAL API
+    @Override
+    boolean reversible() { return !this.loaded || this.canSeek(); }
+
+    @Override
+    boolean adopt(final float speed) {
+        final float old = this.speed();
+        if (!super.adopt(speed)) return false;
+        if (old != speed) this.changed(old);
+        return true;
+    }
+
+    // GOES ON FROM WHERE THE CLOCK IS WITH THE NEW SPEED
+    private void changed(final float old) {
         synchronized (this.clock) {
             // CLOSE THE CLOCK SEGMENT AT THE OUTGOING RATE: THE ELAPSED TIME RAN AT
             // `old`, SO SCALING IT BY THE NEW RATE WOULD JUMP THE MEDIA TIME
@@ -475,10 +501,8 @@ public final class TxMediaPlayer extends MediaPlayer {
         }
         // WAKE THE STREAMING LOOP SO A LIVE SPEED CHANGE RESCALES THE CURRENT FRAME DELAY (MODE 3)
         this.wake();
-        return true;
     }
 
-    // INTERNAL API
     // LAUNCHES A PREPARE PASS, TEARING DOWN THE ONE IN FLIGHT. THE PAUSE INTENT AND THE INITIAL SEEK
     // ARE SEEDED HERE ONLY, NEVER FROM A LEFTOVER TRIGGER OF A PRIOR SESSION
     @Override
@@ -536,6 +560,7 @@ public final class TxMediaPlayer extends MediaPlayer {
     @Override
     void clockChanged() {
         synchronized (this.clock) {
+            this.outside = false;
             this.wallBase = nowMs();
         }
         this.wake();
@@ -552,6 +577,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         final long duration = this.knownDuration;
         if (duration <= 0L) return;
         synchronized (this.clock) {
+            this.outside = reading.outside(duration, this.repeat() && !this.staticTimed);
             this.clockBase = reading.at(0L, duration, this.repeat() && !this.staticTimed);
             this.wallBase = nowMs();
         }
@@ -661,6 +687,8 @@ public final class TxMediaPlayer extends MediaPlayer {
                 }
             }
             this.animated = frames > 1;
+            // A STILL DOES NOT PLAY BACKWARDS, NOR DOES WHAT HAS NO KNOWN END TO START FROM. TEXTURES ALWAYS FIND THEIRS
+            if (this.speed() < 0f && this.host() == null && (!this.animated || startAt < 0L && this.knownDuration <= 0L && !this.shouldUseFrameTextures(frames))) this.unreverse();
             if (!this.gfx.format(this.pixelFormat, this.outWidth, this.outHeight))
                 throw new IOException(DataTool.errCode(WaterMedia.ERR_TXPLAYER_TEXTURE_REFUSED) + "Failed to create the frame texture due to graphics engine refusal: " + this.pixelFormat + " " + this.outWidth + "x" + this.outHeight);
             this.uploadWidth = this.outWidth;
@@ -690,6 +718,7 @@ public final class TxMediaPlayer extends MediaPlayer {
             // MODE 3: STREAMING DECODE, HANDING THE SOURCE OFF TO THE LIFECYCLE THREAD; THE LOOP CONSUMES
             // THE RESTART POSITION AS ITS FIRST SEEK
             if (startAt >= 0) this.seekTarget = startAt;
+            else if (this.speed() < 0f && this.host() == null && this.knownDuration > 0L) this.seekTarget = this.knownDuration - 1L;
             final Demuxer streaming = demuxer;
             demuxer = null;
             handedOff = true;
@@ -828,7 +857,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         this.currentFrameIndex = 0;
         this.currentDelayMs = delays[0];
         synchronized (this.clock) {
-            this.clockBase = startAt >= 0 ? Math.min(startAt, total - 1L) : 0L;
+            this.clockBase = startAt >= 0 ? Math.min(startAt, total - 1L) : this.speed() < 0f ? total : 0L;
             this.wallBase = nowMs();
         }
         this.texDelays = delays;
@@ -848,18 +877,21 @@ public final class TxMediaPlayer extends MediaPlayer {
         synchronized (this.clock) {
             final long duration = Math.max(1L, this.knownDuration);
             long t = this.clockBase;
-            if (this.status == Status.PLAYING) t += (long) ((nowMs() - this.wallBase) * this.speed());
-            if (t < duration) return t;
+            if (this.status == Status.PLAYING && !this.outside) t += (long) ((nowMs() - this.wallBase) * this.speed());
+            // BACKWARDS THE END IS WHERE IT STARTS FROM AND 0 WHERE IT ENDS
+            final boolean backwards = this.speed() < 0f;
+            if (backwards ? t >= 0L : t < duration) return Math.min(t, duration);
             // A TIMED STILL NEVER LOOPS: ITS WINDOW ENDS THE DISPLAY REGARDLESS OF repeat()
             if (this.repeat() && !this.staticTimed) {
-                t %= duration;
+                t = Math.floorMod(t, duration);
                 this.clockBase = t;
                 this.wallBase = nowMs();
                 return t;
             }
             // A CLOCK OF THE HOST NEVER ENDS THE DISPLAY: THE LAST FRAME STAYS UNTIL IT GOES BACK
-            if (this.host() != null) return duration;
-            this.clockBase = duration;
+            final long end = backwards ? 0L : duration;
+            if (this.host() != null) return end;
+            this.clockBase = end;
             this.wallBase = nowMs();
             synchronized (this.signals) {
                 if (this.status == Status.PLAYING) {
@@ -867,7 +899,7 @@ public final class TxMediaPlayer extends MediaPlayer {
                     this.queueStatus(Status.PLAYING, Status.ENDED);
                 }
             }
-            result = duration;
+            result = end;
         }
         // HEARD OUTSIDE THE clock LOCK SO A LISTENER RE-ENTERING THE PLAYER CANNOT DEADLOCK
         this.deliverStatus();
@@ -899,9 +931,15 @@ public final class TxMediaPlayer extends MediaPlayer {
         try {
             this.publish(Status.BUFFERING, serial);
             this.clearBuffers();
-            final Frame first = this.next(demuxer);
-            if (first == null) throw new IOException(DataTool.errCode(WaterMedia.ERR_TXPLAYER_STREAM_NO_FRAMES) + "Failed to decode the image due to no frames: " + this.source);
-            this.show(first, 0L);
+            // A RUN THAT STARTS BACKWARDS SHOWS ITS FIRST FRAME ONLY WHEN IT GETS THERE
+            final long startMs = this.speed() < 0f && this.host() == null ? this.seekTarget : -1L;
+            final Frame first = startMs >= 0L ? null : this.next(demuxer);
+            if (startMs >= 0L) {
+                this.seekTarget = -1L;
+                this.showBack(open, startMs);
+                if (this.rewind.shown == 0L) throw new IOException(DataTool.errCode(WaterMedia.ERR_TXPLAYER_BACK_NO_FRAMES) + "Failed to decode the image backwards due to no frames: " + this.source);
+            } else if (first == null) throw new IOException(DataTool.errCode(WaterMedia.ERR_TXPLAYER_STREAM_NO_FRAMES) + "Failed to decode the image due to no frames: " + this.source);
+            if (first != null) this.show(first, 0L);
             this.loaded = true;
             this.playable = true;
             this.readerExhausted = false;
@@ -921,6 +959,7 @@ public final class TxMediaPlayer extends MediaPlayer {
                 this.fail(e, serial);
             }
         } finally {
+            this.turnForward(open);
             if (this.lifecycleSerial == serial) this.clearBuffers();
             IOTool.closeQuietly(open[0]);
         }
@@ -932,7 +971,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         while (!Thread.currentThread().isInterrupted()) {
             // HOT scale/LOD CHANGES: FRAMES DECODED FROM NOW ON SCALE TO THE NEW TARGET, FRAMES ALREADY QUEUED KEEP
             // THEIR SIZE AND DRAIN FIRST (upload RECONFIGURES THE ENGINE WHEN THE SIZE FLIPS)
-            this.applyTarget();
+            if (this.rewind == null) this.applyTarget();
 
             // STOP
             if (this.triggerStop) {
@@ -949,7 +988,9 @@ public final class TxMediaPlayer extends MediaPlayer {
                 this.triggerPause = false;
                 this.publish(Status.PAUSED, serial);
                 // TRIM SPARE FRAMES WHILE PAUSED, WHILE THE QUEUE AND THE IN-FLIGHT ONES STAY
-                this.spares.clear();
+                synchronized (this.spares) {
+                    this.spares.clear();
+                }
             }
             if (this.triggerResume) {
                 this.triggerResume = false;
@@ -965,12 +1006,28 @@ public final class TxMediaPlayer extends MediaPlayer {
                 this.triggerPrevFrame = false;
             }
 
+            // A CHANGE OF DIRECTION STAYS ON THE FRAME SHOWN, WHICH IS THE ONE OF THE CLOCK
+            final boolean backwards = this.rate() < 0f;
+            if (backwards != (this.rewind != null) && this.seekTarget < 0L) {
+                final long at = MathUtil.clamp(this.streamTime(), 0L, this.knownDuration > 0L ? this.knownDuration : Long.MAX_VALUE);
+                if (backwards) this.showBack(open, at);
+                else {
+                    this.turnForward(open);
+                    this.goTo(open, at);
+                }
+                this.moveClock(at);
+            }
+
             // SEEK BY DECODING FORWARD TO THE TARGET, FROM THE FIRST FRAME WHEN IT IS BEHIND
             final long target = this.seekTarget;
             if (target >= 0) {
                 this.seekTarget = -1L;
-                this.goTo(open, target);
-                if (this.governed) this.moveClock(target);
+                if (backwards) this.showBack(open, target);
+                else {
+                    this.turnForward(open);
+                    this.goTo(open, target);
+                }
+                if (this.governed || backwards) this.moveClock(target);
                 if (this.paused) { this.awaitSignal(this.pauseWaitMs()); continue; }
             }
 
@@ -978,14 +1035,22 @@ public final class TxMediaPlayer extends MediaPlayer {
             if (this.paused) {
                 if (this.triggerNextFrame) {
                     this.triggerNextFrame = false;
-                    final Frame next = this.pop(open[0]);
+                    final long after = this.time + Math.max(1L, this.currentDelayMs);
+                    if (this.rewind != null && (this.knownDuration <= 0L || after < this.knownDuration)) this.showBack(open, after);
+                    final Frame next = this.rewind != null ? null : this.pop(open[0]);
                     if (next != null) this.show(next, this.time + this.currentDelayMs);
                 }
                 if (this.triggerPrevFrame) {
                     this.triggerPrevFrame = false;
-                    if (this.time > 0L) this.goTo(open, this.time - 1L);
+                    if (this.time > 0L && this.rewind != null) this.showBack(open, this.time - 1L);
+                    else if (this.time > 0L) this.goTo(open, this.time - 1L);
                 }
                 this.awaitSignal(this.pauseWaitMs());
+                continue;
+            }
+
+            if (this.rewind != null) {
+                if (this.playBack(open, serial)) return;
                 continue;
             }
 
@@ -993,11 +1058,11 @@ public final class TxMediaPlayer extends MediaPlayer {
             // wake()) RESCALES THIS FRAME INSTEAD OF ONLY TAKING EFFECT NEXT FRAME. SEEK/PAUSE/STOP ALSO SIGNAL THE WAIT.
             final long advanced = this.time + Math.max(1L, this.currentDelayMs);
             this.fillQueueUntil(open[0], nowMs() + Math.max(1L, this.waitMs(advanced)));
-            for (long remaining; !Thread.currentThread().isInterrupted() && !this.signaled() && (remaining = this.waitMs(advanced)) > 0L;) {
+            for (long remaining; !Thread.currentThread().isInterrupted() && !this.signaled() && this.rate() > 0f && (remaining = this.waitMs(advanced)) > 0L;) {
                 this.awaitSignal(this.host() != null ? Math.min(remaining, HOST_POLL_MS) : remaining);
                 this.followHost();
             }
-            if (this.signaled()) continue; // RE-ENTER WITHOUT ADVANCING
+            if (this.signaled() || this.rate() < 0f) continue; // RE-ENTER WITHOUT ADVANCING
 
             // ADVANCE BY POPPING A QUEUED FRAME OR STALLING TO BUFFERING AND REFILLING
             Frame next = this.prefetchQueue.pollFirst();
@@ -1056,6 +1121,94 @@ public final class TxMediaPlayer extends MediaPlayer {
         }
     }
 
+    // ONE STEP OF THE STREAM BACKWARDS: THE FRAME BEFORE THE ONE SHOWN AS SOON AS THE CLOCK LEAVES THAT ONE. RETURNS WHETHER THE RUN ENDED
+    private boolean playBack(final Demuxer[] open, final int serial) throws InterruptedException, IOException {
+        final Rewind rewind = this.rewind;
+        FrameQueue.Slot<Frame> slot = rewind.peek();
+        if (slot == null && !rewind.over()) {
+            // DECODING FELL BEHIND: THE CLOCK OF THE PLAYER WAITS, THE ONE OF THE HOST DOES NOT
+            final long at = this.streamTime();
+            this.publish(Status.BUFFERING, serial);
+            this.moveClock(at);
+            while ((slot = rewind.peek()) == null && !rewind.over() && !this.signaled() && !Thread.currentThread().isInterrupted()) {
+                this.awaitSignal(HOST_POLL_MS);
+                this.followHost();
+            }
+            if (!this.governed) this.moveClock(at);
+            this.publish(this.paused ? Status.PAUSED : Status.PLAYING, serial);
+            if (this.signaled() || this.rate() > 0f) return false;
+        }
+        if (slot == null) {
+            // THE FIRST FRAME IS SHOWN: IT STAYS UNTIL THE CLOCK PASSES 0
+            for (long left; (left = this.streamTime()) > 0L && !this.signaled() && this.rate() < 0f && !Thread.currentThread().isInterrupted();) {
+                this.awaitSignal(Math.min((long) Math.ceil(left / (double) -this.rate()), this.host() != null ? HOST_POLL_MS : PAUSE_WAIT_MS));
+                this.followHost();
+            }
+            if (this.signaled() || this.rate() > 0f || Thread.currentThread().isInterrupted()) return false;
+            // WITHOUT A KNOWN END THERE IS NOWHERE TO JUMP TO
+            if (this.repeat() && this.knownDuration > 0L) {
+                final long at = Math.floorMod(this.streamTime(), this.knownDuration);
+                this.showBack(open, this.governed ? at : this.knownDuration - 1L);
+                this.moveClock(at == 0L ? this.knownDuration : at);
+                return false;
+            }
+            if (this.governed) {
+                // A CLOCK OF THE HOST NEVER ENDS THE ANIMATION: THE FIRST FRAME STAYS UNTIL IT GOES BACK (SEE followHost)
+                this.awaitSignal(HOST_POLL_MS);
+                return false;
+            }
+            this.time = 0L;
+            this.publish(Status.ENDED, serial);
+            return true;
+        }
+
+        // ITS LAST INSTANT IS THE FIRST ONE OF THE FRAME SHOWN, WHOSE TIME THE CLOCK HAS TO LEAVE
+        final long last = -slot.ptsMs();
+        for (long left; (left = this.streamTime() - last) > 0L && !this.signaled() && this.rate() < 0f && !Thread.currentThread().isInterrupted();) {
+            this.awaitSignal(Math.min((long) Math.ceil(left / (double) -this.rate()), this.host() != null ? HOST_POLL_MS : PAUSE_WAIT_MS));
+            this.followHost();
+        }
+        if (this.signaled() || this.rate() > 0f || Thread.currentThread().isInterrupted()) return false;
+        // A FRAME WHOSE WINDOW ALREADY PASSED IS DROPPED WHILE A LATER ONE IS READY
+        rewind.pass(this.streamTime());
+        for (FrameQueue.Slot<Frame> next; (next = rewind.peekNext()) != null && this.streamTime() <= -next.ptsMs(); slot = next) this.recycle(rewind.take().frame());
+        rewind.take();
+        this.show(slot.frame(), 1L - slot.ptsMs() - slot.durationMs());
+        rewind.shown++;
+        return false;
+    }
+
+    // SHOWS THE FRAME OF A TIME AND GOES ON BACKWARDS FROM IT
+    private void showBack(final Demuxer[] open, final long timeMs) throws IOException {
+        if (this.rewind == null) {
+            for (final Frame queued: this.prefetchQueue) this.recycle(queued);
+            this.prefetchQueue.clear();
+            this.rewind = new Rewind(open[0]);
+            this.rewind.thread.start();
+        }
+        final Rewind rewind = this.rewind;
+        rewind.go(timeMs);
+        FrameQueue.Slot<Frame> slot;
+        while ((slot = rewind.peek()) == null && !rewind.over() && !this.triggerStop && !Thread.currentThread().isInterrupted()) this.awaitWake();
+        rewind.check();
+        if (slot == null) return;
+        rewind.take();
+        this.show(slot.frame(), 1L - slot.ptsMs() - slot.durationMs());
+        rewind.shown++;
+        if (!this.governed) this.moveClock(timeMs);
+    }
+
+    // ENDS THE THREAD THAT DECODES BACKWARDS AND TAKES THE SOURCE BACK, WHICH IS LEFT NOBODY KNOWS WHERE: ONLY A SEEK GOES ON WITH IT
+    private void turnForward(final Demuxer[] open) {
+        final Rewind rewind = this.rewind;
+        if (rewind == null) return;
+        rewind.close();
+        open[0] = rewind.demuxer;
+        this.rewind = null;
+        this.spareMax = this.prefetchMax + POOL_SPARE;
+        this.readerExhausted = true;
+    }
+
     // KEEPS THE STREAM WHERE THE CLOCK OF THE HOST IS, WITHOUT ANY LOCK: IT DECIDES THE PAUSE, A JUMP PAST THE TOLERANCE IS A SEEK AND A SMALLER ONE
     // MOVES THE CLOCK OF THE PLAYER
     private void followHost() {
@@ -1064,7 +1217,7 @@ public final class TxMediaPlayer extends MediaPlayer {
             this.followed = host;
             this.correction = new Correction();
             this.aligned = false;
-            this.governed = false;
+            this.governed = this.outside = false;
         }
         if (host == null) return;
         final Reading reading = host.read();
@@ -1075,6 +1228,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         final boolean governs = duration > 0L && this.canSeek();
         if (governs && !this.governed) this.moveClock(this.streamTime());
         this.governed = governs;
+        this.outside = governs && reading.outside(duration, this.repeat());
         if (!governs || this.seekTarget >= 0L) return;
 
         final boolean repeat = this.repeat();
@@ -1089,8 +1243,8 @@ public final class TxMediaPlayer extends MediaPlayer {
             }
         }
         // PAST ITS LAST FRAME ONLY A SEEK HAS PICTURES AGAIN
-        final boolean lost = this.readerExhausted && this.prefetchQueue.isEmpty() && !repeat && local + away < this.time;
-        if (this.correction.correct(ahead -> reading.at(ahead, duration, repeat), loop, !held, lost) && !held) this.moveClock(local + away);
+        final boolean lost = this.rewind == null && this.readerExhausted && this.prefetchQueue.isEmpty() && !repeat && local + away < this.time;
+        if (this.correction.correct(ahead -> reading.at(ahead, duration, repeat), loop, !held, lost, held ? Math.max(1L, this.currentDelayMs) : 0L) && !held) this.moveClock(local + away);
     }
 
     // THE MEDIA TIME OF THE STREAM
@@ -1101,7 +1255,13 @@ public final class TxMediaPlayer extends MediaPlayer {
     }
 
     // THE TIME OF THE RUNNING SEGMENT. CALL IT UNDER clock
-    private long mediaTime() { return this.status == Status.PLAYING ? this.clockBase + (long) ((nowMs() - this.wallBase) * (double) this.speed()) : this.clockBase; }
+    private long mediaTime() { return this.status == Status.PLAYING && !this.outside ? this.clockBase + (long) ((nowMs() - this.wallBase) * (double) this.rate()) : this.clockBase; }
+
+    // HOW FAST THE STREAM RUNS: A CLOCK OF THE HOST THAT GOES BACK SAYS NOTHING TO AN ANIMATION WHOSE LENGTH NOBODY KNOWS YET, WHICH PLAYS FORWARD
+    private float rate() {
+        final float speed = this.speed();
+        return speed < 0f && this.host() != null && !this.governed ? 1.0f : speed;
+    }
 
     private void moveClock(final long timeMs) {
         synchronized (this.clock) {
@@ -1113,7 +1273,7 @@ public final class TxMediaPlayer extends MediaPlayer {
     // THE WALL TIME UNTIL THE CLOCK REACHES mediaMs, 0 ONCE THERE. ONE THAT RUNS BACKWARDS NEVER DOES AND IS ASKED AGAIN SOON
     private long waitMs(final long mediaMs) {
         final long left = mediaMs - this.streamTime();
-        final float speed = this.speed();
+        final float speed = this.rate();
         return left <= 0L ? 0L : speed <= 0f ? HOST_POLL_MS : (long) Math.ceil(left / (double) speed);
     }
 
@@ -1251,14 +1411,16 @@ public final class TxMediaPlayer extends MediaPlayer {
     private Frame next(final Demuxer demuxer) throws IOException {
         // THE LATEST SPARE HOLDS THE MOST RECENT FRAME, SO IT HAS THE LEAST TO TAKE
         Frame spare = null;
-        while (spare == null && !this.spares.isEmpty()) {
-            final Frame candidate = this.spares.pollLast();
-            if (candidate.pixels().remaining() == this.bufferByteSize) spare = candidate;
+        synchronized (this.spares) {
+            while (spare == null && !this.spares.isEmpty()) {
+                final Frame candidate = this.spares.pollLast();
+                if (candidate.pixels().remaining() == this.bufferByteSize) spare = candidate;
+            }
         }
         if (this.shrunk || this.outWidth == this.sourceWidth && this.outHeight == this.sourceHeight) {
             this.full = null;
             final Frame frame = spare == null ? demuxer.frame() : demuxer.frame(spare);
-            if (frame == null && spare != null) this.spares.offerLast(spare);
+            if (frame == null && spare != null) this.recycle(spare);
             if (frame == null || frame.pixels().isDirect()) return frame;
             // THE ENGINES TAKE DIRECT MEMORY AND A REGISTERED DECODER MAY NOT DELIVER IT
             final ByteBuffer pixels = ByteBuffer.allocateDirect(frame.pixels().remaining()).order(frame.pixels().order()).put(frame.pixels().duplicate()).flip();
@@ -1276,7 +1438,7 @@ public final class TxMediaPlayer extends MediaPlayer {
             }
             return this.scaler.frame(frame, spare == null ? null : spare.pixels());
         }
-        if (spare != null) this.spares.offerLast(spare);
+        if (spare != null) this.recycle(spare);
         return null;
     }
 
@@ -1311,6 +1473,17 @@ public final class TxMediaPlayer extends MediaPlayer {
         }
     }
 
+    // WAITS FOR THE THREAD THAT DECODES BACKWARDS, WHATEVER TRIGGER IS PENDING
+    private void awaitWake() {
+        synchronized (this.signals) {
+            try {
+                this.signals.wait(HOST_POLL_MS);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
     private void wake() {
         synchronized (this.signals) {
             this.signals.notifyAll();
@@ -1320,7 +1493,9 @@ public final class TxMediaPlayer extends MediaPlayer {
     // SHARED: FRAME POOL & GPU UPLOAD
     // RETURNS A FRAME TO THE POOL WITHOUT KEEPING MORE SPARES THAN THE PREFETCH BUDGET NEEDS.
     private void recycle(final Frame frame) {
-        if (frame.pixels().remaining() == this.bufferByteSize && this.spares.size() < this.prefetchMax + POOL_SPARE) this.spares.offerLast(frame);
+        synchronized (this.spares) {
+            if (frame.pixels().remaining() == this.bufferByteSize && this.spares.size() < this.spareMax) this.spares.offerLast(frame);
+        }
     }
 
     // PUSHES A FRAME TO THE GPU AND HOLDS BACK THE LAST IN_FLIGHT_KEEP SUBMISSIONS. IMAGE DECODERS
@@ -1362,6 +1537,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         final int cap = (int) MathUtil.clamp(PREFETCH_BUDGET_BYTES / bytesPerFrame, 1L, PREFETCH_MAX);
         this.prefetchMax = cap;
         this.prefetchRefill = Math.min(PREFETCH_REFILL, cap);
+        if (this.rewind == null) this.spareMax = cap + POOL_SPARE;
     }
 
     // SHARED: STATE RESET
@@ -1390,7 +1566,7 @@ public final class TxMediaPlayer extends MediaPlayer {
         // staticTimed IS RE-DERIVED AT LOAD (showStatic); displayTimeMs IS USER CONFIG AND PERSISTS
         this.staticTimed = false;
         this.lifecycleThread = null;
-        this.governed = false;
+        this.governed = this.outside = false;
         this.shrunk = false;
     }
 
@@ -1402,6 +1578,156 @@ public final class TxMediaPlayer extends MediaPlayer {
         this.full = null;
         if (this.scaler != null) this.scaler.close();
         this.scaler = null;
+    }
+
+    // NESTED TYPES
+    // DECODES AN ANIMATION BACKWARDS ON A THREAD OF ITS OWN: THE FRAMES BEFORE A TIME, FORWARD FROM THE KEYFRAME BEFORE THEM, OF WHICH THE LAST ONES THAT FIT STAY
+    // AND GO OUT FROM THE LAST TO THE FIRST, WITH THEIR TIME NEGATED AS IN Pipeline, AND THEN THE ONES BEFORE THOSE WHILE THEY SHOW
+    private final class Rewind {
+        private final FrameQueue<Frame> frames = new FrameQueue<>(1);
+        private final Thread thread = STREAM_THREADS.newThread(this::run);
+        private Demuxer demuxer; // ANOTHER ONE WHEN THE SOURCE CANNOT SEEK
+        // WRITTEN UNDER this
+        private volatile int generation;
+        private volatile boolean closed;
+        private long fromMs;
+        private long averageMs = 40L;       // WHAT A FRAME LASTS, FOR HOW FAR BACK A PART STARTS
+        private volatile int done = -1;     // THE GENERATION WHOSE FIRST FRAME IS OUT
+        private volatile long passedMs;     // WHERE THE CLOCK IS: WHAT COMES AFTER IT IS NOT KEPT
+        private volatile Throwable failure;
+        private long shown;                 // FRAMES SHOWN, OF THE LIFECYCLE THREAD ONLY
+
+        private Rewind(final Demuxer demuxer) { this.demuxer = demuxer; }
+
+        // FROM THE LIFECYCLE THREAD
+        // STARTS OVER WITH THE FRAME OF timeMs
+        private void go(final long timeMs) {
+            synchronized (this) {
+                this.generation++;
+                this.fromMs = timeMs;
+                this.passedMs = timeMs;
+                this.notifyAll();
+            }
+            for (FrameQueue.Slot<Frame> slot; (slot = this.frames.peek()) != null;) {
+                if (slot.generation() == this.generation) return;
+                this.frames.next();
+                TxMediaPlayer.this.recycle(slot.frame());
+            }
+        }
+
+        private FrameQueue.Slot<Frame> peek() {
+            FrameQueue.Slot<Frame> slot;
+            while ((slot = this.frames.peek()) != null && slot.generation() != this.generation) this.frames.next();
+            return slot;
+        }
+
+        private FrameQueue.Slot<Frame> peekNext() { return this.frames.peekNext(); }
+
+        private FrameQueue.Slot<Frame> take() {
+            final FrameQueue.Slot<Frame> slot = this.frames.peek();
+            this.frames.next();
+            return slot;
+        }
+
+        private void pass(final long timeMs) { this.passedMs = timeMs; }
+
+        // WHETHER NOTHING COMES BEHIND WHAT IS QUEUED
+        private boolean over() { return this.done == this.generation || this.failure != null; }
+
+        private void check() throws IOException {
+            if (this.failure instanceof final IOException io) throw io;
+            if (this.failure instanceof final RuntimeException runtime) throw runtime;
+        }
+
+        // ENDS THE THREAD AND WAITS FOR IT
+        private void close() {
+            synchronized (this) {
+                this.closed = true;
+                this.notifyAll();
+            }
+            this.frames.abort();
+            this.thread.interrupt();
+            final boolean interrupted = Thread.interrupted();
+            ThreadTool.join(this.thread);
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+
+        private void run() {
+            try {
+                while (true) {
+                    final int generation;
+                    long untilMs;
+                    synchronized (this) {
+                        while (!this.closed && this.done == this.generation) this.wait();
+                        if (this.closed) return;
+                        generation = this.generation;
+                        untilMs = this.fromMs + 1L;
+                    }
+                    long shownMs = -1L; // WHERE THE FRAME GIVEN LAST STARTS
+                    while (untilMs > 0L && generation == this.generation && !this.closed) {
+                        TxMediaPlayer.this.applyTarget();
+                        final int room = (int) MathUtil.clamp(REWIND_BUDGET_BYTES / Math.max(1, TxMediaPlayer.this.bufferByteSize), 2L, REWIND_MAX);
+                        TxMediaPlayer.this.spareMax = room + POOL_SPARE;
+                        final ArrayDeque<FrameQueue.Slot<Frame>> held = this.decode(untilMs, room, generation);
+                        if (held.isEmpty()) break;
+                        untilMs = held.peekFirst().ptsMs();
+                        for (FrameQueue.Slot<Frame> slot; (slot = held.pollLast()) != null;) {
+                            final long lengthMs = shownMs > slot.ptsMs() ? shownMs - slot.ptsMs() : slot.durationMs();
+                            shownMs = slot.ptsMs();
+                            if (!this.frames.put(slot.frame(), 1L - slot.ptsMs() - lengthMs, lengthMs, generation, room)) return;
+                            TxMediaPlayer.this.wake();
+                        }
+                    }
+                    this.done = generation;
+                    TxMediaPlayer.this.wake();
+                }
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (final IOException | RuntimeException e) {
+                if (!this.closed) this.failure = e;
+                TxMediaPlayer.this.wake();
+            }
+        }
+
+        // THE LAST room FRAMES THAT START BEFORE untilMs, IN ORDER
+        private ArrayDeque<FrameQueue.Slot<Frame>> decode(final long untilMs, final int room, final int generation) throws IOException, InterruptedException {
+            final ArrayDeque<FrameQueue.Slot<Frame>> held = new ArrayDeque<>();
+            // A SEEK DROPS WHAT COMES BEFORE ITS TARGET, SO IT GOES TO WHERE THE PART SHOULD START, OR FURTHER BACK WHEN THE LENGTH OF THE SOURCE WAS WRONG
+            for (long back = room * this.averageMs; held.isEmpty() && generation == this.generation && !this.closed; back *= 4L) {
+                final long sinceMs = Math.max(0L, untilMs - back);
+                final boolean sought = this.demuxer.seek(sinceMs);
+                if (!sought) this.demuxer = TxMediaPlayer.this.reopen(this.demuxer);
+                this.collect(held, untilMs, room, generation);
+                if (sinceMs == 0L || !sought) break;
+            }
+            if (!held.isEmpty()) this.averageMs = Math.max(1L, (held.peekLast().ptsMs() + held.peekLast().durationMs() - held.peekFirst().ptsMs()) / held.size());
+            // WHAT A CLOCK OF THE HOST LEFT BEHIND MEANWHILE IS NOT WORTH A PLACE
+            while (held.size() > 1 && held.peekLast().ptsMs() > this.passedMs) TxMediaPlayer.this.recycle(held.pollLast().frame());
+            return held;
+        }
+
+        private void collect(final ArrayDeque<FrameQueue.Slot<Frame>> held, final long untilMs, final int room, final int generation) throws IOException, InterruptedException {
+            long startMs = -1L;
+            while (generation == this.generation && !this.closed) {
+                final Frame frame;
+                DECODE_PERMITS.acquire();
+                try {
+                    frame = TxMediaPlayer.this.next(this.demuxer);
+                } finally {
+                    DECODE_PERMITS.release();
+                }
+                if (frame == null) break;
+                if (startMs < 0L) startMs = frame.timeMs() == Frame.NO_TIME ? 0L : frame.timeMs();
+                final long lengthMs = Math.max(1L, frame.durationMs());
+                if (startMs >= untilMs) {
+                    TxMediaPlayer.this.recycle(frame);
+                    break;
+                }
+                held.addLast(new FrameQueue.Slot<>(frame, startMs, lengthMs, generation));
+                if (held.size() > room) TxMediaPlayer.this.recycle(held.pollFirst().frame());
+                startMs += lengthMs;
+            }
+        }
     }
 
     // UTILITY

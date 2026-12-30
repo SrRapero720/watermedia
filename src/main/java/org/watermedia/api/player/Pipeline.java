@@ -18,11 +18,13 @@ import org.watermedia.api.codecs.common.Registry;
 import org.watermedia.api.codecs.ffmpeg.FFAbort;
 import org.watermedia.api.codecs.ffmpeg.FFDecoder;
 import org.watermedia.api.codecs.ffmpeg.FFDemuxer;
+import org.watermedia.api.codecs.ffmpeg.FFPacket;
 import org.watermedia.api.codecs.ffmpeg.FFSource;
 import org.watermedia.api.codecs.ffmpeg.FFTrack;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.NetRequest;
+import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.SampleType;
 import org.watermedia.api.util.Track;
 import org.watermedia.api.util.Warning;
@@ -42,19 +44,26 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.MissingResourceException;
 import java.util.concurrent.ThreadFactory;
+import java.util.stream.LongStream;
 
 import static org.watermedia.WaterMedia.LOGGER;
 
 // WHAT ONE RUN OF FFMediaPlayer READS AND DECODES, ON THREADS OF ITS OWN: A READER PER INPUT (THE MAIN ONE AND A SEPARATE AUDIO TRACK) AND A DECODER
 // PER TRACK, WITH QUEUES BETWEEN THEM. THE PLAYER CONSUMES THE FRAMES FROM ONE THREAD AND CLOSES IT. NOTHING HERE KNOWS THE CLOCK: THE PLAYER SAYS WHERE
 // TO SEEK, WHAT IS TOO OLD TO MATTER (THE FLOOR) AND WHEN TO REST
+// BACKWARDS THE FRAMES COME OUT WITH THEIR TIME NEGATED, SO THEY GROW THE WAY THEY PLAY: ONE THAT LASTS FROM a TO b IN THE MEDIA PLAYS FROM 1 - b TO
+// 1 - a. A CODEC ONLY GOES FORWARD, SO A READER TAKES THE SPAN OF PACKETS BEFORE THE LAST ONE, FROM A KEYFRAME, AND ITS DECODER THREAD GIVES ITS FRAMES
+// FROM THE LAST TO THE FIRST WHILE THE PLAYER SHOWS THE ONES AFTER THEM
 final class Pipeline {
     private static final Marker IT = MarkerManager.getMarker(Pipeline.class.getSimpleName());
     // OWNED WORKERS NAMED BY THE PLAYER'S GROUP, FFThread-<PLAYER>-<ROLE>
@@ -75,6 +84,19 @@ final class Pipeline {
     private static final long COVER_MARGIN_MS = 500L;
     private static final long RUSH_LATE_MS = 250L;
     private static final long FRAME_MS = 1_000L / 30L;
+
+    // BACKWARDS: WHERE A RUN THAT STARTS FROM THE END IS SENT, THE LEAST MEDIA A SPAN TAKES (WHOLE SECONDS, WHERE RAW SOUND LANDS ON AN EXACT SAMPLE), HOW FAR
+    // BEHIND ITS SIBLING A TRACK IS STILL WAITED FOR AND THE MOST PACKETS OF ONE. THE PICTURES DECODED AND QUEUED TAKE THESE BYTES EACH, AND A DECODER THAT
+    // CANNOT KEEP UP GIVES ONE OF EVERY FEW. SOUND DECODES IN PARTS, FROM A LITTLE BEFORE EACH SO THE CODEC SETTLES AND THEY JOIN WITHOUT A CLICK
+    static final long END = Long.MAX_VALUE;
+    private static final long SPAN_MS = 2_000L;
+    private static final long SPAN_LAG_MS = 3_000L;
+    private static final long SPAN_BYTES = 64L * 1_024 * 1_024;
+    private static final long KEPT_BYTES = 128L * 1_024 * 1_024;
+    private static final int MAX_STEP = 8;
+    private static final int MAX_PATIENCE = 32;
+    private static final long SOUND_PART_MS = 2_000L;
+    private static final long SOUND_MARGIN_MS = 250L;
 
     private static final int HEAD_BYTES = 64 * 1_024; // ENOUGH TO FIND THE SIGNATURE OF A REGISTERED FORMAT
 
@@ -121,6 +143,7 @@ final class Pipeline {
     private volatile int generation;
     private volatile long seekMs;
     private volatile long floorMs = NONE;
+    private volatile boolean backward; // THIS GENERATION PLAYS BACKWARDS, SO ITS FLOOR IS A NEGATED TIME
     private volatile boolean held;
     // A CLOCK TOO FAST TO FOLLOW: WHERE IT IS WHILE THE PICTURE LEAPS BETWEEN KEYFRAMES AND WHILE THE SOUND IS SKIPPED WITHOUT DECODING IT, ELSE NONE
     private volatile long rushMs = NONE;
@@ -131,6 +154,19 @@ final class Pipeline {
     private volatile int audioDone = -1;
     private volatile long videoDecoded;
 
+    // BACKWARDS: WHAT KEEPS THE PICTURES, WHETHER A DECODER WORKS ON A SPAN IT TOOK FROM ITS QUEUE, AND ITS STATE, WHICH ONLY ITS OWN THREAD USES
+    private final FramePool pool = new FramePool();
+    private volatile boolean videoBusy, audioBusy;
+    private int keptBytes;               // OF ONE PICTURE
+    private int step = 1;                // ONE OF HOW MANY PICTURES IS KEPT
+    private int punctual;                // PARTS IN A ROW THAT CAME ON TIME, -1 AFTER A LATE ONE
+    private int patience = 1;            // HOW MANY OF THEM BRING TWICE THE PICTURES BACK
+    private boolean hurried;             // PARTS COME LATE UNLESS THEY START AHEAD OF THE CLOCK
+    private double packetMs;             // HOW FAR THE CLOCK GOES WHILE A PACKET DECODES
+    private long shownMs = NONE;         // WHERE THE PICTURE GIVEN LAST STARTS
+    private long cutMs = NONE;           // WHERE THE SOUND GIVEN LAST STARTS, AND ITS EXACT SAMPLE
+    private long cutSample;
+
     // STATE
     private volatile boolean aborted;
     private boolean closed;
@@ -139,6 +175,7 @@ final class Pipeline {
     // ANOMALY LATCHES: EACH REPEATABLE ANOMALY IS LOGGED ONCE PER RUN
     private boolean videoWarned;
     private boolean audioWarned;
+    private boolean spanWarned;
 
     // NOTHING OPENS UNTIL start(). A null audio PLAYS NONE
     Pipeline(final String group, final URI uri, final HttpHeaders headers, final boolean video, final AudioChoice audio, final Host host) {
@@ -157,11 +194,12 @@ final class Pipeline {
     }
 
     // SENDS EVERY TRACK TO targetMs AS A NEW GENERATION AND RETURNS IT. A PRECISE SEEK DROPS WHAT PLAYS BEFORE THE TARGET AS IT DECODES, ANY OTHER STARTS
-    // WHERE EACH INPUT LANDS. FROM ANY THREAD, AND BEFORE start() FOR THE POSITION THE RUN OPENS AT
-    int seek(final long targetMs, final boolean precise) {
+    // WHERE EACH INPUT LANDS. ONE THAT PLAYS BACKWARDS FROM THERE IS ALWAYS PRECISE. FROM ANY THREAD, AND BEFORE start() FOR THE POSITION THE RUN OPENS AT
+    int seek(final long targetMs, final boolean precise, final boolean backward) {
         synchronized (this.control) {
             this.seekMs = targetMs;
-            this.floorMs = precise ? targetMs : NONE;
+            this.backward = backward;
+            this.floorMs = backward ? targetMs == END ? NONE : -targetMs : precise ? targetMs : NONE;
             this.rushMs = NONE;
             this.leapt = false;
             this.generation++;
@@ -170,6 +208,15 @@ final class Pipeline {
             if (this.track.live && this.track.abort != null) this.track.abort.interrupt();
             this.control.notifyAll();
             return this.generation;
+        }
+    }
+
+    // TURNS A RUN THAT WAS TO PLAY BACKWARDS FORWARD, FROM Host.opened, WHEN THE SOURCE CANNOT
+    void forward() {
+        synchronized (this.control) {
+            this.backward = false;
+            if (this.seekMs == END) this.seekMs = 0L;
+            this.floorMs = this.seekMs > 0L ? this.seekMs : NONE;
         }
     }
 
@@ -241,6 +288,7 @@ final class Pipeline {
         this.stop();
         this.videoFrames.free();
         this.audioFrames.free();
+        this.pool.close();
         IOTool.closeQuietly(this.videoDecoder);
         IOTool.closeQuietly(this.audioDecoder);
         IOTool.closeQuietly(this.resampler);
@@ -262,18 +310,20 @@ final class Pipeline {
     boolean hls() { return this.open && this.hls; }
     URI uri() { return this.uri; }
     int generation() { return this.generation; }
+    boolean backward() { return this.backward; }
 
     // EVERY AUDIO STREAM OF THE INPUTS IT OPENED, THE MAIN ONE'S FIRST, AND THE ONE THAT DECODES, OR null
     List<AudioStream> audioStreams() { return this.audioStreams; }
     AudioStream audioStream() { return this.audioStream; }
 
-    // THE MEDIA QUEUED AHEAD OF EACH DECODER, AT LEAST 1 WHILE A PACKET WAITS
-    long videoBuffered() { return this.videoPackets.durationMs(); }
-    long audioBuffered() { return this.audioPackets.durationMs(); }
+    // THE MEDIA QUEUED AHEAD OF EACH DECODER, AT LEAST 1 WHILE ANYTHING WAITS
+    long videoBuffered() { return Math.max(this.videoBusy ? 1L : 0L, this.videoPackets.durationMs()); }
+    long audioBuffered() { return Math.max(this.audioBusy ? 1L : 0L, this.audioPackets.durationMs()); }
 
-    // WHETHER A DECODER HAS ms OF MEDIA QUEUED, OR ALL IT CAN HAVE: UP TO THE END OF ITS INPUT OR UNTIL A BYTE LIMIT STOPS ITS READER
-    boolean videoHolds(final long ms) { return this.videoPackets.durationMs() >= ms || this.videoPackets.closed() || this.capped(this.main); }
-    boolean audioHolds(final long ms) { return this.audioPackets.durationMs() >= ms || this.audioPackets.closed() || this.capped(this.sound); }
+    // WHETHER A DECODER HAS ms OF MEDIA QUEUED, OR ALL IT CAN HAVE: UP TO THE END OF ITS INPUT OR UNTIL A BYTE LIMIT STOPS ITS READER.
+    // BACKWARDS A SPAN IS ALWAYS ENOUGH
+    boolean videoHolds(final long ms) { return this.backward || this.videoPackets.durationMs() >= ms || this.videoPackets.closed() || this.capped(this.main); }
+    boolean audioHolds(final long ms) { return this.backward || this.audioPackets.durationMs() >= ms || this.audioPackets.closed() || this.capped(this.sound); }
 
     // THE MEDIA QUEUED FOR THE TRACK THAT HAS THE LEAST, Long.MAX_VALUE WHEN NONE HAS MORE TO COME
     long buffered() {
@@ -298,6 +348,7 @@ final class Pipeline {
 
     // WHETHER EVERYTHING UP TO targetMs WAS ALREADY READ, SO A FLOOR THERE LANDS WITHOUT A SEEK
     boolean covers(final long targetMs) {
+        if (this.backward) return true; // THE READER AND THE DECODERS LEAP TO A FLOOR
         if (this.videoPackets.corrected() || this.audioPackets.corrected()) return false;
         // SATURATED: A TARGET NEAR Long.MAX_VALUE WOULD WRAP AND PASS FOR COVERED
         final long reach = targetMs > Long.MAX_VALUE - COVER_MARGIN_MS ? Long.MAX_VALUE : targetMs + COVER_MARGIN_MS;
@@ -371,11 +422,13 @@ final class Pipeline {
                 final boolean fed = eof || this.fed(input);
                 final int generation;
                 final long targetMs;
+                final boolean backward;
                 synchronized (this.control) {
                     if (this.aborted) break;
                     input.live = true; // FROM HERE ON A SEEK CUTS ITS I/O SHORT
                     generation = this.generation;
                     targetMs = this.seekMs;
+                    backward = this.backward;
                     if (generation == served && (this.held || fed)) {
                         this.control.wait(PARK_MS);
                         continue;
@@ -388,6 +441,12 @@ final class Pipeline {
                     served = generation;
                     if (first) this.videoPackets.flush();
                     if (input == this.sound) this.audioPackets.flush();
+                    if (backward) {
+                        // THE FIRST SPAN SEEKS BY ITSELF. WHAT STARTS AT THE TARGET STILL PLAYS
+                        input.videoUntilMs = input.audioUntilMs = targetMs == END ? END : targetMs + 1L;
+                        input.covered = false;
+                        continue;
+                    }
                     try {
                         if (!input.demuxer.seek(targetMs)) this.restart(input);
                         LOGGER.debug(IT, "Seek to {}ms served by the {} input (generation={})", targetMs, input.name, generation);
@@ -404,6 +463,25 @@ final class Pipeline {
                         this.audioPackets.finish(served);
                         eof = true;
                     }
+                    continue;
+                }
+
+                if (backward) {
+                    try {
+                        eof = this.readBack(input, served);
+                    } catch (final IOException e) {
+                        if (this.aborted) break;
+                        if (this.generation != served) continue;
+                        if (first) {
+                            LOGGER.error(IT, DataTool.errCode(WaterMedia.ERR_PIPELINE_BACK_LOG) + "Failed to read backwards, stopping the pipeline");
+                            this.host.failed(new IOException(DataTool.errCode(WaterMedia.ERR_PIPELINE_BACK) + "Failed to read backwards, the input is lost", e));
+                            return;
+                        }
+                        LOGGER.warn(IT, "The audio track failed to read backwards, the picture goes on without it", e);
+                        this.audioPackets.finish(served);
+                        eof = true;
+                    }
+                    if (eof) LOGGER.debug(IT, "The {} input reached its start backwards", input.name);
                     continue;
                 }
 
@@ -445,11 +523,117 @@ final class Pipeline {
         }
     }
 
+    // READS THE SPAN BEFORE THE ONE READ LAST, FROM A KEYFRAME UP TO WHERE EACH TRACK OF THAT ONE STARTS, INTO THE QUEUES. RETURNS WHETHER IT STARTS WHERE THE
+    // MEDIA DOES, SO NOTHING IS LEFT. A TRACK THAT GOT NOTHING BEFORE ITS LAST SPAN WAITS FOR THE NEXT ONE, AND WHEN NONE DID IT GOES FURTHER BACK
+    private boolean readBack(final Input input, final int generation) throws IOException {
+        final boolean cover = input == this.main && this.videoTrack != null && this.videoTrack.cover();
+        final boolean video = input == this.main && this.videoTrack != null && !cover;
+        final boolean audio = input == this.sound && this.audioTrack != null;
+        // WHAT THE CLOCK ALREADY PASSED IS NOT READ
+        final long floor = this.floorMs;
+        final long rush = this.rushMs;
+        final long limitMs = Math.min(floor == NONE ? END : 1L - floor, rush == NONE ? END : rush + 1L);
+        input.videoUntilMs = Math.min(input.videoUntilMs, limitMs);
+        input.audioUntilMs = Math.min(input.audioUntilMs, limitMs);
+        long untilMs = Math.min(video ? input.videoUntilMs : END, audio ? input.audioUntilMs : END);
+        if (this.durationMs > 0L) untilMs = Math.min(untilMs, this.durationMs);
+
+        for (long back = SPAN_MS; ; back *= 2L) {
+            long from = untilMs == END ? 0L : Math.max(0L, untilMs - back) / 1_000L * 1_000L;
+            if (!input.demuxer.seek(from)) {
+                this.restart(input);
+                from = 0L;
+            }
+            final List<Packet> pictures = new ArrayList<>();
+            final List<Packet> sounds = new ArrayList<>();
+            boolean given = false;
+            try {
+                long videoBytes = 0L, audioBytes = 0L;
+                boolean videoPast = !video, audioPast = !audio;
+                while (!videoPast || !audioPast || cover && !audio && !input.covered) {
+                    final Packet packet;
+                    try {
+                        packet = input.demuxer.packet();
+                    } catch (final IOException e) {
+                        if (this.aborted || this.generation != generation) return false;
+                        LOGGER.debug(IT, "The {} input broke while it was read backwards, which ends the span", input.name, e);
+                        break;
+                    }
+                    if (packet == null) break;
+                    if (this.aborted || this.generation != generation) {
+                        packet.close();
+                        return false;
+                    }
+                    if (packet.track().cover()) {
+                        // THE ONLY PICTURE THERE IS, WHICH EVERY SEEK SENDS AGAIN
+                        if (input.covered) packet.close();
+                        else {
+                            this.videoPackets.put(packet, generation);
+                            this.videoPackets.finish(generation);
+                            input.covered = true;
+                        }
+                        continue;
+                    }
+                    final boolean picture = packet.track().kind() != MediaType.AUDIO;
+                    final long atMs = packet.decodeMs() != Frame.NO_TIME ? packet.decodeMs() : packet.timeMs();
+                    // NOTHING BEHIND A PACKET SHOWS BEFORE IT DECODES
+                    if (atMs != Frame.NO_TIME) {
+                        if (picture) videoPast |= atMs >= input.videoUntilMs;
+                        else audioPast |= atMs - SOUND_MARGIN_MS >= input.audioUntilMs; // ITS BLOCKS MAY START ELSEWHERE THAN THE ONES THEY MEET
+                        videoPast |= atMs - SPAN_LAG_MS >= input.videoUntilMs;
+                        audioPast |= atMs - SPAN_LAG_MS >= input.audioUntilMs;
+                    }
+                    if (picture ? videoPast || pictures.isEmpty() && !packet.key() : audioPast) {
+                        packet.close();
+                        continue;
+                    }
+                    (picture ? pictures : sounds).add(packet);
+                    final int bytes = packet.data().remaining() + PacketQueue.ENTRY_BYTES;
+                    if (picture) videoBytes += bytes;
+                    else audioBytes += bytes;
+                    if (videoBytes < SPAN_BYTES && audioBytes < SPAN_BYTES) continue;
+                    // A GROUP THIS LARGE SHOWS ONLY ITS FIRST PICTURES
+                    if (!this.spanWarned) LOGGER.warn(IT, "A group of pictures passes {} MB, only its start plays backwards", SPAN_BYTES >> 20);
+                    this.spanWarned = true;
+                    break;
+                }
+
+                // WHERE EACH TRACK OF THE SPAN BEFORE THIS ONE ENDS. THE FIRST SOUND ONLY SETTLES THE CODEC
+                final boolean start = from == 0L;
+                final long videoFrom = pictures.isEmpty() ? END : time(pictures.get(0));
+                final long audioFrom = sounds.isEmpty() ? END : time(sounds.get(0)) + SOUND_MARGIN_MS;
+                final boolean moreVideo = !pictures.isEmpty() && (start || videoFrom < input.videoUntilMs);
+                final boolean moreAudio = !sounds.isEmpty() && (start || audioFrom < input.audioUntilMs);
+                final boolean silence = audio && sounds.isEmpty() && from < input.audioUntilMs;
+                if (!start && !moreVideo && !moreAudio && !silence) continue;
+                given = true;
+                if (moreVideo) this.videoPackets.put(new PacketQueue.Span(pictures, start ? NONE : videoFrom, input.videoUntilMs, (int) Math.min(videoBytes, Integer.MAX_VALUE)), generation);
+                else pictures.forEach(Packet::close);
+                if (moreAudio) this.audioPackets.put(new PacketQueue.Span(sounds, start ? NONE : audioFrom, input.audioUntilMs, (int) Math.min(audioBytes, Integer.MAX_VALUE)), generation);
+                else sounds.forEach(Packet::close);
+                if (moreVideo) input.videoUntilMs = videoFrom;
+                if (moreAudio) input.audioUntilMs = audioFrom;
+                else if (silence) input.audioUntilMs = from;
+                if (!start) return false;
+                if (video || cover && !input.covered) this.videoPackets.finish(generation);
+                if (audio) this.audioPackets.finish(generation);
+                return true;
+            } finally {
+                if (!given) {
+                    pictures.forEach(Packet::close);
+                    sounds.forEach(Packet::close);
+                }
+            }
+        }
+    }
+
     // WHETHER THE QUEUES AN INPUT FEEDS HAVE ENOUGH, AND ONE THAT FEEDS NONE HAS NOTHING TO READ FOR. OF TWO TRACKS OF ONE INPUT, A QUEUE AT
     // ITS BYTE LIMIT STOPS IT, AND SO DOES ONE WITH ENOUGH BESIDE ANOTHER THAT HAS ENOUGH TOO OR STAYS EMPTY (SEE sparse)
     private boolean fed(final Input input) {
         final boolean video = input == this.main && this.videoTrack != null;
         final boolean audio = input == this.sound && this.audioTrack != null;
+        // BACKWARDS A SPAN WAITS BEHIND THE ONE THAT DECODES
+        if (this.backward) return this.capped(input) || (video || audio) && (!video || this.videoTrack.cover() && input.covered || !this.videoPackets.empty()) && (!audio || !this.audioPackets.empty());
         final boolean videoEnough = video && enough(this.videoPackets, VIDEO_PACKET_QUEUE_BYTES);
         final boolean audioEnough = audio && enough(this.audioPackets, AUDIO_PACKET_QUEUE_BYTES);
         if (!video || !audio) return video ? videoEnough : !audio || audioEnough;
@@ -465,7 +649,7 @@ final class Pipeline {
     // THE TRACK OF A SHARED INPUT THAT STAYS EMPTY WHILE THE OTHER ONE FILLED UP: NOTHING OF IT IS NEAR (COVER ART, A LATE OR BADLY
     // INTERLEAVED TRACK), SO NOBODY WAITS FOR IT
     private boolean sparse(final boolean video) {
-        if (this.sound != this.main || this.videoTrack == null || this.audioTrack == null) return false;
+        if (this.backward || this.sound != this.main || this.videoTrack == null || this.audioTrack == null) return false;
         return video ? this.videoPackets.empty() && enough(this.audioPackets, AUDIO_PACKET_QUEUE_BYTES)
                 : this.audioPackets.empty() && enough(this.videoPackets, VIDEO_PACKET_QUEUE_BYTES);
     }
@@ -484,11 +668,28 @@ final class Pipeline {
             final int generation = this.generation;
             if (entry.generation() != generation) { // LEFT BEHIND BY A SEEK
                 if (packet != null) packet.close();
+                if (entry.span() != null) entry.span().close();
+                continue;
+            }
+            if (entry.span() != null) {
+                this.videoBusy = true;
+                try {
+                    if (!this.showBack(entry.span(), generation, generation != decoding)) return;
+                } finally {
+                    this.videoBusy = false;
+                    entry.span().close();
+                }
+                decoding = generation;
+                continue;
+            }
+            final boolean backward = this.backward; // ONLY A COVER COMES ALONE THEN
+            if (backward && packet == null) {
+                this.videoDone = generation;
                 continue;
             }
             // A DECODER THE CLOCK LEFT BEHIND ONLY DECODES THE KEYFRAMES CLOSEST TO IT, EACH ONE ALONE
             final long rush = this.rushMs;
-            final boolean leap = rush != NONE && packet != null && packet.timeMs() != Frame.NO_TIME && packet.timeMs() < rush - RUSH_LATE_MS;
+            final boolean leap = !backward && rush != NONE && packet != null && packet.timeMs() != Frame.NO_TIME && packet.timeMs() < rush - RUSH_LATE_MS;
             if (packet != null && packet.key()) keyless = false;
             if (leap && this.videoPackets.skip(rush) || packet != null && !packet.key() && (leap || keyless && generation == decoding)) {
                 packet.close();
@@ -498,10 +699,11 @@ final class Pipeline {
                 // A NEW POSITION, OR A KEYFRAME ALONE: NOTHING THE CODEC STILL HOLDS GOES WITH IT. THE FLUSH ALSO REOPENS A CODEC THAT DRAINED
                 if (generation != decoding || leap) {
                     if (decoding >= 0) decoder.flush();
+                    if (!backward) this.pool.trim();
                     if (generation != decoding) nextMs = Math.max(0L, this.floorMs);
                     decoding = generation;
                 }
-                if (ffmpeg != null) ffmpeg.floor(leap ? NONE : this.floorMs);
+                if (ffmpeg != null) ffmpeg.floor(leap || backward ? NONE : this.floorMs);
                 decoder.packet(packet);
                 boolean drained = !leap; // A KEYFRAME ALONE COMES OUT ONCE THE CODEC KNOWS THAT NOTHING FOLLOWS IT
                 while (true) {
@@ -519,7 +721,7 @@ final class Pipeline {
                         break;
                     }
                     final long lengthMs = frame.durationMs() > 0L ? frame.durationMs() : FRAME_MS;
-                    final long timeMs = frame.timeMs() != Frame.NO_TIME ? frame.timeMs() : nextMs;
+                    final long timeMs = backward ? Math.max(this.floorMs, -this.durationMs) : frame.timeMs() != Frame.NO_TIME ? frame.timeMs() : nextMs;
                     nextMs = timeMs + lengthMs;
                     if (!leap && nextMs <= this.floorMs) {
                         FrameQueue.close(frame);
@@ -527,7 +729,7 @@ final class Pipeline {
                     }
                     if (!this.videoFrames.put(frame, timeMs, lengthMs, generation)) return;
                     produced++;
-                    if (ffmpeg != null) ffmpeg.floor(leap ? NONE : this.floorMs);
+                    if (ffmpeg != null) ffmpeg.floor(leap || backward ? NONE : this.floorMs);
                 }
                 if (leap) {
                     decoder.flush();
@@ -556,6 +758,21 @@ final class Pipeline {
             final Packet packet = entry.packet();
             final int generation = entry.generation();
             boolean drop = generation != this.generation;
+            if (entry.span() != null) {
+                this.audioBusy = true;
+                try {
+                    if (!drop && !this.soundBack(entry.span(), generation, generation != decoding)) return;
+                } finally {
+                    this.audioBusy = false;
+                    entry.span().close();
+                }
+                if (!drop) decoding = generation;
+                continue;
+            }
+            if (!drop && packet == null && this.backward) {
+                this.audioDone = generation;
+                continue;
+            }
             // SOUND NOBODY CAN HEAR IS NOT DECODED: IT WAITS HERE UNTIL THE CLOCK PASSES IT OR IT IS HEARD AGAIN
             if (packet != null) try {
                 for (long muted; !drop && (muted = this.mutedMs) != NONE;) {
@@ -594,7 +811,7 @@ final class Pipeline {
                         nextMs = timeMs + block.count() * 1_000L / block.sampleRate();
                         // SOUND THAT ENDS BEFORE THE FLOOR IS DROPPED BEFORE THE RESAMPLER SEES IT
                         if (nextMs <= this.floorMs) continue;
-                        if (block.timeMs() == Frame.NO_TIME) block = new Samples(block.pcm(), block.type(), block.channels(), block.sampleRate(), timeMs);
+                        if (block.timeMs() == Frame.NO_TIME) block = new Samples(block.pcm(), block.type(), block.sampleRate(), block.channels(), timeMs);
                     }
                     // THE RESAMPLER GIVES WHAT IT STILL HOLDS AT THE END
                     final Samples pcm = this.resampler.samples(block);
@@ -615,6 +832,221 @@ final class Pipeline {
             if (packet == null) this.audioDone = generation;
         }
         LOGGER.debug(IT, "Audio decode exiting (queued: {})", produced);
+    }
+
+    // GIVES THE PICTURES OF A SPAN FROM THE LAST TO THE FIRST, OR RETURNS false ONCE THE QUEUE IS ABORTED. IT DECODES THEM IN PARTS THAT FIT IN MEMORY, THE LAST ONE
+    // FIRST, EACH FROM THE KEYFRAME BEFORE IT: A LONG GROUP DECODES ITS FIRST PICTURES SEVERAL TIMES. ONE THAT COMES LATE KEEPS FEWER PICTURES OF THE NEXT ONES
+    private boolean showBack(final PacketQueue.Span span, final int generation, final boolean fresh) {
+        final Decoder decoder = this.videoDecoder;
+        final FFDecoder ffmpeg = decoder instanceof final FFDecoder own ? own : null;
+        final List<Packet> packets = span.packets();
+        final long[] times = times(packets);
+        final Deque<FrameQueue.Slot<IFrame>> held = new ArrayDeque<>();
+        if (this.keptBytes == 0) {
+            final PixelFormat format = this.videoTrack.format() == null ? PixelFormat.BGRA : this.videoTrack.format();
+            this.keptBytes = (int) Math.max(1L, Math.min(KEPT_BYTES, format.frameBytes(Math.max(1, this.videoTrack.width()), Math.max(1, this.videoTrack.height()), Math.max(8, this.videoTrack.bits()))));
+        }
+        if (fresh) {
+            this.shownMs = NONE;
+            this.step = 1;
+            this.hurried = false;
+            this.packetMs = 0.0;
+            this.punctual = 0;
+            this.patience = 1;
+        }
+        long untilMs = span.untilMs();
+        while (generation == this.generation && !this.aborted) {
+            // WHAT THE CLOCK ALREADY PASSED IS NOT DECODED, AND BEHIND ONE TOO FAST TO FOLLOW ONLY THE KEYFRAME CLOSEST TO IT IS
+            final long floor = this.floorMs;
+            if (floor != NONE) untilMs = Math.min(untilMs, 1L - floor);
+            // AFTER A LATE PART THE NEXT ONE ENDS WHERE ITS OWN DECODE STILL GETS BEFORE THE CLOCK, UNTIL ONE NEEDS NO SUCH HELP
+            if (this.hurried && floor != NONE) {
+                final long aimMs = aim(times, packets, untilMs, 1L - floor, this.packetMs);
+                this.hurried = aimMs < untilMs;
+                untilMs = aimMs;
+            }
+            final long rush = this.rushMs;
+            final boolean leap = rush != NONE && untilMs - RUSH_LATE_MS > rush;
+            if (leap) untilMs = Math.min(untilMs, rush + 1L);
+            int key = -1, last = -1;
+            for (int i = 0; i < times.length; i++) {
+                if (times[i] >= untilMs) continue;
+                last = i;
+                if (packets.get(i).key()) key = i;
+            }
+            if (key < 0 || untilMs <= span.fromMs()) break;
+
+            // THE PART: AS MANY OF ITS LAST PICTURES AS FIT
+            final long fromMs = key == 0 ? span.fromMs() : times[key];
+            final long endMs = untilMs;
+            final long[] shown = LongStream.of(times).filter(time -> time >= fromMs && time < endMs).sorted().distinct().toArray();
+            final int room = (int) Math.max(2L, KEPT_BYTES / this.keptBytes);
+            final int first = Math.max(0, shown.length - room * this.step);
+            final long sinceMs = leap ? times[key] : first == 0 ? fromMs : shown[first];
+            if (leap) last = key;
+            decoder.flush();
+            if (ffmpeg != null) ffmpeg.floor(sinceMs);
+            for (int i = key; i <= last + 1 && generation == this.generation && !this.aborted; i++) try {
+                decoder.packet(i > last ? null : packets.get(i) instanceof final FFPacket own ? own.retain() : again(packets.get(i)));
+                for (IFrame frame; (frame = decoder.frame()) != null;) {
+                    if (ffmpeg == null) this.videoDecoded++;
+                    final long timeMs = frame.timeMs() != Frame.NO_TIME ? frame.timeMs() : held.isEmpty() ? sinceMs == NONE ? 0L : sinceMs : held.peekLast().ptsMs() + held.peekLast().durationMs();
+                    final int index = Arrays.binarySearch(shown, timeMs);
+                    if (timeMs < sinceMs || timeMs >= untilMs || !leap && index >= 0 && (shown.length - 1 - index) % this.step != 0) {
+                        FrameQueue.close(frame);
+                        continue;
+                    }
+                    final long lengthMs = frame.durationMs() > 0L ? frame.durationMs() : FRAME_MS;
+                    final FramePool.Kept kept;
+                    try {
+                        kept = this.host.keep(frame, this.pool);
+                    } finally {
+                        FrameQueue.close(frame);
+                    }
+                    if (kept == null) continue;
+                    this.keptBytes = kept.download().pixels().remaining();
+                    held.addLast(new FrameQueue.Slot<>(kept, timeMs, lengthMs, generation));
+                    if (held.size() > room) FrameQueue.close(held.pollFirst().frame());
+                }
+            } catch (final IOException | RuntimeException e) {
+                if (this.aborted) break;
+                if (!this.videoWarned) LOGGER.warn(IT, "The video decoder failed on a packet, which is skipped", e);
+                this.videoWarned = true;
+            }
+            if (ffmpeg != null) this.videoDecoded = ffmpeg.decoded();
+
+            // A PART THE CLOCK REACHED BEFORE IT CAME WAS TOO SLOW: THE NEXT ONE STARTS WHERE THE CLOCK WILL BE BY THEN (SEE aim), AND WITH ANOTHER LATE ONE BEHIND IT ONLY EVERY SECOND
+            // PICTURE STAYS. AFTER A FEW ON TIME THEY ALL COME BACK, LATER EACH TIME THAT PROVES TOO MANY
+            final long clock = this.floorMs;
+            final boolean late = this.videoFrames.empty() && !held.isEmpty() && 1L - held.peekLast().ptsMs() <= clock;
+            if (floor != NONE && clock > floor) {
+                final double packetMs = (clock - floor) / (double) (last - key + 2);
+                this.packetMs = this.packetMs == 0.0 ? packetMs : (this.packetMs + packetMs) / 2.0;
+            }
+            this.hurried |= late;
+            while (late && !held.isEmpty() && 1L - held.peekLast().ptsMs() <= clock) FrameQueue.close(held.pollLast().frame());
+            if (late) {
+                if (this.punctual < 0 && this.step < MAX_STEP) {
+                    this.step *= 2;
+                    this.patience = Math.min(MAX_PATIENCE, this.patience * 2);
+                }
+                this.punctual = -1;
+            } else if (++this.punctual >= this.patience && this.step > 1) {
+                this.step /= 2;
+                this.punctual = 0;
+            }
+
+            // EACH ONE LASTS UNTIL THE ONE GIVEN BEFORE IT STARTS, WHATEVER WAS SKIPPED BETWEEN THEM
+            for (FrameQueue.Slot<IFrame> slot; (slot = held.pollLast()) != null;) {
+                final long lengthMs = this.shownMs > slot.ptsMs() ? this.shownMs - slot.ptsMs() : slot.durationMs();
+                this.shownMs = slot.ptsMs();
+                if (this.videoFrames.put(slot.frame(), 1L - slot.ptsMs() - lengthMs, lengthMs, generation, room)) continue;
+                held.forEach(left -> FrameQueue.close(left.frame()));
+                return false;
+            }
+            if (sinceMs == NONE) break;
+            untilMs = sinceMs;
+        }
+        return true;
+    }
+
+    // GIVES THE SOUND OF A SPAN BACKWARDS, SAMPLE FRAME BY SAMPLE FRAME SO THE CHANNELS KEEP THEIR PLACE, OR RETURNS false ONCE THE QUEUE IS ABORTED. A PART ENDS AT THE
+    // EXACT SAMPLE WHERE THE ONE GIVEN BEFORE IT STARTS, WHICH IS A BLOCK OF THE CODEC BOTH TIMES
+    private boolean soundBack(final PacketQueue.Span span, final int generation, final boolean fresh) {
+        final Decoder decoder = this.audioDecoder;
+        final List<Packet> packets = span.packets();
+        final long[] times = times(packets);
+        if (fresh) this.cutMs = NONE;
+        long untilMs = this.cutMs != NONE ? this.cutMs : span.untilMs();
+        if (untilMs == END) {
+            final Packet end = packets.get(packets.size() - 1);
+            untilMs = times[times.length - 1] + Math.max(end.durationMs(), 1_000L); // WHAT THE LAST PACKET HOLDS
+        }
+        try {
+            while (generation == this.generation && !this.aborted && untilMs > Math.max(span.fromMs(), times[0])) {
+                // SOUND THE CLOCK PASSED, OR NOBODY CAN HEAR, IS NOT DECODED
+                final long floor = this.floorMs;
+                final long muted = this.mutedMs;
+                final long limitMs = Math.min(floor == NONE ? END : 1L - floor, muted == NONE ? END : muted + 1L);
+                if (limitMs < untilMs) {
+                    untilMs = limitMs;
+                    this.cutMs = NONE;
+                }
+                if (muted != NONE) {
+                    synchronized (this.control) {
+                        if (!this.aborted && generation == this.generation && this.mutedMs != NONE) this.control.wait(PARK_MS / 5L);
+                    }
+                    continue;
+                }
+                final long sinceMs = untilMs - SOUND_PART_MS > span.fromMs() && untilMs - SOUND_PART_MS > times[0] ? untilMs - SOUND_PART_MS : span.fromMs();
+                int first = 0;
+                for (int i = 0; i < times.length; i++) if (sinceMs != NONE && times[i] <= sinceMs - SOUND_MARGIN_MS) first = i;
+
+                decoder.flush();
+                this.resampler.flush();
+                final List<Samples> blocks = new ArrayList<>();
+                for (int i = first; i < times.length && times[i] < untilMs && generation == this.generation && !this.aborted; i++) try {
+                    decoder.packet(packets.get(i) instanceof final FFPacket own ? own.retain() : again(packets.get(i)));
+                    for (Samples block; (block = decoder.samples()) != null;) blocks.add(direct(this.resampler.samples(block)));
+                } catch (final IOException | RuntimeException e) {
+                    if (this.aborted) break;
+                    if (!this.audioWarned) LOGGER.warn(IT, "The audio decoder failed on a packet, which is skipped", e);
+                    this.audioWarned = true;
+                }
+                if (generation != this.generation || this.aborted) break;
+                try {
+                    decoder.packet(null);
+                    for (Samples block; (block = decoder.samples()) != null;) blocks.add(direct(this.resampler.samples(block)));
+                    blocks.add(direct(this.resampler.samples(null)));
+                } catch (final IOException | RuntimeException e) {
+                    LOGGER.debug(IT, "The audio decoder kept its last sound", e);
+                }
+                blocks.removeIf(block -> block.count() == 0);
+
+                // THE SAMPLE EACH BLOCK STARTS AT, COUNTED FROM THE EXACT TIME OF THE FIRST ONE, SO MILLISECONDS NEVER ROUND A JOIN
+                final long[] starts = new long[blocks.size()];
+                final long[] startMs = new long[starts.length];
+                long next = 0L;
+                int from = -1;
+                for (int i = 0; i < starts.length; i++) {
+                    final Samples block = blocks.get(i);
+                    final long rate = block.sampleRate();
+                    final long guess = block.timeMs() == Frame.NO_TIME ? next : Math.round(block.timeMs() * rate / 1_000.0);
+                    if (i == 0 || Math.abs(guess - next) > rate / 200L) {
+                        next = guess;
+                        for (int p = first; p < times.length && times[p] <= block.timeMs(); p++)
+                            if (times[p] == block.timeMs() && packets.get(p) instanceof final FFPacket own && own.pts() != avutil.AV_NOPTS_VALUE)
+                                next = Math.round(own.pts() * (double) own.timeBase().num() * rate / own.timeBase().den());
+                    }
+                    starts[i] = next;
+                    startMs[i] = block.timeMs() == Frame.NO_TIME ? next * 1_000L / rate : block.timeMs();
+                    if (from < 0 && (sinceMs == NONE || startMs[i] >= sinceMs)) from = i;
+                    next += block.count();
+                }
+                boolean given = false;
+                for (int i = starts.length - 1; i >= from && from >= 0; i--) {
+                    final Samples block = blocks.get(i);
+                    final int rate = block.sampleRate();
+                    // A TIME BASE COARSER THAN A SAMPLE PUTS THE SAME BLOCK UP TO A MILLISECOND AWAY EACH TIME
+                    final long end = this.cutMs != NONE ? this.cutSample : Math.round(untilMs * (double) rate / 1_000.0);
+                    if (starts[i] >= end || startMs[i] == this.cutMs) continue;
+                    final long over = starts[i] + block.count() - end;
+                    final boolean joined = this.cutMs != NONE && over <= (exact(packets.get(first), rate) ? 0L : rate / 1_000L + 1L);
+                    final int count = over <= 0L || joined ? block.count() : (int) (end - starts[i]);
+                    final long lengthMs = Math.max(1L, count * 1_000L / rate);
+                    this.cutMs = startMs[i];
+                    this.cutSample = starts[i];
+                    given = true;
+                    if (!this.audioFrames.put(reversed(block, count), 1L - startMs[i] - lengthMs, lengthMs, generation)) return false;
+                }
+                if (sinceMs == span.fromMs()) break; // WHERE THIS PART STARTED IS KNOWN FOR THE NEXT SPAN
+                untilMs = given ? this.cutMs : sinceMs;
+            }
+        } catch (final InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        return true;
     }
 
     // OPEN
@@ -670,7 +1102,6 @@ final class Pipeline {
         }
 
         // DECODERS: WHAT FAILS TO OPEN DOES NOT PLAY, AND THE REST GOES ON
-        final boolean hadVideo = video != null;
         Throwable failure = null;
         if (video != null) try {
             this.videoDecoder = this.decoder(this.main, video);
@@ -691,7 +1122,7 @@ final class Pipeline {
             if (failure == null) failure = e;
             audio = null;
         }
-        if (hadVideo && video == null && audio == null)
+        if (video == null && audio == null)
             throw new IOException(DataTool.errCode(WaterMedia.ERR_PIPELINE_NOTHING) + "Failed to open the media, neither its picture nor its sound can play", failure);
 
         this.videoTrack = video;
@@ -757,13 +1188,16 @@ final class Pipeline {
             return null;
         }
         if (Registry.format(head, 0) == null) return null;
-        final long limit = DataTool.megabytes(Math.max(1L, WaterMediaConfig.codecs.maxImageSourceSize));
+        final long limit = DataTool.megabytes(Math.max(1L, WaterMediaConfig.codecs.maxRegisteredSourceSize));
         return ByteBuffer.wrap(NetworkCache.read(file != null ? file.toUri() : uri, this.headers, "*/*", limit, false).bytes());
     }
 
-    // STARTS A SOURCE THAT CANNOT SEEK OVER FROM ITS FIRST PACKET. ONLY A REGISTERED ONE REFUSES, AND IT IS WHOLE IN MEMORY
+    // STARTS A SOURCE THAT CANNOT SEEK OVER FROM ITS FIRST PACKET: FFMPEG OPENS ITS AGAIN, AND A REGISTERED ONE IS WHOLE IN MEMORY
     private void restart(final Input input) throws IOException {
-        if (input.whole == null) throw new IOException(DataTool.errCode(WaterMedia.ERR_PIPELINE_NO_SEEK) + "Failed to seek, the source only goes forward");
+        if (input.whole == null) {
+            if (!input.demuxer.seek(0L)) throw new IOException(DataTool.errCode(WaterMedia.ERR_PIPELINE_NO_SEEK) + "Failed to seek, the source only goes forward");
+            return;
+        }
         input.demuxer.close();
         input.demuxer = CodecsAPI.demuxer(input.whole);
         this.select(input);
@@ -839,7 +1273,50 @@ final class Pipeline {
     private static Samples direct(final Samples samples) {
         if (samples.pcm().isDirect()) return samples;
         final ByteBuffer pcm = ByteBuffer.allocateDirect(samples.pcm().remaining()).order(samples.pcm().order()).put(samples.pcm().duplicate()).flip();
-        return new Samples(pcm, samples.type(), samples.channels(), samples.sampleRate(), samples.timeMs());
+        return new Samples(pcm, samples.type(), samples.sampleRate(), samples.channels(), samples.timeMs());
+    }
+
+    // THE LATEST PLACE UP TO untilMs WHERE A PART MAY END SO THAT A CLOCK AT clockMs, WHICH GOES BACK packetMs PER PACKET DECODED FROM ITS KEYFRAME, IS STILL
+    // AHEAD OF IT ONCE DECODED, OR Long.MIN_VALUE WITHOUT ONE
+    static long aim(final long[] times, final List<Packet> packets, final long untilMs, final long clockMs, final double packetMs) {
+        long best = NONE;
+        int key = -1;
+        for (int i = 0; i < times.length; i++) {
+            if (packets.get(i).key()) key = i;
+            if (key >= 0 && times[i] < untilMs && times[i] > best && times[i] + 1L + packetMs * (i - key + 2) <= clockMs) best = times[i];
+        }
+        return best == NONE ? NONE : Math.min(untilMs, best + 1L);
+    }
+
+    // THE FIRST count SAMPLE FRAMES OF A BLOCK FROM THE LAST TO THE FIRST
+    private static Samples reversed(final Samples samples, final int count) {
+        final int size = samples.channels() * samples.type().bytes();
+        final ByteBuffer from = samples.pcm();
+        final ByteBuffer pcm = ByteBuffer.allocateDirect(count * size).order(from.order());
+        for (int i = 0; i < count; i++) pcm.put(i * size, from, from.position() + (count - 1 - i) * size, size);
+        return new Samples(pcm, samples.type(), samples.sampleRate(), samples.channels(), samples.timeMs());
+    }
+
+    // WHETHER THE TIMES OF A PACKET NAME A SAMPLE
+    private static boolean exact(final Packet packet, final int rate) {
+        return packet instanceof final FFPacket own && own.timeBase().num() == 1 && own.timeBase().den() == rate;
+    }
+
+    // WHEN A PACKET SHOWS, AND WHEN EACH OF A SPAN DOES: ONE THAT DOES NOT SAY FOLLOWS THE ONE BEFORE
+    private static long time(final Packet packet) { return packet.timeMs() != Frame.NO_TIME ? packet.timeMs() : packet.decodeMs() != Frame.NO_TIME ? packet.decodeMs() : 0L; }
+
+    private static long[] times(final List<Packet> packets) {
+        final long[] times = new long[packets.size()];
+        for (int i = 0; i < times.length; i++) {
+            final Packet packet = packets.get(i);
+            times[i] = i > 0 && packet.timeMs() == Frame.NO_TIME && packet.decodeMs() == Frame.NO_TIME ? times[i - 1] + 1L : time(packet);
+        }
+        return times;
+    }
+
+    // THE SAME PACKET FOR ANOTHER PASS OF THE DECODER, WHICH CLOSES WHAT IT TAKES. THE SPAN CLOSES THE FIRST ONE
+    private static Packet again(final Packet packet) {
+        return new Packet(packet.track(), packet.data(), packet.timeMs(), packet.decodeMs(), packet.durationMs(), packet.key());
     }
 
     // THE NON-BLANK VALUE OF A TAG, OR null
@@ -875,7 +1352,7 @@ final class Pipeline {
     }
 
     // NESTED TYPES
-    // THE PLAYER BEHIND IT. EVERY CALL COMES FROM THE MAIN READER, EXCEPT failed, WHICH ANY READER MAKES
+    // THE PLAYER BEHIND IT. EVERY CALL COMES FROM THE MAIN READER, EXCEPT failed, WHICH ANY READER MAKES, AND keep
     interface Host {
         // THE CACHED COPY OF AN ADDRESS, OR null TO READ IT FROM ITS ORIGIN; IT MAY BLOCK
         Path cached(final URI uri) throws IOException;
@@ -883,6 +1360,8 @@ final class Pipeline {
         FFDecoder.Device vulkan(final int codecId);
         // FORMATS THE AUDIO ENGINE FOR A SOURCE AND RETURNS THE PCM IT TAKES, OR null TO PLAY NO SOUND
         Pcm audio(final SampleType type, final int channels, final int rate);
+        // A COPY OF A PICTURE IN RAM, AT THE SIZE AND IN A LAYOUT THE GRAPHICS ENGINE TAKES, OR null WHEN IT CANNOT BE MADE. FROM THE VIDEO DECODER
+        FramePool.Kept keep(final IFrame frame, final FramePool pool) throws IOException;
         // THE INPUT IS OPEN AND NOTHING OF IT WAS READ YET
         void opened(final Pipeline pipeline);
         // WHY THE INPUT COULD NOT OPEN OR KEEP PLAYING; NEVER FOR AN ABORT
@@ -897,6 +1376,8 @@ final class Pipeline {
         private FFSource source;  // null FOR A REGISTERED FORMAT
         private ByteBuffer whole; // THE BYTES OF A REGISTERED FORMAT
         private volatile Thread thread;
+        private long videoUntilMs, audioUntilMs; // WHERE WHAT PLAYS BACKWARDS OF EACH TRACK IS STILL TO READ, OF ITS READER ONLY
+        private boolean covered; // THE COVER OF THIS GENERATION WAS READ
         private volatile boolean live; // PAST ITS OPEN: FROM THERE ON A SEEK MAY CUT ITS I/O SHORT
 
         private Input(final String name) { this.name = name; }

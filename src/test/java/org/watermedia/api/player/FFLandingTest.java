@@ -9,9 +9,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
-import org.watermedia.api.codecs.AudioCodec;
-import org.watermedia.api.codecs.Container;
-import org.watermedia.api.codecs.VideoCodec;
+import org.watermedia.api.codecs.Codec;
+import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.platform.Platform;
 import org.watermedia.api.platform.PlatformAPI;
 import org.watermedia.api.player.MediaPlayer.Status;
@@ -88,7 +87,7 @@ public class FFLandingTest {
     @DisplayName("A precise seek between two keyframes starts sound and picture together on its target")
     void preciseSeekLandsTogether(@TempDir final Path directory) throws Exception {
         final Path file = directory.resolve("clip.mkv");
-        Fixtures.clip(file, Container.MKV, VideoCodec.H264, AudioCodec.OPUS, WIDTH, HEIGHT, FPS, SECONDS);
+        Fixtures.clip(file, Muldex.MKV, Codec.H264, Codec.OPUS, WIDTH, HEIGHT, FPS, SECONDS);
         final FFMediaPlayer player = new FFMediaPlayer(resolve(file.toUri()), 0, new HeadlessGFXEngine(false), engine(2));
         player.mute(true);
         try (final LogCapture capture = new LogCapture(WaterMedia.ID)) {

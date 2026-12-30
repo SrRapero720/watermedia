@@ -80,7 +80,7 @@ public final class ServerMediaPlayer extends MediaPlayer {
         this.revision.incrementAndGet();
     }
 
-    /** Marks the session live or not, as a client reported it: a live source locks speed changes and tells followers to never correct time. */
+    /** Marks the session live or not, as a client reported it: a live source locks speed changes, goes back to 1x if it played backwards and tells followers to never correct time. */
     public synchronized void live(final boolean live) {
         if (this.live == live || this.released) return;
         if (this.duration <= 0 && this.status == Status.PLAYING) {
@@ -88,6 +88,11 @@ public final class ServerMediaPlayer extends MediaPlayer {
             // RAN LIVE KEEPS WHAT IT COUNTED BEFORE IT HOLDS AGAIN
             if (!live) this.accumulatedMs = this.computeTime(this.speed());
             this.segmentStartNanos = System.nanoTime();
+        }
+        // NOTHING LIVE PLAYS BACKWARDS
+        if (live && this.speed() < 0f) {
+            this.rebase(this.speed());
+            this.unreverse();
         }
         this.live = live;
         this.revision.incrementAndGet();
@@ -111,7 +116,7 @@ public final class ServerMediaPlayer extends MediaPlayer {
             final Status prev = this.status;
             if (paused) {
                 if (this.status != Status.PLAYING) return false;
-                this.accumulatedMs = this.computeTime(this.speed());
+                this.accumulatedMs = this.time();
                 this.status = Status.PAUSED;
             } else {
                 if (this.status != Status.PAUSED) return false;
@@ -176,26 +181,30 @@ public final class ServerMediaPlayer extends MediaPlayer {
     public long time() {
         // A NON-PLAYING CLOCK REPORTS ITS ACCUMULATED POSITION (0 UNTIL FIRST USE)
         if (this.status != Status.PLAYING) return this.accumulatedMs;
-        final long t = this.computeTime(this.speed());
-        final long d = this.duration;
-        // CLAMP/MODULO AGAINST DURATION SO time() NEVER OVERRUNS BETWEEN 50ms TICKS; A LIVE
-        // TIMELINE IS OPEN-ENDED AND RUNS FREE OF ANY MIXED-VARIANT DURATION LATCH
-        return d > 0 && !this.live ? (this.repeat() ? t % d : Math.min(t, d)) : t;
+        return this.position(this.speed());
     }
 
     @Override
     public boolean speed(final float speed) {
         final float old = this.speed();
         synchronized (this) {
-            // THE ELAPSED SEGMENT RAN AT THE OUTGOING RATE: CLOSE IT BEFORE THE BASE PUBLISHES THE NEW ONE, SO NEITHER
-            // THE TICKER NOR A SNAPSHOT RESCALES TIME THAT ALREADY PASSED (A REFUSED CHANGE JUST KEEPS THE OLD RATE)
-            if (this.status == Status.PLAYING) {
-                this.accumulatedMs = this.computeTime(old);
-                this.segmentStartNanos = System.nanoTime();
-            }
+            this.rebase(old);
         }
         if (!super.speed(speed)) return false;
         if (old != speed) this.revision.incrementAndGet();
+        return true;
+    }
+
+    // A MIRRORED SESSION MAY RUN AT ANY SPEED
+    @Override
+    boolean adopt(final float speed) {
+        final float old = this.speed();
+        if (old == speed) return true;
+        synchronized (this) {
+            this.rebase(old);
+        }
+        if (!super.adopt(speed)) return false;
+        this.revision.incrementAndGet();
         return true;
     }
 
@@ -288,10 +297,13 @@ public final class ServerMediaPlayer extends MediaPlayer {
     @Override
     boolean launch(final boolean paused, final long seekMs) {
         synchronized (this) {
-            if (this.released) return false;
+            // BACKWARDS IT STARTS FROM THE END, WHICH NOBODY KNOWS WITHOUT A DURATION
+            final boolean fromEnd = seekMs < 0L && this.speed() < 0f;
+            if (this.released || fromEnd && this.duration <= 0L) return false;
             this.exception = null;
+            this.warnings.clear();
             final Status prev = this.status;
-            this.accumulatedMs = Math.max(0L, seekMs);
+            this.accumulatedMs = fromEnd ? this.duration : Math.max(0L, seekMs);
             this.segmentStartNanos = System.nanoTime();
             this.status = paused ? Status.PAUSED : Status.PLAYING;
             this.revision.incrementAndGet();
@@ -303,6 +315,22 @@ public final class ServerMediaPlayer extends MediaPlayer {
     }
 
     // HELPERS
+
+    // THE ELAPSED SEGMENT RAN AT THE OUTGOING RATE: IT CLOSES BEFORE THE NEW ONE IS PUBLISHED, SO NEITHER THE TICKER NOR A SNAPSHOT
+    // RESCALES TIME THAT ALREADY PASSED. CALL IT UNDER THE LOCK
+    private void rebase(final float old) {
+        if (this.status != Status.PLAYING) return;
+        this.accumulatedMs = this.position(old);
+        this.segmentStartNanos = System.nanoTime();
+    }
+
+    // WHERE THE RUNNING SEGMENT IS INSIDE THE MEDIA, SO IT NEVER OVERRUNS BETWEEN 50ms TICKS; A LIVE TIMELINE IS OPEN-ENDED AND RUNS FREE
+    // OF ANY MIXED-VARIANT DURATION LATCH
+    private long position(final float rate) {
+        final long t = this.computeTime(rate);
+        final long d = this.duration;
+        return d <= 0 || this.live ? Math.max(0L, t) : fold(t, d, this.repeat(), rate < 0f);
+    }
 
     // POSITION OF THE RUNNING SEGMENT AT THE GIVEN RATE. THE RATE IS EXPLICIT BECAUSE A SPEED CHANGE
     // MUST CLOSE THE SEGMENT AT THE OUTGOING VALUE BEFORE THE NEW ONE APPLIES
@@ -326,10 +354,11 @@ public final class ServerMediaPlayer extends MediaPlayer {
             final long d = this.duration;
             if (d <= 0 || this.live) return;
             final long now = this.computeTime(this.speed());
-            if (now < d) return;
+            final boolean backwards = this.speed() < 0f;
+            if (backwards ? now > 0L || now == 0L && this.repeat() : now < d) return;
 
             if (!this.repeat()) {
-                this.accumulatedMs = d;
+                this.accumulatedMs = backwards ? 0L : d;
                 this.status = Status.ENDED;
                 this.revision.incrementAndGet();
                 this.ticking(false);
@@ -337,7 +366,7 @@ public final class ServerMediaPlayer extends MediaPlayer {
             } else {
                 // CARRY THE OVERSHOOT ACROSS THE LOOP BOUNDARY: DISCARDING IT WOULD SLIP THE AUTHORITATIVE
                 // CLOCK BY UP TO ONE TICK (50ms) PER LOOP, DESYNCING EVERY CLIENT THAT TRUSTS IT
-                this.accumulatedMs = now % d;
+                this.accumulatedMs = Math.floorMod(now, d);
                 this.segmentStartNanos = System.nanoTime();
                 // THE WRAP REBASES THE TIMELINE: BUMP SO THE HOST RESENDS WHERE CLIENTS DRIFT MOST
                 this.revision.incrementAndGet();

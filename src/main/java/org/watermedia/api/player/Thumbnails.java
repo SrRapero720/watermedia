@@ -184,7 +184,7 @@ final class Thumbnails {
             final Head head = head(media, source);
             final boolean own = Registry.registered() && registered(head.bytes());
             final ByteBuffer whole = own ? ByteBuffer.wrap(NetworkCache.read(media, source.headers(), NetRequest.ACCEPT_MEDIA,
-                    DataTool.megabytes(Math.max(1L, WaterMediaConfig.codecs.maxImageSourceSize)), head.storable() && WaterMediaConfig.player.tx.cache).bytes()) : null;
+                    DataTool.megabytes(Math.max(1L, WaterMediaConfig.codecs.maxRegisteredSourceSize)), head.storable() && WaterMediaConfig.player.tx.cache).bytes()) : null;
             abort.waiter(null);
 
             try (final Demuxer demuxer = own ? CodecsAPI.demuxer(whole) : new FFDemuxer(FFSource.open(media, source.headers(), abort))) {

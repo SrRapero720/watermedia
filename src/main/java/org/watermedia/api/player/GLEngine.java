@@ -53,7 +53,8 @@ import static org.watermedia.WaterMedia.LOGGER;
  * engine built without a render thread, frames go through a double-buffered PBO upload performed
  * on the render thread.
  * <p>
- * Supports direct upload (BGRA, RGBA, RGB), packed YUV (YUYV/UYVY), semi-planar (NV12/NV21/P010),
+ * Supports direct upload (BGRA, RGBA, RGB, and BC1/BC3/BC7 blocks where the context has S3TC and
+ * BPTC), packed YUV (YUYV/UYVY), semi-planar (NV12/NV21/P010),
  * planar YUV (420P/422P/444P), planar YUVA (with alpha), and grayscale (GRAY).
  * All YUV/GRAY formats are converted to RGBA on the GPU via FBO + shader pass; each conversion
  * shader compiles once per OpenGL context and is shared by every engine on it until the last one
@@ -101,6 +102,11 @@ public final class GLEngine extends GFXEngine {
     // ONE CONVERSION KIT PER CONTEXT BY GLCapabilities IDENTITY, GUARDED BY ITS OWN MONITOR; THE LAST ENGINE OUT REMOVES ITS
     // ENTRY, SO THE MAP HOLDS ONLY CONTEXTS WITH A LIVE CONVERTING ENGINE (SEE Kit)
     private static final Map<GLCapabilities, Kit> KITS = new HashMap<>();
+
+    // BLOCK COMPRESSION OF THE CONTEXT, FALSE UNTIL THE RENDER THREAD ANSWERS: OPENGL 4.1 OF MACOS HAS S3TC WITHOUT BPTC
+    private volatile boolean probed;
+    private volatile boolean s3tc; // BC1 AND BC3
+    private volatile boolean bptc; // BC7
 
     // THREAD CONTEXT (OPENGL-SPECIFIC)
     private final Thread renderThread;
@@ -197,6 +203,7 @@ public final class GLEngine extends GFXEngine {
             renderThreadEx.execute(() -> {
                 if (Thread.currentThread() != renderThread)
                     LOGGER.error(IT, DataTool.errCode(WaterMedia.ERR_GL_RENDER_EX_DISPATCH) + "Failed to validate renderThreadEx, it does not dispatch to renderThread and uploads will corrupt the GL context");
+                else if (!this.released) this.probe();
             });
         } else {
             this.hub = null;
@@ -207,7 +214,7 @@ public final class GLEngine extends GFXEngine {
     /** Returns the GL name of the resolved RGBA texture of the active frame, or 0 before the first one; read it fresh on every draw. */
     @Override
     public long texture() {
-        // DIRECT FORMATS (BGRA, RGBA, RGB) ALIAS PLANE 0; PLANAR AND PACKED ONES RESOLVE TO IT THROUGH THE FBO SHADER PASS, SO
+        // DIRECT FORMATS (BGRA, RGBA, RGB, BCn) ALIAS PLANE 0; PLANAR AND PACKED ONES RESOLVE TO IT THROUGH THE FBO SHADER PASS, SO
         // THE HANDLE IS NEVER A RAW PLANE. IT HOLDS THE CURRENT FRAME ONLY AFTER THE RENDER CYCLE AND MAY BE REALLOCATED
         if (this.released) return 0L;
         final int[] textures = this.frameTextures;
@@ -223,7 +230,15 @@ public final class GLEngine extends GFXEngine {
 
     @Override
     public boolean supports(final PixelFormat format, final int bits) {
-        // THE BASE DECLINES BCn: ITS SAMPLING IS NOT WIRED YET
+        if (format != null && format.compressed()) {
+            // WITHOUT A RENDER THREAD THE CALLER OWNS THE CONTEXT, WHICH MAY NOT EXIST YET WHEN THE ENGINE IS CREATED
+            if (this.renderThread == null && !this.probed) this.probe();
+            return bits == 8 && switch (format) {
+                case BC1, BC3 -> this.s3tc;
+                case BC7 -> this.bptc;
+                default -> false;
+            };
+        }
         if (!super.supports(format, bits)) return false;
         return switch (format) {
             // DIRECT LAYOUTS UPLOAD AS GL TYPES: PACKED 8_8_8_8_REV FOR BGRA/YUYV, BYTE OR SHORT FOR RGB/RGBA
@@ -388,6 +403,20 @@ public final class GLEngine extends GFXEngine {
         this.destroyGL();
     }
 
+    // ASKS THE CURRENT CONTEXT FOR ITS BLOCK COMPRESSION (RENDER THREAD)
+    private void probe() {
+        final GLCapabilities caps;
+        try { caps = GL.getCapabilities(); }
+        catch (final IllegalStateException e) {
+            LOGGER.debug(IT, "No context is current, block compression stays off", e);
+            return;
+        }
+        // IN THIS ORDER, WHOEVER SEES S3TC ALREADY KNOWS WHETHER THERE IS BPTC
+        this.bptc = caps.OpenGL42 || caps.GL_ARB_texture_compression_bptc;
+        this.s3tc = caps.GL_EXT_texture_compression_s3tc;
+        this.probed = true;
+    }
+
     // PIPELINE RESETS (RENDER THREAD)
     // PREPARES THE ENGINE FOR A FRESH FRAME-TEXTURE SET: DROPS STREAMING RESOURCES (RING, PBOS)
     // AND ANY PREVIOUS SET, THEN CLAIMS A NEW GENERATION.
@@ -544,12 +573,7 @@ public final class GLEngine extends GFXEngine {
         if (respec) {
             GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
             for (int i = 0; i < this.planes.length; i++) {
-                final Plane p = this.planes[i];
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, p.tex);
-                GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, p.align(s.strides[i]));
-                GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, p.rowLen(s.strides[i]));
-                GL11.nglTexImage2D(GL11.GL_TEXTURE_2D, 0, p.internal, p.w, p.h, 0, p.format, p.type, s.addrs[i]);
-                this.checkGLError("plane texImage");
+                this.specify(this.planes[i], this.planes[i].tex, s.strides[i], s.addrs[i]);
                 this.planeBytes[i] = needs[i];
             }
             this.pboWriteIdx = 0;
@@ -559,14 +583,9 @@ public final class GLEngine extends GFXEngine {
             // FRAME WHILE THE GPU MAY STILL BE COPYING OUT OF THE OTHER ONE
             final int writeIdx = (this.pboWriteIdx + 1) % NUM_PBOS;
             for (int i = 0; i < this.planes.length; i++) {
-                final Plane p = this.planes[i];
                 GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, this.pbos[i * NUM_PBOS + writeIdx]);
                 GL15.nglBufferData(GL21.GL_PIXEL_UNPACK_BUFFER, this.planeBytes[i], s.addrs[i], GL15.GL_STREAM_DRAW);
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, p.tex);
-                GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, p.align(s.strides[i]));
-                GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, p.rowLen(s.strides[i]));
-                GL11.nglTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, p.w, p.h, p.format, p.type, 0L);
-                if (GL_CHECKS) this.checkGLError("plane PBO texSub");
+                this.replace(this.planes[i], s.strides[i], 0L);
             }
             GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
             this.pboWriteIdx = writeIdx;
@@ -589,18 +608,10 @@ public final class GLEngine extends GFXEngine {
         GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, this.ringBufferId);
         long offset = (s.slot % RING_SLOTS) * this.ringSlotBytes;
         for (int i = 0; i < this.planes.length; i++) {
-            final Plane p = this.planes[i];
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, p.tex);
-            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, p.align(s.strides[i]));
-            GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, p.rowLen(s.strides[i]));
             if (this.planeBytes[i] != needs[i]) {
-                GL11.nglTexImage2D(GL11.GL_TEXTURE_2D, 0, p.internal, p.w, p.h, 0, p.format, p.type, offset);
-                this.checkGLError("ring plane texImage");
+                this.specify(this.planes[i], this.planes[i].tex, s.strides[i], offset);
                 this.planeBytes[i] = needs[i];
-            } else {
-                GL11.nglTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, p.w, p.h, p.format, p.type, offset);
-                if (GL_CHECKS) this.checkGLError("ring plane texSub");
-            }
+            } else this.replace(this.planes[i], s.strides[i], offset);
             offset += s.sizes[i];
         }
         this.ringFences[(int) (s.slot % RING_SLOTS)] = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -774,7 +785,7 @@ public final class GLEngine extends GFXEngine {
     }
 
     // PLANE LAYOUT
-    // BUILDS THE PER-PLANE LAYOUT: DIRECT FORMATS (BGRA/RGBA/RGB) TARGET managedTexture WITHOUT
+    // BUILDS THE PER-PLANE LAYOUT: DIRECT FORMATS (BGRA/RGBA/RGB/BCn) TARGET managedTexture WITHOUT
     // A SHADER PASS; EVERYTHING ELSE RENDERS PLANE TEXTURES THROUGH THE FBO CONVERT.
     private void buildPlanes() {
         final PixelFormat f = this.format;
@@ -790,6 +801,10 @@ public final class GLEngine extends GFXEngine {
                 case RGB -> { internal = GL11.GL_RGBA; glFormat = GL11.GL_RGB; type = this.bits > 8 ? GL11.GL_UNSIGNED_SHORT : GL11.GL_UNSIGNED_BYTE; }
                 case RGBA -> { internal = GL11.GL_RGBA; glFormat = GL11.GL_RGBA; type = this.bits > 8 ? GL11.GL_UNSIGNED_SHORT : GL12.GL_UNSIGNED_INT_8_8_8_8_REV; }
                 case YUYV, UYVY -> { internal = GL11.GL_RGBA; glFormat = GL11.GL_RGBA; type = GL11.GL_UNSIGNED_BYTE; }
+                // BLOCKS HAVE NO TEXEL TYPE. BC1 KEEPS ITS TRANSPARENT INDEX, AS DXGI_FORMAT_BC1_UNORM DOES
+                case BC1 -> { internal = EXTTextureCompressionS3TC.GL_COMPRESSED_RGBA_S3TC_DXT1_EXT; glFormat = 0; type = 0; }
+                case BC3 -> { internal = EXTTextureCompressionS3TC.GL_COMPRESSED_RGBA_S3TC_DXT5_EXT; glFormat = 0; type = 0; }
+                case BC7 -> { internal = ARBTextureCompressionBPTC.GL_COMPRESSED_RGBA_BPTC_UNORM_ARB; glFormat = 0; type = 0; }
                 default -> { // GRAY, NV AND PLANAR YUV: ONE SAMPLE PER TEXEL, TWO ON THE INTERLEAVED NV CHROMA
                     final boolean pair = i == 1 && (f == PixelFormat.NV12 || f == PixelFormat.NV21);
                     internal = pair ? this.glInternalRG : this.glInternalR;
@@ -808,6 +823,9 @@ public final class GLEngine extends GFXEngine {
         if (this.conv == CONV_NONE) {
             if (this.managedTexture == 0) this.managedTexture = this.newTexture();
             this.planes[0].tex = this.managedTexture;
+            // THE UPLOAD GIVES IT ANOTHER SIZE OR STORAGE, SO THE NEXT CONVERSION ALLOCATES ITS OWN AGAIN
+            this.managedTextureW = 0;
+            this.managedTextureH = 0;
             return;
         }
         final boolean packed = this.conv == CONV_YUYV;
@@ -831,16 +849,32 @@ public final class GLEngine extends GFXEngine {
         final long addr = MemoryUtil.memAddress(buffer);
         if (addr == 0L) return false;
 
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
-        GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, p.align(0));
-        GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, p.rowLen(0));
         GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, 0);
         GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, 0);
         GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
-
-        GL11.nglTexImage2D(GL11.GL_TEXTURE_2D, 0, p.internal, p.w, p.h, 0, p.format, p.type, addr);
-        this.checkGLError("preloaded frame glTexImage2D");
+        this.specify(p, texture, 0, addr);
         return true;
+    }
+
+    // GIVES A TEXTURE THE STORAGE AND THE PIXELS OF A PLANE, READ FROM data: AN ADDRESS, OR AN OFFSET OF THE BOUND UNPACK BUFFER.
+    // BLOCKS TAKE THE REAL SIZE OF THE PICTURE, SO THE PADDING OF AN ODD ONE IS NEVER SAMPLED
+    private void specify(final Plane p, final int texture, final int stride, final long data) {
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+        GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, p.align(stride));
+        GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, p.rowLen(stride));
+        if (p.blocks) GL13.nglCompressedTexImage2D(GL11.GL_TEXTURE_2D, 0, p.internal, this.width, this.height, 0, p.w * p.h * p.texelBytes, data);
+        else GL11.nglTexImage2D(GL11.GL_TEXTURE_2D, 0, p.internal, p.w, p.h, 0, p.format, p.type, data);
+        this.checkGLError("plane texImage");
+    }
+
+    // REPLACES THE PIXELS OF A PLANE TEXTURE THAT ALREADY HAS ITS STORAGE, FROM THE BOUND UNPACK BUFFER
+    private void replace(final Plane p, final int stride, final long offset) {
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, p.tex);
+        GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, p.align(stride));
+        GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, p.rowLen(stride));
+        if (p.blocks) GL13.nglCompressedTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, this.width, this.height, p.internal, p.w * p.h * p.texelBytes, offset);
+        else GL11.nglTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, p.w, p.h, p.format, p.type, offset);
+        if (GL_CHECKS) this.checkGLError("plane texSub");
     }
 
     // BYTES PLANE i READS FROM size BYTES WHOSE ROWS START stride APART, OR -1 AFTER A LATCHED WARNING WHEN GL CANNOT
@@ -939,7 +973,7 @@ public final class GLEngine extends GFXEngine {
         return new Submission(bufs, addrs, strides, sizes, -1L, 0);
     }
 
-    // CONVERSION KIND OF A LAYOUT: DIRECT FORMATS (BGRA, RGBA, RGB) NEED NO SHADER PASS
+    // CONVERSION KIND OF A LAYOUT: DIRECT FORMATS (BGRA, RGBA, RGB, BCn) NEED NO SHADER PASS
     private static int kindOf(final PixelFormat format) {
         return switch (format) {
             case GRAY -> CONV_GRAY;
@@ -952,7 +986,7 @@ public final class GLEngine extends GFXEngine {
     }
 
     private static boolean directUpload(final PixelFormat format) {
-        return format == PixelFormat.BGRA || format == PixelFormat.RGBA || format == PixelFormat.RGB;
+        return kindOf(format) == CONV_NONE;
     }
 
     // RUNS RIGHT AFTER AN ENVELOPE RESTORE (ACTUAL STATE == HOST STATE): SCANS THE TEXTURE
@@ -1055,6 +1089,7 @@ public final class GLEngine extends GFXEngine {
         final int type;
         final int texelBytes;
         final int elementBytes; // ONE GL ELEMENT: A COMPONENT, OR THE WHOLE PACKED 8_8_8_8 PIXEL
+        final boolean blocks;   // BCn: A TEXEL IS A 4x4 BLOCK, AND ITS ROWS ARE ALWAYS TIGHT
         int tex;
 
         Plane(final int w, final int h, final int internal, final int format, final int type, final int texelBytes) {
@@ -1065,15 +1100,17 @@ public final class GLEngine extends GFXEngine {
             this.type = type;
             this.texelBytes = texelBytes;
             this.elementBytes = type == GL11.GL_UNSIGNED_BYTE ? 1 : type == GL11.GL_UNSIGNED_SHORT ? 2 : 4;
+            this.blocks = type == 0;
         }
 
         int rowLen(final int stride) {
-            return stride == 0 ? 0 : stride / this.texelBytes;
+            return stride == 0 || this.blocks ? 0 : stride / this.texelBytes;
         }
 
         // GL_UNPACK_ALIGNMENT THAT LANDS ROWS OF rowLen(stride) TEXELS ON stride: GL PADS A ROW UP TO AN ALIGNMENT LARGER
         // THAN ONE ELEMENT, SO A STRIDE OF NO WHOLE TEXEL COUNT NEEDS ONE DIVIDING IT. 0 WHEN NONE FITS
         int align(final int stride) {
+            if (this.blocks) return stride == 0 || stride == this.w * this.texelBytes ? 1 : 0;
             final int rest = stride == 0 ? 0 : stride % this.texelBytes;
             if (rest == 0) return 1;
             for (int a = 8; a > this.elementBytes; a >>= 1)

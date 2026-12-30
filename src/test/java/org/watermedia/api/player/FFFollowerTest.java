@@ -9,8 +9,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
-import org.watermedia.api.codecs.Container;
-import org.watermedia.api.codecs.VideoCodec;
+import org.watermedia.api.codecs.Codec;
+import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.platform.Platform;
 import org.watermedia.api.platform.PlatformAPI;
 import org.watermedia.api.player.MediaPlayer.Status;
@@ -74,7 +74,7 @@ public class FFFollowerTest {
     static void boot() throws Exception {
         assumeTrue(MediaBootstrap.ffmpegAvailable(), "FFmpeg natives unavailable, skipping FFMediaPlayer follower tests");
         final Path file = media.resolve("clip.mov");
-        Fixtures.clip(file, Container.MOV, VideoCodec.PRORES, null, WIDTH, HEIGHT, FPS, SECONDS);
+        Fixtures.clip(file, Muldex.MOV, Codec.PRORES, null, WIDTH, HEIGHT, FPS, SECONDS);
         clip = Files.readAllBytes(file);
     }
 

@@ -537,9 +537,9 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     // REFUSED, ALREADY SATISFIED OR MADE AFTER release()
 
     /**
-     * Starts media playback from the beginning, recovering from any previous state
+     * Starts media playback from the beginning, or from the end with a negative {@link #speed(float)}, recovering from any previous state
      * (stopped, ended or error). An already-playing player restarts. Non-blocking.
-     * @return true if a run was launched, false when refused or released
+     * @return true if a run was launched, false when refused or released, as a {@link ServerMediaPlayer} without a duration refuses to start backwards
      */
     public final boolean start() {
         return this.launch(false, -1L);
@@ -604,7 +604,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
      */
     public abstract boolean seek(long time);
 
-    /** Returns the playback time in milliseconds: 0 before the first frame and after {@link #stop()}, the duration once ended. */
+    /** Returns the playback time in milliseconds: 0 before the first frame and after {@link #stop()}, the duration once ended, or 0 when it ended backwards. */
     public abstract long time();
 
     /**
@@ -644,18 +644,21 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     /** Frame rate of the video stream (a float because 29.97 exists), or 0 until known or without video. */
     public abstract float fps();
 
-    /** Returns the playback speed factor; 1.0 is normal speed. With a clock of the host it is the last speed that clock ran at. */
+    /** Returns the playback speed factor; 1.0 is normal speed and a negative one plays backwards. With a clock of the host it is the last speed that clock ran at. */
     public float speed() {
         final Host host = this.host;
         return host != null ? host.rate : this.speed;
     }
 
     /**
-     * Sets the playback speed factor, within (0.0, 4.0]; 1.0 is normal speed. A {@link #clock(MasterClock) clock} of the host
-     * decides its own range and may refuse.
+     * Sets the playback speed factor, from -4.0 to 4.0 but 0; 1.0 is normal speed and a negative one plays backwards, picture
+     * and sound. Backwards the playback ends at 0, or goes on from the end with {@link #repeat()}, and {@link #start()} starts
+     * from the end. It needs a source that {@link #canSeek() seeks}: before the source opens it is accepted, and one that cannot
+     * then plays at 1.0 with a {@link #warnings() warning}. A {@link #clock(MasterClock) clock} of the host decides its own range
+     * and may refuse.
      * @param speed the desired playback speed.
      * @return true if the speed applies, false when the value is out of range, the player cannot
-     *         change speed ({@link #canSpeed()}), the audio engine or the clock refused the new rate or the player was released.
+     *         change speed ({@link #canSpeed()}) or play backwards, the audio engine or the clock refused the new rate or the player was released.
      */
     public boolean speed(final float speed) {
         final Host host = this.host;
@@ -665,11 +668,11 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
             return speed == host.rate || this.canSpeed() && host.asks(() -> host.clock.speed(speed));
         }
         // NaN FAILS BOTH COMPARISONS, WHICH IS THE POINT: IT MUST NEVER REACH THE CLOCKS
-        if (!(speed > 0f && speed <= 4.0f) || !this.armed) return false;
+        if (!(Math.abs(speed) <= 4.0f) || speed == 0f || !this.armed) return false;
         // RE-REQUESTING THE CURRENT SPEED IS A SUCCESSFUL NO-OP (e.g. 1.0x ON SETUP)
         if (speed == this.speed) return true;
-        // THE AUDIO ENGINE APPLIES THE RATE FIRST; THE CLOCKS FOLLOW ONLY A SPEED IT ACCEPTED
-        if (!this.canSpeed() || (this.sfx != null && !this.sfx.speed(speed))) return false;
+        // THE AUDIO ENGINE APPLIES THE RATE FIRST; THE CLOCKS FOLLOW ONLY A SPEED IT ACCEPTED. WHAT PLAYS BACKWARDS REACHES IT ALREADY REVERSED
+        if (!this.canSpeed() || speed < 0f && !this.reversible() || this.sfx != null && !this.sfx.speed(Math.abs(speed))) return false;
         this.speed = speed;
         return true;
     }
@@ -830,7 +833,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         }
     }
 
-    // FOLLOWER HOOKS, CALLED ON THE TICKER: catchUp BRINGS A PLAYER THAT FELL BEHIND THE SESSION TO ms, AND guide SAYS WHERE THE SESSION
+    // FOLLOWER HOOKS, CALLED ON THE TICKER: catchUp BRINGS A PLAYER TO ms FROM WHAT IT ALREADY READ WHEN IT REACHES, AND guide SAYS WHERE THE SESSION
     // IS WHILE A SEEK OF THE PLAYER IS STILL IN FLIGHT. A PLAYER THAT CAN DROP WHAT IT ALREADY READ OVERRIDES BOTH
     boolean catchUp(final long ms) { return this.seekTo(ms); }
     void guide(final long ms) {}
@@ -841,6 +844,30 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     // THE CLOCK OF THE HOST, null WHILE THE PLAYER RUNS ON ITS OWN, AND THE HOOK THAT TELLS A PLAYER IT CHANGED
     final Host host() { return this.host; }
     void clockChanged() {}
+
+    // WHETHER THE SOURCE PLAYS BACKWARDS, true WHILE NOBODY KNOWS
+    boolean reversible() { return true; }
+
+    // TAKES THE SPEED OF THE SESSION, WHATEVER IT IS: THE SOUND THAT CANNOT FOLLOW IT GOES QUIET. FALSE WHEN THE SOURCE CANNOT
+    boolean adopt(final float speed) {
+        if (speed == this.speed) return true;
+        if (this.live()) return false;
+        if (speed < 0f && !this.reversible()) {
+            this.unreverse();
+            return false;
+        }
+        this.speed = speed;
+        return true;
+    }
+
+    // BACK TO 1x WHEN THE SOURCE TURNS OUT NOT TO PLAY BACKWARDS
+    void unreverse() {
+        if (this.speed < 0f) {
+            this.speed = 1.0f;
+            if (this.sfx != null) this.sfx.speed(1.0f);
+        }
+        this.warnings.add(IT, WaterMedia.WARN_PLAYER_REVERSE, "The source cannot play backwards, it plays at 1x");
+    }
 
     // THE SPEED THE PLAYER WAS SET TO, WHATEVER THE CLOCK OF THE HOST RUNS AT
     final float ownSpeed() { return this.speed; }
@@ -947,6 +974,11 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         final Status current = this.status();
 
         final boolean dormant = dormant(current);
+        // REPEAT AND RATE ARE SESSION STATE, TAKEN BEFORE A START SO THAT ONE GOES FROM THE END THE SESSION PLAYS FROM
+        if (target == Status.PLAYING || target == Status.PAUSED || target == Status.BUFFERING) {
+            if (this.repeat() != authority.repeat()) this.repeat(authority.repeat());
+            this.adopt(authority.speed());
+        }
 
         // DISCRETE STATE MIRROR: THE SESSION DICTATES START/PAUSE/STOP TRANSITIONS. ERROR PLAYERS ARE LEFT ALONE: RETRY
         // POLICY BELONGS TO THE OWNER. A BUFFERING SESSION HOLDS THIS PLAYER LIKE A PAUSE
@@ -957,14 +989,16 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
                     // RESTART THE LIFECYCLE FOREVER. NON-REPEAT MEDIA WITH LESS THAN THE TOLERANCE LEFT IS SKIPPED: THE
                     // SESSION ENDS BEFORE IT FINISHES LOADING
                     final boolean go;
+                    final boolean backwards = authority.speed() < 0f;
                     // AN ENDED PLAYER RESTARTS ONLY WHILE THE SESSION SITS BEFORE ITS OWN MEDIA'S END: THE SESSION DURATION
                     // MAY DIVERGE (BAD LATCH, MIXED VARIANTS) AND WOULD REPLAY IT FOREVER
                     if (current == Status.ENDED) {
                         final long end = this.duration() > 0 ? this.duration() : authority.duration();
-                        go = end > 0 && authorityTime(heard, 0L) < Math.max(end - this.toleranceMs, this.toleranceMs);
+                        final long at = authorityTime(heard, 0L);
+                        go = end > 0 && (backwards ? at : end - at) > Math.min(this.toleranceMs, end - this.toleranceMs);
                     } else {
                         go = authority.repeat() || authority.duration() <= 0
-                                || authority.duration() - authorityTime(heard, 0L) > this.toleranceMs;
+                                || (backwards ? authorityTime(heard, 0L) : authority.duration() - authorityTime(heard, 0L)) > this.toleranceMs;
                     }
                     if (!this.startIssued && go) {
                         this.startIssued = true; // BEFORE THE START, WHICH MAY WAKE THE PLAYER RIGHT AWAY
@@ -994,12 +1028,9 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
             default -> { return; }
         }
 
-        // REPEAT AND RATE ARE SESSION STATE; NO TIME AUTHORITY ON LIVE SOURCES, AND NO CORRECTION
-        // WHILE THE LOCAL PIPELINE IS STILL CATCHING UP
-        if (this.repeat() != authority.repeat()) this.repeat(authority.repeat());
-        if (this.speed() != authority.speed()) this.speed(authority.speed());
+        // NO TIME AUTHORITY ON LIVE SOURCES, AND NO CORRECTION WHILE THE LOCAL PIPELINE IS STILL CATCHING UP
         if (authority.live() || authority.duration() <= 0) return;
-        this.session.correct(ahead -> authorityTime(heard, ahead), authority.repeat() ? authority.duration() : 0L, target == Status.PLAYING, false);
+        this.session.correct(ahead -> authorityTime(heard, ahead), authority.repeat() ? authority.duration() : 0L, target == Status.PLAYING, false, 0L);
     }
 
     // UTILITY
@@ -1035,8 +1066,13 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         // SATURATE LIKE THE AUTHORITY: A LIVE POSITION NEAR Long.MAX_VALUE MUST NOT WRAP NEGATIVE
         final long t = run > Long.MAX_VALUE - target.time() ? Long.MAX_VALUE : target.time() + run;
         final long d = target.duration();
-        if (d <= 0 || target.live()) return t;
-        return target.repeat() ? t % d : Math.min(t, d);
+        if (d <= 0 || target.live()) return Math.max(0L, t);
+        return fold(t, d, target.repeat(), target.speed() < 0f);
+    }
+
+    // PUTS A TIME INSIDE A MEDIA: IT WRAPS WITH repeat AND STAYS AT THE ENDS WITHOUT. THE END IS THE START OF THE NEXT ROUND UNLESS THE PLAYBACK COMES FROM IT
+    static long fold(final long ms, final long durationMs, final boolean repeat, final boolean backwards) {
+        return !repeat ? MathUtil.clamp(ms, 0L, durationMs) : backwards && ms == durationMs ? ms : Math.floorMod(ms, durationMs);
     }
 
     // COMBINES CLEANUP FAILURES: THE FIRST CAUSE KEEPS THE REST AS SUPPRESSED, EXCEPT THAT AN Error OUTRANKS AN EXCEPTION AND A
@@ -1317,7 +1353,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
      * @param status   playback status at capture time
      * @param time     playback position in milliseconds at capture time
      * @param duration total media duration in milliseconds, or 0 when unknown
-     * @param speed    playback speed factor, in (0, 4]
+     * @param speed    playback speed factor, any finite one but 0 and negative when it plays backwards; a client before 3.0.5 rejects one out of (0, 4]
      * @param repeat   whether playback loops at the end of the media
      * @param live     whether the media source is a live stream
      */
@@ -1333,8 +1369,8 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         public PlayerState {
             if (status == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PLAYER_STATE_NULL_STATUS) + "Failed to create the player state due to null status");
             if (time < 0 || duration < 0) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PLAYER_STATE_NEGATIVE_TIME) + "Failed to create the player state due to negative time or duration");
-            // NaN FAILS BOTH COMPARISONS: THIS ALSO SHIELDS AGAINST CORRUPTED FLOAT PAYLOADS
-            if (!(speed > 0f && speed <= 4f)) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PLAYER_STATE_SPEED) + "Failed to create the player state due to invalid speed: " + speed + " (expected in (0, 4])");
+            // THIS ALSO SHIELDS AGAINST CORRUPTED FLOAT PAYLOADS
+            if (!Float.isFinite(speed) || speed == 0f) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PLAYER_STATE_SPEED) + "Failed to create the player state due to invalid speed: " + speed + " (expected finite and not 0)");
         }
 
         /** Encodes this snapshot into its fixed binary form, a new heap buffer positioned at zero and ready to transmit. */
@@ -1385,10 +1421,12 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         private long seekSeen;       // THE seekNanos STAMP WHOSE LANDING IS ALREADY TIMED
         private long latencyMs;      // HOW LONG THE LAST SEEK TOOK TO LAND
         private int corrections;     // SEEKS ASKED FOR IN A ROW
+        private long pinnedMs = -1L; // WHERE THE LAST SEEK OF A HELD CLOCK WENT
 
         // PULLS THE PLAYER TO target, WHICH ANSWERS WHERE IT SHOULD BE IN SOME MILLISECONDS FROM NOW, AND RETURNS WHETHER IT IS SETTLED THERE. A TIMELINE
-        // THAT LOOPS IS CIRCULAR, running SAYS WHETHER THE TARGET MOVES AND lost THAT THE PLAYER HAS NOTHING LEFT TO PLAY WHERE IT IS
-        boolean correct(final LongUnaryOperator target, final long loopMs, final boolean running, final boolean lost) {
+        // THAT LOOPS IS CIRCULAR, running SAYS WHETHER THE TARGET MOVES AND lost THAT THE PLAYER HAS NOTHING LEFT TO PLAY WHERE IT IS.
+        // A HELD CLOCK OF THE HOST PINS THE PICTURE: PAST pinMs, ONE FRAME, THE PLAYER GOES TO THE VERY PICTURE. 0 PINS NOTHING
+        boolean correct(final LongUnaryOperator target, final long loopMs, final boolean running, final boolean lost, final long pinMs) {
             final MediaPlayer player = MediaPlayer.this;
             final long now = System.nanoTime();
             // THE STAMP IS READ BEFORE THE STATUS: A SEEK TAKEN IN BETWEEN SHOWS UP AS BUFFERING, NEVER AS A LANDING
@@ -1418,11 +1456,19 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
             // ONE CORRECTION, ONE THRESHOLD: PAST THE TOLERANCE, JUMP TO THE TARGET. NO RATE TRIMMING: IT READS AS THE VIDEO RANDOMLY
             // RUNNING SLOW, AND A CLIENT ONLY FALLS BEHIND A BARE CLOCK. BEHIND IT, THE PLAYER CATCHES UP (guide KEEPS THE LANDING ON THE
             // TARGET). AHEAD OF IT, ONLY A SEEK GOES BACK, AIMED AT WHERE THE TARGET WILL BE WHEN IT LANDS
-            final long drift = circular(target.applyAsLong(0L) - player.time(), loopMs);
+            final long goal = target.applyAsLong(0L);
+            final long drift = circular(goal - player.time(), loopMs);
+            if (pinMs > 0L) {
+                // ONE SEEK PER PLACE THE HOST LEAVES IT: A SOURCE THAT LANDS FAR FROM IT IS NOT ASKED AGAIN
+                if (Math.abs(drift) <= pinMs && !lost || goal == this.pinnedMs) return true;
+                this.pinnedMs = goal;
+                return !player.catchUp(goal);
+            }
+            this.pinnedMs = -1L;
             if (Math.abs(drift) <= player.toleranceMs && !lost) return true;
             if (now - this.landedNanos < SEEK_COOLDOWN_NS) return false;
             this.landedNanos = now;
-            if (!(drift > 0 ? player.catchUp(target.applyAsLong(0L)) : player.seekTo(target.applyAsLong(running ? this.latencyMs : 0L)))) return false;
+            if (!((player.speed() < 0f ? drift < 0 : drift > 0) || !running ? player.catchUp(goal) : player.seekTo(target.applyAsLong(this.latencyMs)))) return false;
 
             // A CORRECTION THIS SOON AFTER THE LAST ONE MEANS THAT ONE MISSED
             this.corrections = now - this.correctedNanos < CHAIN_NS ? this.corrections + 1 : 1;
@@ -1483,7 +1529,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         long at(final long aheadMs, final long durationMs, final boolean repeat) {
             final long run = (long) (aheadMs * (double) this.speed);
             final long ms = run > 0 && this.ms > Long.MAX_VALUE - run ? Long.MAX_VALUE : run < 0 && this.ms < Long.MIN_VALUE - run ? Long.MIN_VALUE : this.ms + run;
-            return repeat ? Math.floorMod(ms, durationMs) : Math.max(0L, Math.min(ms, durationMs));
+            return fold(ms, durationMs, repeat, this.speed < 0f);
         }
 
         // WHETHER IT IS OUT OF A MEDIA THAT DOES NOT REPEAT

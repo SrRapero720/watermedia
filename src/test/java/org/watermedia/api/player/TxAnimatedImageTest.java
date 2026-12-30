@@ -5,7 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.LegacyImageData;
+import org.watermedia.api.codecs.ImageData;
 import org.watermedia.api.player.MediaPlayer.Status;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.MediaBootstrap;
@@ -101,9 +101,9 @@ public class TxAnimatedImageTest {
     void steppedFramesMatchTheDecoder(final String name) throws IOException {
         // THE PREFETCHED FRAMES AND THE STEP BACK REUSE POOLED BUFFERS THAT HOLD OLDER FRAMES AND RECEIVE ONLY WHAT CHANGED
         final Path file = Fixtures.RESOURCES.resolve(name);
-        final LegacyImageData expected = LegacyImageData.decode(Fixtures.readAll(file));
-        final long[] starts = new long[expected.frames().length];
-        for (int i = 1; i < starts.length; i++) starts[i] = starts[i - 1] + expected.delays()[i - 1];
+        final ImageData expected = CodecsAPI.decode(Fixtures.readAll(file));
+        final long[] starts = new long[expected.frames().size()];
+        for (int i = 1; i < starts.length; i++) starts[i] = starts[i - 1] + expected.frames().get(i - 1).durationMs();
         final MRL mrl = PlayerAPI.mrl(Fixtures.fileUri(file));
         assertTrue(mrl.await(MRL_TIMEOUT_MS), "the MRL resolves");
         final HeadlessGFXEngine gfx = new HeadlessGFXEngine(false);
@@ -120,7 +120,7 @@ public class TxAnimatedImageTest {
                 assertTrue(PlayerWait.awaitCondition(() -> gfx.uploadCount() > uploads, STEP_SETTLE_MS), "step " + step + " uploaded a frame");
                 final int found = Arrays.binarySearch(starts, player.time());
                 final int index = found >= 0 ? found : -found - 2;
-                assertEquals(expected.frames()[index], gfx.lastUpload().duplicate(), name + " frame " + index + " after step " + step);
+                assertEquals(expected.frames().get(index).pixels(), gfx.lastUpload().duplicate(), name + " frame " + index + " after step " + step);
             }
         } finally {
             player.release();

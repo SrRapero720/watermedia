@@ -11,9 +11,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
-import org.watermedia.api.codecs.AudioCodec;
-import org.watermedia.api.codecs.Container;
-import org.watermedia.api.codecs.VideoCodec;
+import org.watermedia.api.codecs.Codec;
+import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.player.MediaPlayer.Status;
 import org.watermedia.api.util.SampleType;
 import org.watermedia.test.support.Fixtures;
@@ -68,7 +67,7 @@ public class FFHostClockTest {
     static void boot() throws Exception {
         assumeTrue(MediaBootstrap.ffmpegAvailable(), "FFmpeg natives unavailable, skipping the clock tests of FFMediaPlayer");
         video = media.resolve("video.mkv");
-        Fixtures.clip(video, Container.MKV, VideoCodec.H264, null, WIDTH, HEIGHT, FPS, SECONDS);
+        Fixtures.clip(video, Muldex.MKV, Codec.H264, null, WIDTH, HEIGHT, FPS, SECONDS);
         sound = media.resolve("sound.wav");
         Fixtures.wav(sound, RATE_HZ, 1, Fixtures.tone((short) 7_000, RATE_HZ * SECONDS));
     }

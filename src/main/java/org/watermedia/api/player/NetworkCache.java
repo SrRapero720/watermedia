@@ -118,6 +118,46 @@ final class NetworkCache {
         return store(store, HexFormat.of().formatHex(hash), hash, new CachedBytes(bytes, null, false, expiresAt)) != null;
     }
 
+    /** Creates the empty file a large body is written to before {@link #make(URI, Path, long)} takes it, or returns null without a store. */
+    public static Path part() throws IOException {
+        final Store store = active;
+        return store == null ? null : Files.createTempFile(store.dir, FILE_PREFIX, PART_SUFFIX);
+    }
+
+    /** Stores a file of {@link #part()} as {@link #make(URI, byte[], long)} does; false leaves it to the caller. */
+    public static boolean make(final URI key, final Path part, final long expiresAt) {
+        final Store store = active;
+        if (store == null) return false;
+        final byte[] hash = keyHash(key, null, null);
+        final String hex = HexFormat.of().formatHex(hash);
+        try {
+            return commit(store, hex, hash, part, Files.size(part), null, expiresAt) != null;
+        } catch (final IOException failure) {
+            writeFailed(store, file(store, hex), failure);
+            return false;
+        }
+    }
+
+    /** Returns the file WaterMedia made for {@code key}, renewing its use, or null when it expired or is gone. */
+    public static Path madeFile(final URI key) throws IOException {
+        final Store store = active;
+        if (store == null) return null;
+        final String hex = HexFormat.of().formatHex(keyHash(key, null, null));
+        synchronized (store) { return stored(store, hex) == null ? null : file(store, hex); }
+    }
+
+    /** Returns what tells the stored body of a source from any other one it had, renewing its use, or null when none is stored. */
+    public static Stamp stamp(final URI uri, final HttpHeaders headers, final String accept) throws IOException {
+        final Store store = active;
+        if (store == null || !isHttp(uri)) return null;
+        final String hex = HexFormat.of().formatHex(keyHash(uri, headers, accept));
+        synchronized (store) {
+            final Entry entry = stored(store, hex);
+            // EVERY DOWNLOAD WRITES ITS FILE ANEW, SO ITS DATE TELLS TWO BODIES THAT EXPIRE TOGETHER APART
+            return entry == null ? null : new Stamp(hex + ":" + Files.getLastModifiedTime(file(store, hex)).toMillis(), entry.size, entry.expiresAt);
+        }
+    }
+
     /** Forgets the bytes WaterMedia made for {@code key}. */
     public static void drop(final URI key) {
         final Store store = active;
@@ -303,44 +343,53 @@ final class NetworkCache {
 
     // A CACHE FAILURE NEVER FAILS THE DOWNLOAD THAT ALREADY SUCCEEDED: THE CALLER JUST GETS NO CACHED FILE
     private static Path store(final Store store, final String hex, final byte[] hash, final CachedBytes body) {
-        final long budget = DataTool.megabytes(Math.max(1L, WaterMediaConfig.player.cacheBudget));
-        final long size = body.bytes.length;
-        if (size > budget) return null;
-        final Path file = file(store, hex);
+        if (body.bytes.length > DataTool.megabytes(Math.max(1L, WaterMediaConfig.player.cacheBudget))) return null;
         try {
             final Path partial = Files.createTempFile(store.dir, FILE_PREFIX, PART_SUFFIX);
             try {
                 Files.write(partial, body.bytes);
-                synchronized (store) {
-                    if (active != store) return null;
-                    final Entry existing = stored(store, hex);
-                    if (existing != null) {
-                        if (existing.size == size) return file;
-                        delete(store, hex);
-                    }
-                    IOTool.move(partial, file);
-                    store.index.put(hex, new Entry(hash, body.expiresAt, size, body.contentType));
-                    store.totalBytes += size;
-                    // EVICTS FROM THE LEAST RECENTLY USED END UNTIL THE STORE FITS; THE FRESH ENTRY IS THE TAIL AND FITS ALONE
-                    final Iterator<Map.Entry<String, Entry>> eldest = store.index.entrySet().iterator();
-                    while (store.totalBytes > budget) {
-                        final Map.Entry<String, Entry> old = eldest.next();
-                        if (old.getKey().equals(hex)) break;
-                        Files.deleteIfExists(file(store, old.getKey()));
-                        store.totalBytes -= old.getValue().size;
-                        eldest.remove();
-                    }
-                    flushIndex(store);
-                    return file;
-                }
+                return commit(store, hex, hash, partial, body.bytes.length, body.contentType, body.expiresAt);
             } finally {
                 Files.deleteIfExists(partial);
             }
         } catch (final IOException failure) {
-            if (!store.writeWarned) LOGGER.warn(IT, "Media cache write failed for {}", file, failure);
-            store.writeWarned = true;
+            writeFailed(store, file(store, hex), failure);
             return null;
         }
+    }
+
+    // GIVES A WRITTEN FILE ITS PLACE IN THE STORE, OR NULL WHEN IT DOES NOT FIT OR ANOTHER STORE OPENED MEANWHILE
+    private static Path commit(final Store store, final String hex, final byte[] hash, final Path partial, final long size, final String contentType, final long expiresAt) throws IOException {
+        final long budget = DataTool.megabytes(Math.max(1L, WaterMediaConfig.player.cacheBudget));
+        if (size > budget) return null;
+        final Path file = file(store, hex);
+        synchronized (store) {
+            if (active != store) return null;
+            final Entry existing = stored(store, hex);
+            if (existing != null) {
+                if (existing.size == size) return file;
+                delete(store, hex);
+            }
+            IOTool.move(partial, file);
+            store.index.put(hex, new Entry(hash, expiresAt, size, contentType));
+            store.totalBytes += size;
+            // EVICTS FROM THE LEAST RECENTLY USED END UNTIL THE STORE FITS; THE FRESH ENTRY IS THE TAIL AND FITS ALONE
+            final Iterator<Map.Entry<String, Entry>> eldest = store.index.entrySet().iterator();
+            while (store.totalBytes > budget) {
+                final Map.Entry<String, Entry> old = eldest.next();
+                if (old.getKey().equals(hex)) break;
+                Files.deleteIfExists(file(store, old.getKey()));
+                store.totalBytes -= old.getValue().size;
+                eldest.remove();
+            }
+            flushIndex(store);
+            return file;
+        }
+    }
+
+    private static void writeFailed(final Store store, final Path file, final IOException failure) {
+        if (!store.writeWarned) LOGGER.warn(IT, "Media cache write failed for {}", file, failure);
+        store.writeWarned = true;
     }
 
     private static void delete(final Store store, final String hex) throws IOException {
@@ -468,6 +517,8 @@ final class NetworkCache {
 
     public record CachedBytes(byte[] bytes, String contentType, boolean cached, long expiresAt) {}
     public record CachedFile(Path path, boolean cached, String contentType) {}
+    /** One body of a source: its name among all the ones it had, its size and when it expires. */
+    public record Stamp(String name, long size, long expiresAt) {}
     // A SHARED DOWNLOAD AND THE CACHE FILE THE WORKER STORED IT AS, null WHEN IT WAS NOT CACHEABLE OR THE STORE FAILED
     private record Download(CachedBytes body, Path file) {}
     private record Entry(byte[] hash, long expiresAt, long size, String contentType) {}

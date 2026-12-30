@@ -16,10 +16,13 @@ final class FrameQueue<T> {
 
     // WRITER SIDE
     // QUEUES A FRAME, WAITING WHILE THE QUEUE IS FULL, OR CLOSES IT AND RETURNS false ONCE THE QUEUE IS ABORTED OR THE WAIT INTERRUPTED
-    boolean put(final T frame, final long ptsMs, final long durationMs, final int generation) {
+    boolean put(final T frame, final long ptsMs, final long durationMs, final int generation) { return this.put(frame, ptsMs, durationMs, generation, this.capacity); }
+
+    // THE SAME WITH ANOTHER LIMIT: WHAT PLAYS BACKWARDS COMES MANY AT A TIME
+    boolean put(final T frame, final long ptsMs, final long durationMs, final int generation, final int capacity) {
         synchronized (this) {
             boolean interrupted = false;
-            while (this.slots.size() >= this.capacity && !this.aborted && !interrupted) {
+            while (this.slots.size() >= capacity && !this.aborted && !interrupted) {
                 try {
                     this.wait();
                 } catch (final InterruptedException e) {

@@ -81,6 +81,10 @@ public class TxHostClockTest {
             near(player, clock, 0L);
             clock.move(-5_000L);
             assertTrue(PlayerWait.awaitCondition(() -> player.time() == 0L, TIMEOUT_MS), "before the start it waits at 0");
+            for (int i = 0; i < 40; i++) {
+                assertEquals(0L, player.time(), "its time stands while the clock is before it");
+                Thread.sleep(OBSERVE_MS / 40L);
+            }
 
             player.repeat(true);
             clock.move(length * 3L + 300L);

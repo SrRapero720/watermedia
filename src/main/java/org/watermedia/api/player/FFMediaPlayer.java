@@ -66,10 +66,11 @@ public final class FFMediaPlayer extends MediaPlayer {
     private static final ThreadFactory THREADS = ThreadTool.workerFactory("FFThread", Thread.NORM_PRIORITY);
 
     // A/V SYNC THRESHOLDS (SECONDS)
-    private static final double AV_SYNC_TOO_EARLY_SEC = 0.040;
+    private static final long EARLY_MS = 40;
+    private static final double AV_SYNC_TOO_EARLY_SEC = EARLY_MS / 1_000.0;
     // AUDIO FEEDS THE SFX ENGINE EAGERLY: ITS BUFFER POOL IS THE BACKPRESSURE (upload() FALSE WHEN FULL) AND ITS QUEUE DEPTH
     // ABSORBS GAME HITCHES. THIS LEAD ONLY CAPS BOGUS PTS JUMPS AND MUST STAY WELL BELOW THE CLOCK JUMPS FFDemuxer CORRECTS
-    private static final double AUDIO_MAX_LEAD_SEC = 0.5;
+    private static final long AUDIO_MAX_LEAD_MS = 500;
 
     // PERFORMANCE MONITORING: THE CLOCK RATE IS SAMPLED AND CHECKED EVERY INTERVAL; SLOW CONSUMPTION ITERATIONS ARE
     // COUNTED AND REPORTED ONCE WHEN THE RUN ENDS
@@ -110,6 +111,7 @@ public final class FFMediaPlayer extends MediaPlayer {
 
     // CONVERSION: FORMAT CONVERSION AND/OR scale/LOD DOWNSCALE OF THE FRAMES OF FFMPEG, AND OF THE ONES IN PLAIN MEMORY A REGISTERED DECODER DELIVERS
     private Scaler scaler;
+    private Scaler keeper; // THE SAME FOR THE PICTURES KEPT TO PLAY BACKWARDS, OF THE VIDEO DECODER THREAD
     private Resampler resampler;
     private PixelFormat resampledFormat;
     private int resampledWidth;
@@ -173,7 +175,8 @@ public final class FFMediaPlayer extends MediaPlayer {
     private int generation;
     private int epoch;
     private boolean settled;
-    private boolean fromStart; // THE LANDING PLAYS FROM THE BEGINNING OF THE MEDIA
+    private boolean reversed;  // THE FRAMES PLAY BACKWARDS AND CARRY THEIR TIME NEGATED, AND SO DOES EVERY TIME BELOW THAT IS COMPARED WITH THEM (SEE at)
+    private boolean fromStart; // THE LANDING PLAYS FROM THE BEGINNING OF THE MEDIA, OR FROM ITS END BACKWARDS
     private long floorMs = Long.MIN_VALUE;
     // THE MEDIA A REBUFFER WAITS FOR, AND WHERE THE FOLLOWER SAYS THE SESSION IS WHILE A SEEK FLIES
     private volatile long cushionMs;
@@ -188,7 +191,8 @@ public final class FFMediaPlayer extends MediaPlayer {
     private boolean outside;
     private boolean silent;
     private boolean rushed; // THE CLOCK RUNS FASTER THAN A DECODER IS EXPECTED TO FOLLOW
-    private long playedMs;
+    private long playedMs = Long.MIN_VALUE;
+    private long pictureMs = Long.MIN_VALUE; // WHERE THE LAST PICTURE SHOWN STARTS, OR WHERE THE LAST SEEK WENT BEFORE IT SHOWS ANY
     private long soundMs = NO_SOUND;
 
     // PERFORMANCE COUNTERS
@@ -344,14 +348,15 @@ public final class FFMediaPlayer extends MediaPlayer {
     @Override
     public boolean previousFrame() {
         if (!super.previousFrame() || !this.paused() || !this.canSeek()) return false;
-        return this.askSeek(this.time() - this.clock.frameDurationMs(), true, false);
+        return this.askSeek(this.time() - this.clock.frameDurationMs(), true, this.speed() < 0f);
     }
 
     @Override
     public boolean nextFrame() {
         if (!super.nextFrame() || !this.paused() || !this.canSeek()) return false;
         // THE NEXT FRAME IS ALMOST ALWAYS READ ALREADY, SO THE STEP DROPS UP TO IT INSTEAD OF ASKING THE INPUT AGAIN
-        return this.askSeek(this.time() + this.clock.frameDurationMs(), true, true);
+        // BACKWARDS A PICTURE LANDS ON ITS LAST INSTANT, SO ONE THAT ENDS THERE WOULD STAY
+        return this.askSeek(this.time() + this.clock.frameDurationMs() + (this.speed() < 0f ? 1L : 0L), true, this.speed() > 0f);
     }
 
     @Override
@@ -431,7 +436,7 @@ public final class FFMediaPlayer extends MediaPlayer {
     }
 
     @Override
-    public long time() { return this.clock.timeMs(); }
+    public long time() { return Math.max(0L, this.clock.timeMs()); }
 
     @Override
     public boolean speed(final float speed) {
@@ -439,6 +444,16 @@ public final class FFMediaPlayer extends MediaPlayer {
         // THE LOOP ADOPTS THE SPEED A CLOCK OF THE HOST TOOK
         if (this.host() == null) this.clock.speed(speed);
         LOGGER.debug(IT, "Speed -> {}x", speed);
+        return true;
+    }
+
+    @Override
+    boolean reversible() { return !this.opened || this.canSeek(); }
+
+    @Override
+    boolean adopt(final float speed) {
+        if (!super.adopt(speed)) return false;
+        if (this.clock.speed() != speed) this.clock.speed(speed); // THE LOOP FINDS OUT WHETHER THE SOUND CAN FOLLOW (SEE rate)
         return true;
     }
 
@@ -492,10 +507,11 @@ public final class FFMediaPlayer extends MediaPlayer {
 
     // BEHIND THE SESSION, WHAT WAS ALREADY READ MAY REACH IT: THE CONSUMPTION LOOP DROPS UP TO THERE, OR SEEKS WHEN IT DOES NOT REACH
     @Override
-    boolean catchUp(final long ms) { return this.requestClampedSeek(ms, false, true); }
+    boolean catchUp(final long ms) { return this.requestClampedSeek(ms, true, true); }
 
+    // PRECISE, OR A LONG GROUP LEAVES IT AT A KEYFRAME FURTHER THAN THE TOLERANCE, FROM WHERE IT IS CORRECTED AGAIN FOREVER
     @Override
-    boolean seekTo(final long ms) { return this.requestClampedSeek(ms, false, false); }
+    boolean seekTo(final long ms) { return this.requestClampedSeek(ms, true, false); }
 
     // READ BY THE CONSUMPTION LOOP WHILE A SEEK HAS NOT LANDED
     @Override
@@ -623,6 +639,32 @@ public final class FFMediaPlayer extends MediaPlayer {
         return ByteBuffer.allocateDirect((int) needed);
     }
 
+    // THE PLANES OF A PICTURE OF FFMPEG AT THE UPLOAD TARGET, THROUGH A SCALER WHEN THE ENGINE CANNOT TAKE THEM AS THEY ARE, OR null WHEN IT FAILS
+    private Planes planes(final FFFrame picture, final Scaler scaler, final boolean direct, final int targetW, final int targetH) {
+        final PixelFormat format = picture.format();
+        final long[] planes = new long[format.planes()];
+        final int[] strides = new int[planes.length];
+        boolean flipped = false; // STORED UPSIDE DOWN
+        for (int i = 0; i < planes.length; i++) {
+            planes[i] = picture.address(i);
+            strides[i] = picture.stride(i);
+            flipped |= strides[i] < 0;
+        }
+        final Planes own = new Planes(format, picture.bits(), picture.width(), picture.height(), planes, strides);
+        if (direct && !flipped && targetW == picture.width() && targetH == picture.height()) return own;
+        final int converted = scaler.scale(picture, direct, targetW, targetH);
+        if (converted < 0 || converted == 0 && (!direct || flipped)) return null;
+        // WITHOUT A SCALER WHAT THE ENGINE TAKES DEGRADES TO THE SOURCE SIZE
+        if (converted == 0) return own;
+        final long[] scaled = new long[scaler.format.planes()];
+        final int[] steps = new int[scaled.length];
+        for (int i = 0; i < scaled.length; i++) {
+            scaled[i] = scaler.address(i);
+            steps[i] = scaler.stride(i);
+        }
+        return new Planes(scaler.format, scaler.bits, targetW, targetH, scaled, steps);
+    }
+
     // SHOWS A FRAME AT THE UPLOAD TARGET, OR RETURNS false WHEN IT CANNOT BE SHOWN. THE ENGINE TAKES WHAT IT SAMPLES AS IT IS, IN RAM OR ON ITS OWN DEVICE, AND
     // THE REST IS CONVERTED
     private boolean present(final IFrame source) {
@@ -658,32 +700,15 @@ public final class FFMediaPlayer extends MediaPlayer {
                 width = targetW;
                 height = targetH;
             } else if (frame instanceof final FFFrame picture) {
-                planes = new long[format.planes()];
-                strides = new int[planes.length];
-                boolean flipped = false; // STORED UPSIDE DOWN
-                for (int i = 0; i < planes.length; i++) {
-                    planes[i] = picture.address(i);
-                    strides[i] = picture.stride(i);
-                    flipped |= strides[i] < 0;
-                }
-                if (!direct || flipped || targetW != width || targetH != height) {
-                    if (this.scaler == null) this.scaler = new Scaler();
-                    final int converted = this.scaler.scale(picture, direct, targetW, targetH);
-                    if (converted < 0 || converted == 0 && (!direct || flipped)) return false;
-                    // WITHOUT A SCALER WHAT THE ENGINE TAKES DEGRADES TO THE SOURCE SIZE
-                    if (converted > 0) {
-                        width = targetW;
-                        height = targetH;
-                        format = this.scaler.format;
-                        bits = this.scaler.bits;
-                        planes = new long[format.planes()];
-                        strides = new int[planes.length];
-                        for (int i = 0; i < planes.length; i++) {
-                            planes[i] = this.scaler.address(i);
-                            strides[i] = this.scaler.stride(i);
-                        }
-                    }
-                }
+                if (this.scaler == null) this.scaler = new Scaler();
+                final Planes ready = this.planes(picture, this.scaler, direct, targetW, targetH);
+                if (ready == null) return false;
+                width = ready.width();
+                height = ready.height();
+                format = ready.format();
+                bits = ready.bits();
+                planes = ready.addresses();
+                strides = ready.strides();
             } else {
                 Frame plain = frame.download();
                 if (!direct || targetW != width || targetH != height) {
@@ -752,7 +777,7 @@ public final class FFMediaPlayer extends MediaPlayer {
 
     // EAGER AUDIO UPLOADS WHILE THE CLOCK RUNS, LIFECYCLE LOOP ONLY (A SECOND CONSUMER RACES THE PIPELINE). THE ENGINE
     // POOL IS THE BACKPRESSURE AND THE CLOCK TRACKS THE AUDIBLE POSITION; A JUST-IN-TIME GATE
-    // UNDERRUNS ON EVERY HICCUP; AUDIO_MAX_LEAD_SEC ONLY CAPS RUNAWAY PTS JUMPS.
+    // UNDERRUNS ON EVERY HICCUP; AUDIO_MAX_LEAD_MS ONLY CAPS RUNAWAY PTS JUMPS.
     private boolean drainAudio(final Pipeline decoder) {
         if (this.sfx == null || !decoder.audio()) return false;
         final FrameQueue<Samples> frames = decoder.audioFrames();
@@ -762,7 +787,7 @@ public final class FFMediaPlayer extends MediaPlayer {
             final long pending = this.sfx.pendingMs();
             if (pending == 0L) this.soundMs = NO_SOUND;
             else {
-                final long away = this.soundMs - pending - this.clock.timeMs();
+                final long away = this.soundMs - pending - this.at(this.clock.timeMs());
                 if (Math.abs(away) > SOUND_DRIFT_MS) {
                     LOGGER.debug(IT, "The sound starts over, it was {}ms away from the clock of the host", away);
                     this.quiet();
@@ -779,9 +804,15 @@ public final class FFMediaPlayer extends MediaPlayer {
                 didWork = true;
                 continue;
             }
-            if (slot.ptsMs() / 1_000.0 - this.clock.time() > AUDIO_MAX_LEAD_SEC) break;
+            // PAST THE END THE CLOCK STANDS STILL: SOUND THAT COMES LATER THAN THE END IS NEVER HEARD, AND LEFT HERE THE MEDIA WOULD NEVER BE OVER
+            if (this.over()) {
+                frames.next();
+                didWork = true;
+                continue;
+            }
+            if (slot.ptsMs() - this.at(this.clock.timeMs()) > AUDIO_MAX_LEAD_MS) break;
             if (this.governed) {
-                final long clockMs = this.clock.timeMs();
+                final long clockMs = this.at(this.clock.timeMs());
                 if (this.silent || this.outside || this.soundMs == NO_SOUND) {
                     // NOTHING IS QUEUED: WHAT IS OVER IS DROPPED AND WHAT COMES LATER WAITS FOR ITS TIME
                     if (slot.ptsMs() + slot.durationMs() <= clockMs) {
@@ -816,7 +847,7 @@ public final class FFMediaPlayer extends MediaPlayer {
             // DEPTH, SO SUBTRACT THE PENDING (LATENCY-COMPENSATED) AUDIO FROM THIS FRAME'S END.
             this.playedMs = Math.max(this.playedMs, framePtsMs + frameDurationMs);
             if (this.governed) this.soundMs = framePtsMs + frameDurationMs;
-            else this.clock.update((framePtsMs + frameDurationMs - this.sfx.pendingMs()) / 1_000.0, this.epoch);
+            else this.clock.update(this.at(framePtsMs + frameDurationMs - this.sfx.pendingMs()) / 1_000.0, this.epoch);
             didWork = true;
         }
         return didWork;
@@ -838,12 +869,18 @@ public final class FFMediaPlayer extends MediaPlayer {
             this.aligned = false;
             if (host == null) {
                 this.governed = this.outside = false;
-                this.rate(this.ownSpeed());
-                decoder.mute(Pipeline.NONE);
-                this.unrush(decoder);
             }
         }
-        if (host == null) return;
+        if (host == null) {
+            // A SESSION RUNS AT ANY SPEED AND A SOURCE MAY TURN OUT TO BE LIVE, WHERE NOTHING GOES BACK
+            if (this.ownSpeed() < 0f && !this.canSeek()) {
+                this.unreverse();
+                this.switchRequest = true;
+            }
+            this.rate(this.ownSpeed());
+            this.pace(decoder, false);
+            return;
+        }
         final Reading reading = host.read();
         if (reading == null) return;
 
@@ -857,11 +894,7 @@ public final class FFMediaPlayer extends MediaPlayer {
             this.outside = false;
             return;
         }
-        // WHAT THE ENGINE CANNOT PLAY IS NOT DECODED, AND PAST THE SPEEDS A DECODER IS EXPECTED TO FOLLOW A LATE PICTURE LEAPS BETWEEN KEYFRAMES
-        decoder.mute(this.silent ? this.clock.timeMs() : Pipeline.NONE);
-        this.rushed = !held && Math.abs(reading.speed()) > MAX_SOUND_SPEED;
-        if (this.rushed) decoder.rush(this.clock.timeMs());
-        else this.unrush(decoder);
+        this.pace(decoder, held);
 
         // PAST THE END THE LAST PICTURE STAYS AND BEFORE THE START THE FIRST ONE, IN SILENCE
         final boolean outside = reading.outside(duration, repeat);
@@ -871,30 +904,51 @@ public final class FFMediaPlayer extends MediaPlayer {
         final long last = Math.max(0L, duration - LAST_PICTURE_MS);
         final long target = reading.at(0L, duration, repeat);
         final long loop = repeat ? duration : 0L;
-        if (!outside || target == 0L || local < last) {
-            // A RUN STARTS WHERE THE CLOCK ALREADY IS, AND A MEDIA PLAYED TO ITS END GOES BACK AS SOON AS THE CLOCK DOES
-            final long goal = outside ? Math.min(last, target) : target;
-            if (!this.aligned) {
-                this.aligned = true;
-                if (Math.abs(circular(goal - local, loop)) > this.tolerance() && this.seekTo(goal)) return;
-            }
-            final boolean lost = drained && !repeat && target < this.playedMs;
-            if (!this.correction.correct(ahead -> outside ? goal : reading.at(ahead, duration, repeat), loop, !held && !outside, lost)) return;
+        final boolean backwards = this.clock.speed() < 0.0;
+        final long frame = Math.max(1L, this.clock.frameDurationMs());
+        // A RUN STARTS WHERE THE CLOCK ALREADY IS, AND A MEDIA PLAYED TO ITS END GOES BACK AS SOON AS THE CLOCK DOES. PAST THE END WHAT IS LEFT PLAYS OUT
+        final long goal = !outside || backwards ? target : target > last && local >= last ? local : Math.min(last, target);
+        if (!this.aligned) {
+            this.aligned = true;
+            if (Math.abs(circular(goal - local, loop)) > (held ? frame : this.tolerance()) && this.seekTo(goal)) return;
         }
+        // WITH NO PICTURE LEFT, BEHIND THE LAST ONE THERE IS NOTHING TO SHOW, WHATEVER THE SOUND STILL HOLDS. SOUND ALONE IS WHERE IT IS HEARD
+        final boolean pictures = this.gfx != null && decoder.video() && !decoder.videoTrack().cover();
+        final boolean lost = !repeat && (pictures ? !decoder.videoComing() && decoder.videoFrames().empty() && this.at(target) + EARLY_MS < this.pictureMs
+                : drained && this.at(target) + SOUND_DRIFT_MS < (this.soundMs == NO_SOUND ? this.playedMs : this.soundMs - this.sfx.pendingMs()));
+        if (!this.correction.correct(ahead -> outside ? goal : reading.at(ahead, duration, repeat), loop, !held && !outside, lost, held ? frame : 0L)) return;
         if (this.settled && this.clock.status() == Status.PLAYING) this.clock.follow(Math.max(0L, local + circular(target - local, loop)) / 1_000.0);
     }
+
+    // WHAT THE ENGINE CANNOT PLAY IS NOT DECODED, AND PAST THE SPEEDS A DECODER IS EXPECTED TO FOLLOW A LATE PICTURE LEAPS BETWEEN KEYFRAMES
+    private void pace(final Pipeline decoder, final boolean held) {
+        // PAST THE END THE CLOCK STANDS STILL, AND SOUND THAT COMES LATER THAN THE END WOULD WAIT FOR IT FOREVER
+        decoder.mute(!this.silent ? Pipeline.NONE : this.over() ? Pipeline.END : this.clock.timeMs());
+        this.rushed = !held && Math.abs(this.clock.speed()) > MAX_SOUND_SPEED;
+        if (this.rushed) decoder.rush(this.clock.timeMs());
+        else this.unrush(decoder);
+    }
+
+    // WHETHER A CLOCK OF THE HOST PAST THE END LEFT NOTHING TO HEAR
+    private boolean over() { return this.outside && !this.reversed && this.clock.timeMs() >= this.duration(); }
+
+    // A TIME OF THE MEDIA AS THE FRAMES CARRY IT, OR BACK
+    private long at(final long ms) { return this.reversed ? -ms : ms; }
 
     // BACK AT A SPEED THE DECODER FOLLOWS, A PICTURE THAT LEAPT HAS NO FRAMES UNTIL ITS NEXT KEYFRAME, SO IT READS AGAIN WHERE THE CLOCK IS
     private void unrush(final Pipeline decoder) {
         this.rushed = false;
         decoder.rush(Pipeline.NONE);
-        if (decoder.leapt() && this.settled) this.requestClampedSeek(this.clock.timeMs(), true, false);
+        // PAST THE END NO FRAME IS MISSED, AND A SEEK THERE WOULD FIND NO PICTURE
+        if (decoder.leapt() && this.settled && !this.over()) this.requestClampedSeek(this.clock.timeMs(), true, false);
     }
 
-    // RUNS THE CLOCK AND THE ENGINE AT A SPEED. AN ENGINE THAT CANNOT GOES QUIET, WHICH ONLY A CLOCK OF THE HOST ASKS FOR
+    // RUNS THE CLOCK AND THE ENGINE AT A SPEED, WHICH GETS REVERSED SOUND WHEN IT IS NEGATIVE. AN ENGINE THAT CANNOT GOES QUIET, WHICH ONLY A CLOCK OF THE HOST
+    // OR A SESSION ASKS FOR
     private void rate(final float speed) {
         if (this.clock.speed() != speed) this.clock.speed(speed);
-        final boolean silent = this.sfx != null && this.sfx.speed() != speed && !(speed > 0f && speed <= MAX_SOUND_SPEED && this.sfx.speed(speed));
+        final float pitch = Math.abs(speed);
+        final boolean silent = this.sfx != null && this.sfx.speed() != pitch && !(pitch <= MAX_SOUND_SPEED && this.sfx.speed(pitch));
         if (silent && !this.silent) this.quiet();
         this.silent = silent;
     }
@@ -920,7 +974,7 @@ public final class FFMediaPlayer extends MediaPlayer {
             this.totalSkippedFrames = 0;
             this.totalRenderedFrames = 0;
             this.aligned = false;
-            this.playedMs = 0L;
+            this.playedMs = this.pictureMs = Long.MIN_VALUE;
             this.soundMs = NO_SOUND;
             double renderDebtSec = 0; // ADAPTIVE FRAME DROPPING: CONVERT+UPLOAD TIME OWED TO THE FRAME BUDGET
             this.switchRequest = false; // THE QUALITY AND AUDIO PICK ARE ALREADY THE LATEST; A STALE SWITCH WOULD REBUILD THE FRESH PIPELINE
@@ -936,8 +990,7 @@ public final class FFMediaPlayer extends MediaPlayer {
             this.mediaDurationMs = NO_DURATION;
 
             // THE DECODER OPENS THE INPUT, STARTS THE CLOCK AND ITS DECODE THREADS; LOADING LEAVES ONCE IT OPENED OR FAILED
-            this.open();
-            if (this.clock.awaitNotStatus(Status.LOADING, 0) == Status.ERROR) return;
+            if (!this.open()) return;
 
             // CONSUMPTION LOOP
             while (!Thread.currentThread().isInterrupted()) {
@@ -958,6 +1011,16 @@ public final class FFMediaPlayer extends MediaPlayer {
                     this.followHost(decoder, decoder.ended() && videoFrames.empty() && audioFrames.empty());
                     current = this.clock.status();
                 }
+                if (this.switchRequest) continue;
+                // A CHANGE OF DIRECTION READS AGAIN FROM WHERE THE CLOCK IS, UNLESS A SEEK ALREADY DOES
+                if (this.clock.speed() < 0.0 != this.reversed && (current == Status.PLAYING || current == Status.PAUSED || current == Status.BUFFERING)) {
+                    final PlaybackClock.Seek pending = this.clock.consumeSeek();
+                    final long turnMs = pending != null ? pending.targetMs() : this.clamp(this.clock.timeMs());
+                    if (this.clock.requestSeek(turnMs, pending == null || pending.precise(), false)) {
+                        this.seekTargetMs = turnMs;
+                        this.seekNanos = System.nanoTime();
+                    }
+                }
                 final boolean audioOn = this.sfx != null && decoder.audio() && !this.silent;
                 if (nowMs() - this.warnedMs > PERF_CHECK_INTERVAL_MS) {
                     this.warnedMs = nowMs();
@@ -969,22 +1032,29 @@ public final class FFMediaPlayer extends MediaPlayer {
                 // SOUND OF THE OLD POSITION STOPS AT ONCE AND NOTHING PLAYS UNTIL EVERY STREAM HAS A FRAME OF THE NEW ONE
                 final PlaybackClock.Seek seek = this.clock.consumeSeek();
                 if (seek != null) {
-                    if (seek.ahead() && this.settled && seek.targetMs() > playMs && seek.targetMs() - playMs <= CATCH_UP_MS && decoder.covers(seek.targetMs())) {
-                        this.floorMs = seek.targetMs();
+                    final boolean backward = this.clock.speed() < 0.0;
+                    final long ahead = this.at(seek.targetMs()) - this.at(playMs);
+                    if (seek.ahead() && this.settled && backward == this.reversed && ahead > 0L && ahead <= CATCH_UP_MS && decoder.covers(seek.targetMs())) {
+                        this.floorMs = this.at(seek.targetMs());
                         decoder.floor(this.generation, this.floorMs);
                     } else {
-                        this.generation = decoder.seek(seek.targetMs(), seek.precise());
-                        this.floorMs = seek.precise() ? seek.targetMs() : Long.MIN_VALUE;
+                        this.reversed = backward;
+                        this.generation = decoder.seek(seek.targetMs(), seek.precise(), backward);
+                        this.floorMs = backward || seek.precise() ? this.at(seek.targetMs()) : Long.MIN_VALUE;
                     }
                     this.epoch = seek.epoch();
                     this.settled = false;
-                    this.fromStart = seek.targetMs() == 0;
+                    this.fromStart = backward ? seek.targetMs() >= this.duration() : seek.targetMs() == 0;
                     this.cushionMs = 0;
                     this.guideMs = Long.MIN_VALUE;
-                    this.playedMs = 0L;
+                    this.playedMs = Long.MIN_VALUE;
+                    this.pictureMs = this.at(seek.targetMs());
                     this.quiet();
                     continue;
                 }
+
+                // BACKWARDS THE PICTURES COME IN PARTS, WHICH ONLY REACH A FAST CLOCK WHEN THEY ARE DECODED FROM WHERE IT IS
+                if (this.reversed && this.settled && current == Status.PLAYING) decoder.floor(this.generation, this.at(this.clock.timeMs()));
 
                 // PAUSED BY REQUEST AND LANDED, THE READERS PARK. A PAUSE THAT CAME BEFORE THE LANDING STILL READS UP TO ITS FRAMES
                 decoder.hold(this.settled && this.clock.holding());
@@ -1023,7 +1093,7 @@ public final class FFMediaPlayer extends MediaPlayer {
                     }
                     // A STILL (ONE VIDEO FRAME, NO AUDIO) BEHAVES LIKE THE IMAGE PLAYER'S: SHOWN UNTIL displayTime
                     // ENDS IT, FOREVER WHEN UNTIMED, NEVER LOOPED (REPLAYING THE PIPELINE FOR THE SAME PIXELS BUYS NOTHING)
-                    if (!decoder.audio() && decoder.videoDecoded() <= 1) {
+                    if (decoder.video() && !decoder.audio() && decoder.videoDecoded() <= 1) {
                         this.hlsLiveSource = false; // A FULLY DRAINED FINITE SOURCE IS NEVER LIVE
                         final long shown = this.displayTimeMs;
                         if (shown > 0) {
@@ -1037,13 +1107,13 @@ public final class FFMediaPlayer extends MediaPlayer {
                         continue;
                     }
                     if (this.repeat()) {
-                        // ALL DATA CONSUMED: SEEK TO THE BEGINNING AFTER THE FULL DRAIN, NOT AT THE END OF THE INPUT, SO NO PACKET IS LOST.
+                        // ALL DATA CONSUMED: SEEK TO THE BEGINNING, OR TO THE END BACKWARDS, AFTER THE FULL DRAIN, NOT AT THE END OF THE INPUT, SO NO PACKET IS LOST.
                         // THE SEEK FLUSHES THE ENGINE, SO IT WAITS UNTIL THE LAST SOUND WAS HEARD
                         if (audioOn && this.sfx.pendingMs() > TAIL_MS) {
                             this.clock.awaitChange(TAIL_MS);
                             continue;
                         }
-                        this.clock.requestSeek(0, false, false);
+                        this.clock.requestSeek(this.reversed ? this.duration() : 0L, false, false);
                         continue;
                     }
                     this.publishTransition(Status.ENDED);
@@ -1080,8 +1150,8 @@ public final class FFMediaPlayer extends MediaPlayer {
                 long landAudioMs = -1;
                 if (!this.settled) {
                     // THE FOLLOWER SAYS WHERE THE SESSION IS WHILE ITS SEEK FLIES: THE LANDING GOES THERE, NOT WHERE THE SEEK WAS SENT
-                    final long guide = this.guideMs;
-                    if (guide > this.floorMs && guide >= this.seekTargetMs && guide - this.seekTargetMs <= GUIDE_RANGE_MS) {
+                    final long guide = this.guideMs == Long.MIN_VALUE ? Long.MIN_VALUE : this.at(this.guideMs);
+                    if (guide > this.floorMs && guide >= this.at(this.seekTargetMs) && guide - this.at(this.seekTargetMs) <= GUIDE_RANGE_MS) {
                         this.floorMs = guide;
                         decoder.floor(this.generation, guide);
                         continue;
@@ -1098,16 +1168,19 @@ public final class FFMediaPlayer extends MediaPlayer {
                     final long audioStart = audioHead != null ? audioHead.ptsMs() - (audioOn ? this.sfx.pendingMs() : 0L) : Long.MIN_VALUE;
                     // FROM THE BEGINNING NOTHING IS DROPPED: A STREAM THAT STARTS LATE (A DELAYED AUDIO TRACK) JOINS WHEN IT STARTS, AND
                     // THE CLOCK NEVER STARTS BEFORE 0 FOR THE PRE-ROLL OF A CODEC
-                    final long start = this.fromStart && videoHead != null && audioHead != null ? Math.max(0L, Math.min(videoStart, audioStart)) : Math.max(videoStart, audioStart);
+                    long start = this.fromStart && videoHead != null && audioHead != null ? Math.max(this.at(this.reversed ? this.duration() : 0L), Math.min(videoStart, audioStart)) : Math.max(videoStart, audioStart);
+                    // BACKWARDS A PICTURE BEGINS WHERE IT ENDS IN THE MEDIA, PAST THE TARGET. PAUSED IT STAYS WHERE IT BEGINS THERE, AS FORWARD
+                    if (this.reversed && this.floorMs != Long.MIN_VALUE) start = Math.max(start, this.floorMs);
+                    if (this.reversed && videoHead != null && this.clock.pauseRequested()) start = Math.max(start, videoHead.ptsMs() + videoHead.durationMs() - 1L);
                     if (videoHead != null && videoHead.ptsMs() + videoHead.durationMs() <= start || audioHead != null && audioHead.ptsMs() + audioHead.durationMs() <= start) {
                         this.floorMs = start;
                         decoder.floor(this.generation, start);
                         continue;
                     }
                     landing = true;
-                    landMs = start != Long.MIN_VALUE ? start : this.clock.timeMs();
-                    if (videoHead != null) landVideoMs = videoHead.ptsMs();
-                    if (audioHead != null) landAudioMs = audioHead.ptsMs();
+                    landMs = start != Long.MIN_VALUE ? this.at(start) : this.clock.timeMs();
+                    if (videoHead != null) landVideoMs = this.at(videoHead.ptsMs());
+                    if (audioHead != null) landAudioMs = this.at(audioHead.ptsMs());
                 }
 
                 boolean didWork = false;
@@ -1161,7 +1234,7 @@ public final class FFMediaPlayer extends MediaPlayer {
 
                         // A/V SYNC, BYPASSED BY THE LANDING: ITS FRAME IS THE ONE THE CLOCK IS ABOUT TO START ON, AND IT GOES UP EVEN
                         // WHEN THE LANDING RESOLVES INTO PAUSED, SO A SEEK ON A PAUSED PLAYER SHOWS ITS TARGET
-                        final double clockSec = this.clock.time();
+                        final double clockSec = this.reversed ? -this.clock.time() : this.clock.time();
                         final double frameSec = slot.ptsMs() / 1_000.0;
                         final double diff = frameSec - clockSec;
 
@@ -1207,6 +1280,7 @@ public final class FFMediaPlayer extends MediaPlayer {
                         else renderDebtSec = Math.max(0, renderDebtSec - (frameDurSec - workSec));
 
                         this.playedMs = Math.max(this.playedMs, slot.ptsMs() + slot.durationMs());
+                        this.pictureMs = slot.ptsMs();
                         // CONSUME (frameSec ALREADY HOLDS THE TIMING; THE FRAME GOES BACK TO ITS POOL)
                         videoFrames.next();
                         if (shown) {
@@ -1215,7 +1289,7 @@ public final class FFMediaPlayer extends MediaPlayer {
                         }
 
                         // CLOCK UPDATE: THE PICTURE DRIVES THE CLOCK ONLY WITHOUT SOUND
-                        if (!audioOn && !landing && !this.governed) this.clock.update(frameSec, this.epoch);
+                        if (!audioOn && !landing && !this.governed) this.clock.update(this.reversed ? -frameSec : frameSec, this.epoch);
 
                         didWork = true;
                         break;
@@ -1230,6 +1304,7 @@ public final class FFMediaPlayer extends MediaPlayer {
                     final long target = this.seekTargetMs;
                     if (this.clock.land(landMs / 1_000.0, this.epoch)) {
                         this.settled = true;
+                        playMs = landMs; // THE NEXT PASS MAY ASK FOR ANOTHER SEEK BEFORE IT READS THE CLOCK
                         starvedStartMs = 0;
                         behindStartMs = 0;
                         // THE LANDING MOVED THE CLOCK, SO THE RATE WINDOW STARTS THERE
@@ -1287,7 +1362,7 @@ public final class FFMediaPlayer extends MediaPlayer {
                     if (this.clock.transition(Status.BUFFERING)) {
                         this.settled = false;
                         this.fromStart = false;
-                        this.floorMs = Math.max(this.floorMs, this.clock.timeMs());
+                        this.floorMs = Math.max(this.floorMs, this.at(this.clock.timeMs()));
                         decoder.floor(this.generation, this.floorMs);
                         if (this.sfx != null) this.sfx.pause();
                     }
@@ -1330,7 +1405,8 @@ public final class FFMediaPlayer extends MediaPlayer {
 
     // OPENS THE DECODER OF THE CURRENT QUALITY AND AUDIO: THE HOST'S PICK, WHOSE LANGUAGE FINDS ITS STREAM AGAIN WHEN THE INDEX
     // MOVED, ELSE THE DECODER'S CHOICE BY THE PREFERRED LANGUAGE AMONG THE SEPARATE TRACKS, OR THE MAIN INPUT'S STREAMS WITHOUT ANY
-    private void open() {
+    // IT COMES BACK ONCE THE SOURCE OPENED, OR false WHEN IT FAILED
+    private boolean open() throws InterruptedException {
         final URI uri = this.source.uri(this.quality);
         super.quality(this.source.qualityOf(uri));
         LOGGER.debug(IT, "Resolved quality {}", this.quality);
@@ -1342,15 +1418,21 @@ public final class FFMediaPlayer extends MediaPlayer {
         // THE POSITION ASKED FOR SO FAR IS WHERE THE DECODER OPENS, SO IT NEVER READS FROM THE BEGINNING FIRST. A SEEK THAT COMES
         // WHILE IT OPENS STAYS PENDING FOR THE CONSUMPTION LOOP
         final PlaybackClock.Seek initial = this.clock.consumeSeek();
-        this.generation = initial == null ? decoder.generation() : decoder.seek(initial.targetMs(), initial.precise());
+        // BACKWARDS A RUN STARTS FROM THE END, WHICH ONLY THE OPEN FINDS
+        final boolean backward = this.clock.speed() < 0.0;
+        this.generation = initial == null && !backward ? decoder.generation() : decoder.seek(initial == null ? Pipeline.END : initial.targetMs(), initial == null || initial.precise(), backward);
         this.epoch = initial == null ? this.clock.epoch() : initial.epoch();
-        this.floorMs = initial != null && initial.precise() ? initial.targetMs() : Long.MIN_VALUE;
         this.settled = false;
-        this.fromStart = initial == null || initial.targetMs() == 0;
         this.cushionMs = 0;
         this.guideMs = Long.MIN_VALUE;
         this.decoder = decoder; // PUBLISHED BEFORE IT RUNS, SO abort() ALWAYS REACHES ITS NATIVE I/O
         decoder.start();
+        if (this.clock.awaitNotStatus(Status.LOADING, 0) == Status.ERROR) return false;
+        // THE OPEN TURNS A RUN FORWARD WHEN THE SOURCE CANNOT GO BACK
+        this.reversed = decoder.backward();
+        this.floorMs = initial != null && (this.reversed || initial.precise()) ? this.at(initial.targetMs()) : Long.MIN_VALUE;
+        this.fromStart = initial == null || (this.reversed ? initial.targetMs() >= this.duration() : initial.targetMs() == 0);
+        return true;
     }
 
     // JOINS THE DECODER'S THREADS BEFORE THE RUN PUBLISHES ITS LAST STATUS
@@ -1364,7 +1446,7 @@ public final class FFMediaPlayer extends MediaPlayer {
     // SOURCE SWITCH (QUALITY OR AUDIO TRACK): A NEW DECODER RESUMES WHERE THE OLD ONE WAS; LIVE STREAMS START AT THE LIVE EDGE
     // INSTEAD, WHERE A SEEK FAILS AND FEEDS BACK
     private void switchSource() throws InterruptedException {
-        final long currentMs = this.clock.timeMs();
+        final long currentMs = this.time();
         final boolean live = this.live();
 
         LOGGER.info(IT, "Switching to quality {} and audio {} at {}ms (live={})", this.quality, this.audioPick, currentMs, live);
@@ -1383,8 +1465,7 @@ public final class FFMediaPlayer extends MediaPlayer {
         // LATCHED, SO THE LANDING AT THE NEW QUALITY RESOLVES INTO PAUSED WHEN IT WAS
         if (!this.clock.reload()) return;
         if (!live) this.clock.requestSeek(currentMs, true, false);
-        this.open();
-        if (this.clock.awaitNotStatus(Status.LOADING, 0) == Status.ERROR) return;
+        if (!this.open()) return;
 
         LOGGER.info(IT, "Switched to quality {} and audio {}", this.quality, this.audioTrack);
     }
@@ -1393,6 +1474,8 @@ public final class FFMediaPlayer extends MediaPlayer {
     private void cleanup() {
         if (this.scaler != null) this.scaler.close();
         this.scaler = null;
+        if (this.keeper != null) this.keeper.close(); // ITS DECODER THREAD IS GONE
+        this.keeper = null;
         if (this.resampler != null) this.resampler.close();
         this.resampler = null;
         this.resampled = null;
@@ -1417,6 +1500,9 @@ public final class FFMediaPlayer extends MediaPlayer {
     }
 
     // NESTED TYPES
+    // WHERE THE PLANES OF A PICTURE ARE IN RAM, WHOSE ROWS START strides APART
+    private record Planes(PixelFormat format, int bits, int width, int height, long[] addresses, int[] strides) {}
+
     // THE PLAYER SIDE OF THE PIPELINE: THE NETWORK CACHE, THE VULKAN ENGINE'S DEVICE, THE AUDIO ENGINE'S FORMAT AND THE OPEN
     // AND FAILURE REPORTS. EVERY CALL RUNS ON ITS DEMUX THREAD
     private final class Callbacks implements Pipeline.Host {
@@ -1466,6 +1552,40 @@ public final class FFMediaPlayer extends MediaPlayer {
                 return null;
             }
             return new Pipeline.Pcm(out, entry.channels());
+        }
+
+        @Override
+        public FramePool.Kept keep(final IFrame source, final FramePool pool) throws IOException {
+            final FFMediaPlayer player = FFMediaPlayer.this;
+            FFFrame fetched = null;
+            try {
+                final IFrame frame = source instanceof final VkFrame gpu ? fetched = gpu.fetch() : source;
+                if (!(frame instanceof final FFFrame picture)) {
+                    // A REGISTERED DECODER'S KEEPS ITS SIZE AND IS SCALED WHEN IT SHOWS
+                    final Frame plain = frame.download();
+                    final ByteBuffer pixels = pool.take(Math.toIntExact(plain.format().frameBytes(plain.width(), plain.height(), plain.bits()))).order(plain.pixels().order());
+                    pixels.put(0, plain.pixels(), plain.pixels().position(), pixels.capacity());
+                    return new FramePool.Kept(pool, new Frame(pixels, plain.width(), plain.height(), plain.format(), plain.bits(), plain.color(), plain.timeMs(), plain.durationMs()));
+                }
+                if (player.keeper == null) player.keeper = new Scaler();
+                final Planes ready = player.planes(picture, player.keeper, player.gfx.supports(picture.format(), picture.bits()),
+                        scaled(picture.width(), player.scaleWidth, player.lod.percent()), scaled(picture.height(), player.scaleHeight, player.lod.percent()));
+                if (ready == null) return null;
+                final PixelFormat format = ready.format();
+                final ByteBuffer pixels = pool.take(Math.toIntExact(format.frameBytes(ready.width(), ready.height(), ready.bits())));
+                long into = MemoryUtil.memAddress(pixels);
+                for (int i = 0; i < ready.addresses().length; i++) {
+                    final int row = format.planeWidth(i, ready.width()) * format.texelBytes(i, ready.bits());
+                    final int rows = format.planeHeight(i, ready.height());
+                    final int stride = ready.strides()[i];
+                    if (stride == row) MemoryUtil.memCopy(ready.addresses()[i], into, (long) row * rows);
+                    else for (int y = 0; y < rows; y++) MemoryUtil.memCopy(ready.addresses()[i] + (long) y * stride, into + (long) y * row, row);
+                    into += (long) row * rows;
+                }
+                return new FramePool.Kept(pool, new Frame(pixels, ready.width(), ready.height(), format, ready.bits(), picture.color(), picture.timeMs(), picture.durationMs()));
+            } finally {
+                if (fetched != null) fetched.close();
+            }
         }
 
         @Override
@@ -1555,8 +1675,14 @@ public final class FFMediaPlayer extends MediaPlayer {
             player.playable = true;
             LOGGER.info(IT, "FFMediaPlayer started - video: {} (hw: {}{}), audio: {}", decoder.video(), decoder.hardware(),
                     !decoder.vulkan() ? "" : decoder.filters() ? ", frames stay on the GPU through libplacebo" : ", frames stay on the GPU", decoder.audio());
-            // LOADING ENDS HERE: THE CLOCK BUFFERS UNTIL THE CONSUMPTION LOOP LANDS IT ON THE FIRST FRAMES
-            player.clock.start();
+            // A SOURCE THAT CANNOT GO BACK PLAYS FORWARD. A CLOCK OF THE HOST KEEPS ITS SPEED AND ONLY PAUSES IT
+            if (decoder.backward() && !player.canSeek()) {
+                if (player.host() == null) player.unreverse();
+                player.clock.speed(1.0);
+                decoder.forward();
+            }
+            // LOADING ENDS HERE: THE CLOCK BUFFERS UNTIL THE CONSUMPTION LOOP LANDS IT ON THE FIRST FRAMES, THE LAST ONES BACKWARDS
+            player.clock.start(decoder.backward() ? decoder.durationMs() / 1_000.0 : 0.0);
         }
 
         @Override

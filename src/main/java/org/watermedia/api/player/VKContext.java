@@ -78,6 +78,12 @@ public interface VKContext {
     boolean ycbcrSampler();
 
     /**
+     * Whether the {@code textureCompressionBC} feature was enabled on {@link #vkDevice()}. When true the engine
+     * samples BC1, BC3 and BC7 textures as they are; the default, {@code false}, declines them.
+     */
+    default boolean textureCompressionBC() { return false; }
+
+    /**
      * Schedules a destruction callback to run once the consumer's in-flight frames that might still
      * reference the engine's resources have completed. The engine calls this from {@code release()}
      * and whenever a superseded view retires, instead of destroying its images/views immediately, so

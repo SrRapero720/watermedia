@@ -16,7 +16,7 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.Platform;
 import org.lwjgl.vulkan.*;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.decoders.Placebo;
+import org.watermedia.api.codecs.ffmpeg.PlaceboGraph;
 import org.watermedia.api.codecs.ffmpeg.VkFrame;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.PixelFormat;
@@ -25,6 +25,7 @@ import org.watermedia.natives.ffmpeg.avutil.AVFrame;
 import org.watermedia.natives.ffmpeg.avutil.AVHWDeviceContext;
 import org.watermedia.natives.ffmpeg.avutil.AVHWFramesContext;
 import org.watermedia.natives.ffmpeg.avutil.AVVulkanDeviceContext;
+import org.watermedia.test.support.BcBlocks;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.PlayerWait;
@@ -32,6 +33,8 @@ import org.watermedia.test.support.YuvFrames;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
@@ -40,6 +43,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -87,14 +91,14 @@ import static org.watermedia.natives.ffmpeg.global.avutil.AV_PIX_FMT_VULKAN;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_buffer_unref;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_frame_alloc;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_frame_clone;
-import static org.watermedia.natives.ffmpeg.global.avutil.av_frame_unref;
-import static org.watermedia.natives.ffmpeg.global.avutil.av_make_q;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_frame_free;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_frame_get_buffer;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_frame_unref;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_hwframe_ctx_alloc;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_hwframe_ctx_init;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_hwframe_get_buffer;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_hwframe_transfer_data;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_make_q;
 import static org.watermedia.test.support.YuvFrames.assertUniform;
 
 /** Verifies {@link VKEngine} conversions, upload routes and shared kit, and the FFmpeg-decoded and libplacebo-filtered frames it samples, on a headless Vulkan 1.1 device with and without its optional features. */
@@ -142,7 +146,7 @@ public class VKEngineTest {
     private static Renderer renderer;
     private static int family;
     private static VkPhysicalDeviceMemoryProperties memory;
-    private static boolean ycbcr, hostImport, validation;
+    private static boolean ycbcr, hostImport, validation, blocks;
     // THE DEVICE CAN SAMPLE 8-BIT 4:2:0 THROUGH A YCBCR CONVERSION AT EITHER CHROMA SITING, SO THE ENGINE MUST ROUTE IT THERE
     private static boolean ycbcr420;
     private static long alignment;
@@ -238,8 +242,10 @@ public class VKEngineTest {
             if (api >= VK_API_VERSION_1_2) ycbcrFeatures.pNext(vulkan12.address());
             if (api >= VK_API_VERSION_1_3) vulkan12.pNext(vulkan13.address());
             // RAW ADDRESSES: LWJGL'S TYPED pNext PREPENDS AND WOULD CUT THE CHAIN BEHIND THE STRUCT
-            vkGetPhysicalDeviceFeatures2(physical, VkPhysicalDeviceFeatures2.calloc(stack).sType$Default().pNext(ycbcrFeatures.address()));
+            final VkPhysicalDeviceFeatures2 offered = VkPhysicalDeviceFeatures2.calloc(stack).sType$Default().pNext(ycbcrFeatures.address());
+            vkGetPhysicalDeviceFeatures2(physical, offered);
             ycbcr = ycbcrFeatures.samplerYcbcrConversion();
+            blocks = offered.features().textureCompressionBC();
             final VkFormatProperties planar = VkFormatProperties.malloc(stack);
             vkGetPhysicalDeviceFormatProperties(physical, VK_FORMAT_G8_B8_R8_3PLANE_420_UNORM, planar);
             final int planarNeed = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT
@@ -300,6 +306,7 @@ public class VKEngineTest {
             }
             // THE FEATURE CHAIN OUTLIVES THE DEVICES: FFMPEG READS IT THROUGH VKContext#deviceInfo
             features = VkPhysicalDeviceFeatures2.calloc().sType$Default();
+            features.features().textureCompressionBC(blocks);
             ycbcrEnabled = VkPhysicalDeviceSamplerYcbcrConversionFeatures.calloc().sType$Default().samplerYcbcrConversion(ycbcr);
             features.pNext(ycbcrEnabled.address());
             // PLUS WHAT LIBPLACEBO AND FFMPEG'S FILTER SHADERS NEED, AS THE APP'S DEVICE ENABLES IT
@@ -331,7 +338,7 @@ public class VKEngineTest {
             close();
             throw new AssertionError("Vulkan is present but the LWJGL stack cannot list its extensions; raise org.lwjgl.system.stackSize", e);
         }
-        System.out.println("[VKEngineTest] " + name + ": samplerYcbcrConversion=" + ycbcr + " (4:2:0 " + ycbcr420 + "), hostImport=" + hostImport
+        System.out.println("[VKEngineTest] " + name + ": samplerYcbcrConversion=" + ycbcr + " (4:2:0 " + ycbcr420 + "), textureCompressionBC=" + blocks + ", hostImport=" + hostImport
                 + " (alignment " + alignment + "), videoDecode=" + decoding + ", external handles=" + shareable + ", filter features=" + filters
                 + ", validation layer " + (validation ? "on" : "not installed"));
     }
@@ -470,12 +477,12 @@ public class VKEngineTest {
         final int visibleW = 60, visibleH = 30;
         final AVFrame hw = av_frame_alloc(), sw = av_frame_alloc(), out = av_frame_alloc();
         AVBufferRef framesRef = null;
-        Placebo placebo = null;
+        PlaceboGraph placebo = null;
         try {
             framesRef = picture(deviceRef, hw, sw, false);
             hw.colorspace(AVCOL_SPC_BT709).color_range(AVCOL_RANGE_MPEG).color_primaries(AVCOL_PRI_BT709).color_trc(AVCOL_TRC_BT709)
                     .flags(hw.flags() | AV_FRAME_FLAG_INTERLACED);
-            placebo = Placebo.open(hw, deviceRef, av_make_q(1, 25));
+            placebo = PlaceboGraph.open(hw, deviceRef, av_make_q(1, 25));
             // ONE FRAME COMES OUT ONCE THE NEXT ONE GOES IN, THE LAST ONE ON THE FLUSH (IT NEEDS ITS DURATION); THE GRAPH TAKES EACH PUSHED REFERENCE
             for (int pts = 0; pts < 2; pts++) {
                 final AVFrame copy = av_frame_clone(hw);
@@ -599,6 +606,7 @@ public class VKEngineTest {
         @Override public boolean hostImportSupported() { return this == DEVICE && renderer.hostImportSupported(); }
         @Override public long minImportedHostPointerAlignment() { return this.hostImportSupported() ? alignment : 0L; }
         @Override public boolean ycbcrSampler() { return this == DEVICE && renderer.ycbcrSampler(); }
+        @Override public boolean textureCompressionBC() { return renderer.textureCompressionBC(); }
         @Override public void retire(final Runnable destroy) { renderer.retire(destroy); }
         @Override public DeviceInfo deviceInfo() { return this == DEVICE ? renderer.deviceInfo() : null; }
     }
@@ -710,6 +718,7 @@ public class VKEngineTest {
         @Override public boolean hostImportSupported() { return hostImport; }
         @Override public long minImportedHostPointerAlignment() { return alignment; }
         @Override public boolean ycbcrSampler() { return ycbcr; }
+        @Override public boolean textureCompressionBC() { return blocks; }
         @Override public void retire(final Runnable destroy) { this.retired.add(destroy); }
         @Override public DeviceInfo deviceInfo() { return this.info; }
 
@@ -794,6 +803,100 @@ public class VKEngineTest {
             if (this.fence != VK_NULL_HANDLE) vkDestroyFence(this.device, this.fence, null);
             if (this.cmdPool != VK_NULL_HANDLE) vkDestroyCommandPool(this.device, this.cmdPool, null);
             vkDestroyDevice(this.device, null);
+        }
+    }
+
+    @Nested
+    @DisplayName("Block compression")
+    class Blocks {
+
+        // EVERY BIT PATTERN IS A BC1 AND A BC3 BLOCK, AND BC7 TAKES THE THREE MODES THE REFERENCE DECODES
+        private static ByteBuffer blocks(final PixelFormat format, final int width, final int height, final int seed) {
+            final byte[] bytes = new byte[(int) format.frameBytes(width, height, 8)];
+            new Random(seed).nextBytes(bytes);
+            if (format == PixelFormat.BC7) for (int b = 0; b < bytes.length; b += 16) {
+                final int mode = 4 + b / 16 % 3;
+                bytes[b] = (byte) (bytes[b] & -(2 << mode) | 1 << mode);
+            }
+            return BufferUtils.createByteBuffer(bytes.length).put(0, bytes);
+        }
+
+        // MATCHES THE SAMPLED VIEW WITH THE SOFTWARE DECODE OF THE BLOCKS. DRIVERS ROUND THE STEPS OF BC1 AND BC3 THEIR OWN WAY
+        private static void assertBlocks(final ByteBuffer rgba, final ByteBuffer blocks, final PixelFormat format, final int width, final int height, final String what) {
+            final int stride = (width + 3) / 4 * 4, tolerance = format == PixelFormat.BC7 ? 0 : 4;
+            final byte[] expected = BcBlocks.decode(blocks, format, stride, (height + 3) / 4 * 4);
+            for (int i = 0; i < width * height * 4; i++) {
+                final int wanted = expected[(i / 4 / width * stride + i / 4 % width) * 4 + i % 4] & 0xFF;
+                assertEquals(wanted, rgba.get(i) & 0xFF, tolerance, what + ": " + format + " pixel " + i / 4 % width + "," + i / 4 / width + " channel " + i % 4);
+            }
+        }
+
+        @ParameterizedTest(name = "{displayName}: {0}")
+        @EnumSource(Features.class)
+        @DisplayName("Frames of any size show the pixels of their blocks, imported or staged, with tight and padded rows")
+        void streamed(final Features features) {
+            assumeTrue(blocks, name + " has no textureCompressionBC");
+            final VKEngine engine = PlayerAPI.vkEngine(features);
+            try {
+                for (final PixelFormat format: new PixelFormat[] { PixelFormat.BC1, PixelFormat.BC3, PixelFormat.BC7 }) {
+                    assertTrue(engine.supports(format), "the engine takes " + format);
+                    assertFalse(engine.supports(format, 16), "blocks have no other depth");
+                    for (final int[] size: new int[][] { { 16, 8 }, { 37, 22 }, { 1, 1 }, { 5, 3 } }) {
+                        assertTrue(engine.format(format, size[0], size[1]), "the engine takes " + format + " " + size[0] + "x" + size[1]);
+                        final int row = (size[0] + 3) / 4 * format.blockBytes(), rows = (size[1] + 3) / 4;
+                        for (int f = 0; f < 4; f++) {
+                            final ByteBuffer tight = blocks(format, size[0], size[1], f);
+                            // THE LAST TWO FRAMES CARRY ONE SPARE BLOCK PER ROW
+                            final int stride = f < 2 ? 0 : row + format.blockBytes();
+                            final ByteBuffer sent = f < 2 ? tight : YuvFrames.plane(stride, row, rows, (r, c) -> tight.get(r * row + c));
+                            assertBlocks(frame(engine, new ByteBuffer[] { sent }, new int[] { stride }), tight, format, size[0], size[1], size[0] + "x" + size[1] + " frame " + f);
+                        }
+                    }
+                }
+            } finally {
+                release(engine);
+            }
+        }
+
+        @ParameterizedTest(name = "{displayName}: {0}")
+        @EnumSource(Features.class)
+        @DisplayName("An engine changes between BGRA, blocks and a converted layout of the same size")
+        void formatChanges(final Features features) {
+            assumeTrue(blocks, name + " has no textureCompressionBC");
+            final VKEngine engine = PlayerAPI.vkEngine(features);
+            try {
+                for (int round = 0; round < 2; round++) {
+                    final int shade = 40 + round;
+                    assertTrue(engine.format(PixelFormat.BGRA, 8, 8), "BGRA");
+                    assertUniform(frame(engine, new ByteBuffer[] { YuvFrames.plane(0, 32, 8, (row, col) -> shade) }, new int[] { 0 }), new int[] { shade, shade, shade, shade }, 0, "BGRA of round " + round);
+                    final ByteBuffer frame = blocks(PixelFormat.BC7, 8, 8, round);
+                    assertTrue(engine.format(PixelFormat.BC7, 8, 8), "BC7");
+                    assertBlocks(frame(engine, new ByteBuffer[] { frame }, new int[] { 0 }), frame, PixelFormat.BC7, 8, 8, "BC7 of round " + round);
+                    assertTrue(engine.format(PixelFormat.GRAY, 8, 8), "GRAY");
+                    assertUniform(frame(engine, new ByteBuffer[] { YuvFrames.plane(0, 8, 8, (row, col) -> shade) }, new int[] { 0 }), new int[] { shade, shade, shade, 255 }, 1, "GRAY of round " + round);
+                }
+            } finally {
+                release(engine);
+            }
+        }
+
+        @Test
+        @DisplayName("A context that says nothing about block compression declines every BCn, and BC2 and BC5 are always declined")
+        void declined() {
+            final VKContext silent = (VKContext) Proxy.newProxyInstance(VKContext.class.getClassLoader(), new Class<?>[] { VKContext.class },
+                    (proxy, method, arguments) -> method.getName().equals("textureCompressionBC") ? InvocationHandler.invokeDefault(proxy, method) : method.invoke(Features.DEVICE, arguments));
+            for (final VKContext context: new VKContext[] { silent, Features.DEVICE }) {
+                final VKEngine engine = PlayerAPI.vkEngine(context);
+                try {
+                    for (final PixelFormat format: new PixelFormat[] { PixelFormat.BC1, PixelFormat.BC2, PixelFormat.BC3, PixelFormat.BC5, PixelFormat.BC7 }) {
+                        final boolean taken = context != silent && blocks && format != PixelFormat.BC2 && format != PixelFormat.BC5;
+                        assertEquals(taken, engine.supports(format), format.name());
+                        assertEquals(taken, engine.format(format, 8, 8), format + " as a layout");
+                    }
+                } finally {
+                    release(engine);
+                }
+            }
         }
     }
 

@@ -143,16 +143,19 @@ public class MediaPlayerBaseTest {
         }
 
         @Test
-        @DisplayName("Speeds within (0, 4] apply on a non-live source and the rest, NaN included, are refused")
+        @DisplayName("Speeds from -4 to 4 apply on a non-live source and the rest, NaN included, are refused")
         void speedBounds() {
             final ServerMediaPlayer player = new ServerMediaPlayer();
             assertTrue(player.speed(2.0f));
             assertEquals(2.0f, player.speed());
+            assertTrue(player.speed(-4.0f));
+            assertTrue(player.speed(-0.5f));
+            assertEquals(-0.5f, player.speed());
             assertTrue(player.speed(4.0f));
 
             // OUT OF RANGE: REJECTED, SPEED UNCHANGED
             assertFalse(player.speed(0f));
-            assertFalse(player.speed(-1f));
+            assertFalse(player.speed(-4.1f));
             assertFalse(player.speed(4.1f));
             assertFalse(player.speed(Float.NaN), "NaN never reaches the clocks");
             assertEquals(4.0f, player.speed());

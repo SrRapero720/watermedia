@@ -255,11 +255,11 @@ public final class ALEngine extends SFXEngine {
         if (state == AL10.AL_STOPPED) return 0;
 
         // QUEUE PLAYBACK OFFSET, LATENCY-COMPENSATED WHEN AL_SOFT_source_latency EXISTS: THE
-        // SAMPLE AT THE LISTENER IS offset − deviceLatency, GROWING THE PENDING WINDOW
+        // SAMPLE AT THE LISTENER IS offset − deviceLatency, GROWING THE PENDING WINDOW. THE LATENCY IS TIME OF THE DEVICE, WHICH PLAYS speed TIMES AS MUCH MEDIA
         final double offsetSec;
         if (this.latencySupported) {
             SOFTSourceLatency.alGetSourcedvSOFT(this.source, SOFTSourceLatency.AL_SEC_OFFSET_LATENCY_SOFT, this.latencyValues);
-            offsetSec = this.latencyValues[0] - this.latencyValues[1];
+            offsetSec = this.latencyValues[0] - this.latencyValues[1] * this.speed;
         } else {
             offsetSec = AL10.alGetSourcef(this.source, AL11.AL_SEC_OFFSET);
         }
