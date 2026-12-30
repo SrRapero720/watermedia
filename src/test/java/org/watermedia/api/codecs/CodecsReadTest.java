@@ -4,6 +4,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.watermedia.WaterMediaConfig;
+import org.watermedia.api.codecs.common.Limits;
 import org.watermedia.api.codecs.dds.DdsHeader;
 import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.PixelFormat;
@@ -15,6 +17,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -108,6 +111,55 @@ public class CodecsReadTest {
             assertEquals('R', stream.read(), "the first byte is still there");
             final InputStream oneWay = new FilterInputStream(stream) { @Override public boolean markSupported() { return false; } };
             assertThrows(IllegalArgumentException.class, () -> CodecsAPI.sniff(oneWay));
+        }
+
+        @Test
+        @DisplayName("a long file that is no image, or a DDS for the demuxer, is refused from its first bytes")
+        void refusesEarly(@TempDir final Path folder) throws IOException {
+            final long[] read = { 0L };
+            final byte[] ebml = { 0x1A, 0x45, (byte) 0xDF, (byte) 0xA3 };
+            final InputStream endless = new InputStream() {
+                @Override public int read() { return read[0] < 4 ? ebml[(int) read[0]++] & 0xFF : (int) (read[0]++ & 0x7F); }
+            };
+            assertThrows(UnsupportedFormatException.class, () -> CodecsAPI.decode(endless));
+            assertTrue(read[0] <= 64 * 1_024, read[0] + " bytes were read");
+            final Path dds = Files.write(folder.resolve("a.dds"), bytes(dds(false)));
+            assertThrows(UnsupportedFormatException.class, () -> CodecsAPI.demuxer(dds));
+        }
+
+        @Test
+        @DisplayName("P3 followed by anything but a blank or a comment is no Netpbm, so a longer signature can start with it")
+        void weakSignature() {
+            assertEquals(MediaType.IMAGE, CodecsAPI.sniff("P3\n1 1\n255\n0 0 0".getBytes(StandardCharsets.US_ASCII)));
+            assertEquals(MediaType.UNKNOWN, CodecsAPI.sniff("P3D0....".getBytes(StandardCharsets.US_ASCII)));
+        }
+
+        @Test
+        @DisplayName("a closed image decoder refuses the final null too, and a closed demuxer still tells what it held")
+        void closed() throws IOException {
+            for (final byte[] file: new byte[][] { Fixtures.readAll(Fixtures.PNG_STATIC), Fixtures.readAll(Fixtures.NETPBM_PPM),
+                    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"3\"/>".getBytes(StandardCharsets.US_ASCII) }) {
+                final Demuxer demuxer = CodecsAPI.demuxer(file);
+                final Decoder decoder = demuxer.decoder(demuxer.info().video());
+                demuxer.close();
+                decoder.close();
+                assertThrows(IllegalStateException.class, () -> decoder.packet(null), demuxer.info().muldex().name());
+                assertTrue(demuxer.info().video().width() > 0);
+            }
+        }
+
+        @Test
+        @DisplayName("an SVG past the pixel limit shrinks to it")
+        void hugeSvg() throws IOException {
+            final int side = WaterMediaConfig.codecs.svg.maxSize;
+            WaterMediaConfig.codecs.svg.maxSize = 10_000;
+            try {
+                final MediaInfo.Track track = CodecsAPI.probe("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10000\" height=\"10000\"/>".getBytes(StandardCharsets.US_ASCII)).video();
+                assertTrue(Limits.fits(track.width(), track.height()), track.toString());
+                assertTrue(track.width() > 8_000, "it keeps all it can: " + track);
+            } finally {
+                WaterMediaConfig.codecs.svg.maxSize = side;
+            }
         }
 
         @Test

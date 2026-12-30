@@ -24,6 +24,11 @@ public final class Warnings {
         LOGGER.warn(it, "{}{}", DataTool.warnCode(code), message);
     }
 
+    /** Lists the warnings another object already logged. */
+    public synchronized void join(final List<Warning> others) {
+        for (final Warning other: others) if (this.list.stream().noneMatch(warning -> warning.code() == other.code())) this.list.add(other);
+    }
+
     /** Drops a warning that no longer applies. */
     public synchronized void remove(final int code) { this.list.removeIf(warning -> warning.code() == code); }
 

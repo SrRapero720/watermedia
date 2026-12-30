@@ -8,6 +8,7 @@ import org.watermedia.api.codecs.Demuxer;
 import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.codecs.Packet;
+import org.watermedia.api.codecs.common.Limits;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.PixelFormat;
@@ -23,8 +24,8 @@ import java.util.List;
  * {@link WaterMediaConfig.Codecs.Svg#maxSize}, never upscaled.
  */
 public final class SvgDemuxer extends Demuxer {
-    private final ByteBuffer source;
-    private final SvgDocument document;
+    private ByteBuffer source;
+    private SvgDocument document;
     private final MediaInfo info;
     private boolean delivered;
 
@@ -36,9 +37,11 @@ public final class SvgDemuxer extends Demuxer {
         this.document = new SvgDocument(root);
 
         final double iw = this.document.intrinsicWidth(), ih = this.document.intrinsicHeight();
-        if (iw <= 0 || ih <= 0) throw new CodecException(DataTool.errCode(WaterMedia.ERR_SVGDEMUXER_SIZE) + "Failed to read the SVG document due to no resolvable size");
-        final double cap = Math.max(1, WaterMediaConfig.codecs.svg.maxSize);
-        final double s = Math.min(Math.max(iw, ih), cap) / Math.max(iw, ih);
+        if (!(iw > 0 && ih > 0 && iw < Double.POSITIVE_INFINITY && ih < Double.POSITIVE_INFINITY)) throw new CodecException(DataTool.errCode(WaterMedia.ERR_SVGDEMUXER_SIZE) + "Failed to read the SVG document due to no resolvable size");
+        // THE CONFIGURED SIDE CAN GO PAST WHAT A PICTURE MAY TAKE, SO THE PIXEL LIMIT SHRINKS IT FURTHER
+        final double cap = Math.min(Limits.MAX_DIM, Math.max(1, WaterMediaConfig.codecs.svg.maxSize));
+        final double fitted = Math.min(Math.max(iw, ih), cap) / Math.max(iw, ih);
+        final double s = Math.min(fitted, Math.sqrt((Limits.MAX_PIXELS - 2.0 * Limits.MAX_DIM) / (iw * ih)));
         this.info = new MediaInfo(Muldex.SVG, 0L, List.of(new MediaInfo.Track(0, Codec.SVG, MediaType.IMAGE,
                 Math.max(1, (int) Math.round(iw * s)), Math.max(1, (int) Math.round(ih * s)), PixelFormat.BGRA, 8,
                 Colorimetry.SRGB, true, false, 0f, 1, 1, 0, 0, 0L, null, null)), null);
@@ -59,6 +62,13 @@ public final class SvgDemuxer extends Demuxer {
     protected boolean move(final long timeMs) {
         this.delivered = false;
         return true;
+    }
+
+    // A CALLER THAT KEEPS THE CLOSED DEMUXER FOR ITS info() KEEPS NO FILE ALIVE
+    @Override
+    protected void free() {
+        this.source = null;
+        this.document = null;
     }
 
     // NESTED TYPES

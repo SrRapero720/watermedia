@@ -7,6 +7,7 @@ import org.watermedia.api.codecs.MediaMetadata;
 import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.codecs.Muxer;
 import org.watermedia.api.codecs.Packet;
+import org.watermedia.api.codecs.common.PartFile;
 import org.watermedia.api.codecs.common.png.ACTL;
 import org.watermedia.api.codecs.common.png.FCTL;
 import org.watermedia.api.codecs.common.png.FDAT;
@@ -88,7 +89,7 @@ public final class PngMuxer extends Muxer {
     @Override
     protected void discard() throws IOException {
         this.pictures.clear();
-        this.out.close();
+        PartFile.discard(this.out);
     }
 
     // THE PACKETS OF A DEMUXER BLEND AND DISPOSE IN WAYS THIS FILE DOES NOT WRITE

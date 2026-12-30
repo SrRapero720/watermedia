@@ -1,6 +1,7 @@
 package org.watermedia.api.codecs;
 
 import org.watermedia.WaterMedia;
+import org.watermedia.api.codecs.common.Registry;
 import org.watermedia.api.util.MediaType;
 import org.watermedia.tools.DataTool;
 

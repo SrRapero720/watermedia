@@ -31,12 +31,11 @@ public final class NetpbmDecoder extends CanvasDecoder {
     // PUBLIC API
     @Override
     public synchronized void packet(final Packet packet) {
-        if (packet == null) return;
         if (this.closed) {
-            packet.close();
+            if (packet != null) packet.close();
             throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_NETPBMDECODER_CLOSED) + "Failed to feed the Netpbm decoder, it is closed");
         }
-        this.pending.addLast(packet);
+        if (packet != null) this.pending.addLast(packet);
     }
 
     @Override

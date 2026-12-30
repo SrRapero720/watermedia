@@ -1,6 +1,7 @@
 package org.watermedia.api.codecs;
 
 import org.watermedia.WaterMedia;
+import org.watermedia.api.codecs.common.Registry;
 import org.watermedia.tools.DataTool;
 
 import java.util.LinkedHashSet;

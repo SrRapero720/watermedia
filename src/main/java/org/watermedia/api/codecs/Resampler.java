@@ -83,7 +83,9 @@ public final class Resampler implements Closeable {
             throw new UnsupportedFormatException(DataTool.errCode(WaterMedia.ERR_RESAMPLER_NO_FFMPEG) + "Failed to convert " + source.bits() + "-bit " + source.format() + " to " + this.format + ", it needs FFmpeg");
         ByteBuffer pixels = source.pixels();
         if (dw != source.width() || dh != source.height()) {
-            final int size = Math.toIntExact(source.format().frameBytes(dw, dh, 8));
+            final long scaled = source.format().frameBytes(dw, dh, 8);
+            if (scaled > Integer.MAX_VALUE) throw new CodecException(DataTool.errCode(WaterMedia.ERR_RESAMPLER_HUGE_SCALE) + "Failed to convert the picture, " + dw + "x" + dh + " " + source.format() + " does not fit a buffer");
+            final int size = (int) scaled;
             final boolean last = source.format() == this.format;
             if (!last && (this.scaled == null || this.scaled.capacity() < size)) this.scaled = ByteBuffer.allocateDirect(size);
             final ByteBuffer target = last ? out : this.scaled.clear();

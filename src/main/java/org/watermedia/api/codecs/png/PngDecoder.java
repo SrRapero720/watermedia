@@ -79,7 +79,10 @@ public final class PngDecoder extends CanvasDecoder {
     // PUBLIC API
     @Override
     public synchronized void packet(final Packet packet) throws IOException {
-        if (packet == null) return;
+        if (packet == null) {
+            this.checkOpen();
+            return;
+        }
         try {
             this.checkOpen();
             if (this.failed) {

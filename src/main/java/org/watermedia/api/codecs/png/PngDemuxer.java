@@ -96,9 +96,9 @@ public final class PngDemuxer extends Demuxer {
     private static final float DEFAULT_GAMMA = 2.2f;
     private static final float DISPLAY_GAMMA = 2.2f;
 
-    private final ByteBuffer source; // THE WHOLE FILE, NEVER MOVED, SO THE PACKETS READ IT FROM ANY THREAD
-    private final ByteBuffer data;   // THE SAME BYTES, WALKED BY THIS DEMUXER
-    private final ByteBuffer crcView;
+    private ByteBuffer source; // THE WHOLE FILE, NEVER MOVED, SO THE PACKETS READ IT FROM ANY THREAD
+    private ByteBuffer data;   // THE SAME BYTES, WALKED BY THIS DEMUXER
+    private ByteBuffer crcView;
     private final CRC32 crc = new CRC32();
     private final Header header;
     private final MediaInfo info;
@@ -378,6 +378,14 @@ public final class PngDemuxer extends Demuxer {
         this.animFrames = 0;
         this.timeMs = 0L;
         return true;
+    }
+
+    // A CALLER THAT KEEPS THE CLOSED DEMUXER FOR ITS info() KEEPS NO FILE ALIVE
+    @Override
+    protected void free() {
+        this.source = null;
+        this.data = null;
+        this.crcView = null;
     }
 
     // PRIVATE HELPERS

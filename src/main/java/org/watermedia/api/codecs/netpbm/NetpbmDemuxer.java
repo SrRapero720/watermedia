@@ -31,7 +31,7 @@ public final class NetpbmDemuxer extends Demuxer {
     private static final int MAX_PAM_HEADER_BYTES = 65_536;
     private static final byte[] ENDHDR = "ENDHDR".getBytes(StandardCharsets.US_ASCII);
 
-    private final ByteBuffer source;
+    private ByteBuffer source;
     private final Header header;
     private final int raster;
     private final MediaInfo info;
@@ -69,6 +69,12 @@ public final class NetpbmDemuxer extends Demuxer {
     protected boolean move(final long timeMs) {
         this.delivered = false;
         return true;
+    }
+
+    // A CALLER THAT KEEPS THE CLOSED DEMUXER FOR ITS info() KEEPS NO FILE ALIVE
+    @Override
+    protected void free() {
+        this.source = null;
     }
 
     // UTILITY

@@ -3,6 +3,7 @@ package org.watermedia.api.codecs;
 import org.apache.logging.log4j.Marker;
 import org.apache.logging.log4j.MarkerManager;
 import org.watermedia.WaterMedia;
+import org.watermedia.api.codecs.common.Registry;
 import org.watermedia.api.codecs.common.CanvasDecoder;
 import org.watermedia.api.codecs.ffmpeg.FFDecoder;
 import org.watermedia.api.util.MediaType;
@@ -54,7 +55,7 @@ public abstract class Demuxer implements Closeable {
     public final synchronized void select(final MediaInfo.Track... tracks) {
         this.checkOpen();
         if (this.begun) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_DEMUXER_SELECT_LATE) + "Failed to select the tracks, the read already started");
-        final List<MediaInfo.Track> wanted = tracks == null ? List.of() : Arrays.asList(tracks.clone());
+        final List<MediaInfo.Track> wanted = tracks == null ? List.of() : Arrays.stream(tracks).distinct().toList();
         for (final MediaInfo.Track track: wanted) if (!this.info().tracks().contains(track))
             throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_DEMUXER_SELECT_FOREIGN) + "Failed to select the track, it is not one of info().tracks(): " + track);
         this.selected = wanted;
@@ -154,6 +155,7 @@ public abstract class Demuxer implements Closeable {
         if (this.video != null) this.video.reset();
         if (this.video != null && this.video.decoder instanceof final FFDecoder ffmpeg) ffmpeg.floor(target);
         if (this.sound != null) this.sound.reset();
+        if (this.sound != null && this.sound.decoder instanceof final FFDecoder ffmpeg) ffmpeg.floor(target);
         if (this.pcm != null) this.pcm.flush();
         return true;
     }
@@ -247,8 +249,8 @@ public abstract class Demuxer implements Closeable {
         final Decoder decoder = stage.decoder();
         // A BUFFER TOO SMALL IS REFUSED BEFORE THE DECODER MOVES, SO THE PICTURE IS NOT LOST
         final MediaInfo.Track track = decoder.track();
-        if (into != null && track.format() != null && (track.bits() == 8 || this.pictures != null)) {
-            final long bytes = this.pictures != null ? this.pictures.bytes(track.width(), track.height()) : track.format().frameBytes(track.width(), track.height(), 8);
+        if (into != null && track.format() != null && track.bits() > 0) {
+            final long bytes = this.pictures != null ? this.pictures.bytes(track.width(), track.height()) : track.format().frameBytes(track.width(), track.height(), track.bits());
             if (into.remaining() < bytes)
                 throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_DEMUXER_SMALL_BUFFER) + "Failed to read the picture due to a buffer smaller than it: " + into.remaining() + " of " + bytes + " bytes");
         }

@@ -7,6 +7,7 @@ import org.watermedia.api.codecs.MediaMetadata;
 import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.codecs.Muxer;
 import org.watermedia.api.codecs.Packet;
+import org.watermedia.api.codecs.common.PartFile;
 import org.watermedia.api.codecs.common.gif.ScreenDescriptor;
 import org.watermedia.tools.DataTool;
 
@@ -65,7 +66,7 @@ public final class GifMuxer extends Muxer {
     }
 
     @Override
-    protected void discard() throws IOException { this.out.close(); }
+    protected void discard() throws IOException { PartFile.discard(this.out); }
 
     // THE PACKETS OF A DEMUXER LEAN ON THE GLOBAL PALETTE OF THEIR FILE, WHICH THIS ONE DOES NOT WRITE
     @Override
