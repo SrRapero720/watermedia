@@ -4,9 +4,14 @@ import org.bytedeco.javacpp.BytePointer;
 import org.bytedeco.javacpp.IntPointer;
 import org.bytedeco.javacpp.PointerPointer;
 import org.watermedia.api.codecs.AudioCodec;
+import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.Container;
+import org.watermedia.api.codecs.Frame;
 import org.watermedia.api.codecs.LegacyEncoder;
+import org.watermedia.api.codecs.Muldex;
+import org.watermedia.api.codecs.Muxer;
+import org.watermedia.api.codecs.Samples;
 import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.SampleType;
@@ -223,28 +228,58 @@ public final class Fixtures {
         }
     }
 
-    /** Encodes a moving BGRA gradient into a VP9 WebM through {@link CodecsAPI#encoder}; needs the FFmpeg natives. */
+    /** Encodes a moving BGRA gradient into a VP9 WebM through {@link CodecsAPI#muxer}; needs the FFmpeg natives. */
     public static byte[] webm(final int width, final int height, final int frames, final int fps) throws IOException {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        try (final LegacyEncoder writer = CodecsAPI.encoder(Container.WEBM, out, new LegacyEncoder.Video(VideoCodec.VP9, width, height, PixelFormat.BGRA, fps), null)) {
-            final ByteBuffer frame = ByteBuffer.allocateDirect(width * height * 4);
-            // CONSECUTIVE FRAMES DIFFER SO VP9 HAS REAL CONTENT TO CODE
-            for (int f = 0; f < frames; f++) {
-                frame.clear();
-                for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) {
-                    frame.put((byte) ((x + f * 4) & 0xFF));      // B
-                    frame.put((byte) ((y + f * 4) & 0xFF));      // G
-                    frame.put((byte) ((x + y + f * 8) & 0xFF));  // R
-                    frame.put((byte) 0xFF);                       // A
-                }
-                frame.flip();
-                writer.video(frame, f * 1_000_000L / fps);
-            }
+        try (final Muxer writer = CodecsAPI.muxer(Muldex.WEBM, out)) {
+            writer.video(width, height, fps, Codec.VP9);
+            for (int f = 0; f < frames; f++) writer.frame(gradient(width, height, f));
         }
         return out.toByteArray();
     }
 
-    /** Encodes a moving BGRA gradient and a 440 Hz stereo tone at 48 kHz through {@link CodecsAPI#encoder}, a null codec leaving its track out; needs the FFmpeg natives. */
+    /** Encodes a moving BGRA gradient and the {@link #sine} at 48 kHz in stereo through {@link CodecsAPI#muxer}, a null codec leaving its track out; needs the FFmpeg natives. */
+    public static void clip(final Path file, final Muldex muldex, final String video, final String audio,
+                            final int width, final int height, final int fps, final int seconds) throws IOException {
+        try (final Muxer writer = CodecsAPI.muxer(muldex, file)) {
+            if (video != null) writer.video(width, height, fps, video);
+            if (audio != null) writer.audio(48_000, 2, audio);
+            int sent = 0;
+            // AUDIO FOLLOWS EVERY FRAME, LIKE A CAPTURE WOULD INTERLEAVE IT
+            for (int f = 0; f < seconds * fps; f++) {
+                if (video != null) writer.frame(gradient(width, height, f));
+                if (audio == null) continue;
+                final int until = 48_000 * (f + 1) / fps;
+                writer.samples(Samples.of(sine(sent, until), SampleType.S16, 48_000, 2));
+                sent = until;
+            }
+        }
+    }
+
+    /** Returns the 16-bit stereo samples of a 440 Hz tone at 48 kHz from one instant to another, both counted in samples. */
+    public static ByteBuffer sine(final int from, final int until) {
+        final ByteBuffer pcm = ByteBuffer.allocate((until - from) * 4).order(ByteOrder.LITTLE_ENDIAN);
+        for (int s = from; s < until; s++) {
+            final short value = (short) (0.25 * Math.sin(2 * Math.PI * 440 * s / 48_000.0) * Short.MAX_VALUE);
+            pcm.putShort(value).putShort(value);
+        }
+        return pcm.flip();
+    }
+
+    // CONSECUTIVE FRAMES DIFFER SO AN ENCODER HAS REAL CONTENT TO CODE
+    private static Frame gradient(final int width, final int height, final int f) {
+        final ByteBuffer frame = ByteBuffer.allocateDirect(width * height * 4);
+        for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) {
+            frame.put((byte) ((x + f * 4) & 0xFF));      // B
+            frame.put((byte) ((y + f * 4) & 0xFF));      // G
+            frame.put((byte) ((x + y + f * 8) & 0xFF));  // R
+            frame.put((byte) 0xFF);                       // A
+        }
+        return Frame.of(frame.flip(), width, height, PixelFormat.BGRA);
+    }
+
+    // TODO: DIES WITH LegacyEncoder, Container, VideoCodec AND AudioCodec
+    /** Encodes what the other {@code clip} does through the old encoder. */
     public static void clip(final Path file, final Container container, final VideoCodec video, final AudioCodec audio,
                             final int width, final int height, final int fps, final int seconds) throws IOException {
         final LegacyEncoder.Video picture = video == null ? null : new LegacyEncoder.Video(video, width, height, PixelFormat.BGRA, fps);

@@ -216,7 +216,7 @@ public final class FFDecoder extends Decoder {
             } else {
                 pcm = this.resampler.pcm(this.temp, type, outRate, out);
             }
-            if (pcm.hasRemaining()) return new Samples(pcm, type, out, outRate, Math.floorDiv(us - heldUs, 1_000L));
+            if (pcm.hasRemaining()) return new Samples(pcm, type, outRate, out, Math.floorDiv(us - heldUs, 1_000L));
         } finally {
             if (!this.kept) av_frame_unref(this.temp);
         }
@@ -456,7 +456,7 @@ public final class FFDecoder extends Decoder {
     private Samples rest(final AVFrame frame) throws IOException {
         final long heldUs = this.resampler.heldUs();
         final Samples rest = this.resampler.rest(frame);
-        return rest == null ? null : new Samples(rest.pcm(), rest.type(), rest.channels(), rest.sampleRate(), Math.floorDiv(this.nextUs - heldUs, 1_000L));
+        return rest == null ? null : new Samples(rest.pcm(), rest.type(), rest.sampleRate(), rest.channels(), Math.floorDiv(this.nextUs - heldUs, 1_000L));
     }
 
     // THE NEXT FRAME LIBPLACEBO HAS READY, OR NULL. A GRAPH THAT FAILS MID-STREAM WOULD SWALLOW EVERY LATER FRAME, SO IT GOES

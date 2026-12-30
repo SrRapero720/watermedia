@@ -522,6 +522,8 @@ public final class CodecsAPI extends WaterMedia.Module {
     private static Demuxer demuxer(final Muldex muldex, final InputStream source, final FFAbort abort) throws IOException {
         if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_DEMUXER_NULL_STREAM) + "Failed to open the source due to null stream");
         try {
+            // THE FIRST READ MAY BLOCK TOO
+            if (abort != null) abort.stream(source);
             final BufferedInputStream in = new BufferedInputStream(source, PROBE_SIZE);
             in.mark(PROBE_SIZE);
             final ByteBuffer head = ByteBuffer.wrap(in.readNBytes(PROBE_SIZE));
@@ -555,7 +557,14 @@ public final class CodecsAPI extends WaterMedia.Module {
     public static Muxer muxer(final Muldex muldex, final Encoding encoding, final Path target) throws IOException {
         if (target == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_MUXER_NULL_PATH) + "Failed to open the target due to null path");
         writable(muldex);
-        return Registry.ffmpeg(muldex) ? new FFMuxer(muldex, target, encoding) : Registry.muxer(muldex, new PartFile(target), encoding);
+        if (Registry.ffmpeg(muldex)) return new FFMuxer(muldex, target, encoding);
+        final PartFile file = new PartFile(target);
+        try {
+            return Registry.muxer(muldex, file, encoding).over(file);
+        } catch (final IOException | RuntimeException | Error e) {
+            file.drop();
+            throw e;
+        }
     }
 
     /** Opens a stream to write in a format; the muxer closes it, also when it cannot be opened. */
@@ -588,7 +597,7 @@ public final class CodecsAPI extends WaterMedia.Module {
     /** Encodes every frame of an image into a file, with the given settings; without them it repeats as the image does. */
     public static void encode(final Muldex muldex, final Encoding encoding, final Path target, final ImageData image) throws IOException {
         if (image == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_ENCODE_NULL_IMAGE_PATH) + "Failed to encode the image due to null image");
-        encode(muxer(muldex, encoding == null ? Encoding.DEFAULT.repeat(image.repeat()) : encoding, target), image.frames(), image.durationMs() > 0 ? image.frames().size() * 1_000f / image.durationMs() : 0f);
+        encode(muxer(muldex, encoding == null ? Encoding.DEFAULT.repeat(image.repeat()) : encoding.repeat() < 0 ? encoding.repeat(image.repeat()) : encoding, target), image.frames(), image.durationMs() > 0 ? image.frames().size() * 1_000f / image.durationMs() : 0f);
     }
 
     /** Encodes one picture into a stream, which it closes. */
@@ -596,7 +605,10 @@ public final class CodecsAPI extends WaterMedia.Module {
 
     /** Encodes one picture into a stream, which it closes, with the given settings. */
     public static void encode(final Muldex muldex, final Encoding encoding, final OutputStream target, final IFrame image) throws IOException {
-        if (image == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_ENCODE_NULL_FRAME_STREAM) + "Failed to encode the picture due to null picture");
+        if (image == null) {
+            IOTool.closeQuietly(target);
+            throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_ENCODE_NULL_FRAME_STREAM) + "Failed to encode the picture due to null picture");
+        }
         encode(muxer(muldex, encoding, target), List.of(image), 0f);
     }
 
@@ -605,8 +617,11 @@ public final class CodecsAPI extends WaterMedia.Module {
 
     /** Encodes every frame of an image into a stream, which it closes, with the given settings; without them it repeats as the image does. */
     public static void encode(final Muldex muldex, final Encoding encoding, final OutputStream target, final ImageData image) throws IOException {
-        if (image == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_ENCODE_NULL_IMAGE_STREAM) + "Failed to encode the image due to null image");
-        encode(muxer(muldex, encoding == null ? Encoding.DEFAULT.repeat(image.repeat()) : encoding, target), image.frames(), image.durationMs() > 0 ? image.frames().size() * 1_000f / image.durationMs() : 0f);
+        if (image == null) {
+            IOTool.closeQuietly(target);
+            throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_ENCODE_NULL_IMAGE_STREAM) + "Failed to encode the image due to null image");
+        }
+        encode(muxer(muldex, encoding == null ? Encoding.DEFAULT.repeat(image.repeat()) : encoding.repeat() < 0 ? encoding.repeat(image.repeat()) : encoding, target), image.frames(), image.durationMs() > 0 ? image.frames().size() * 1_000f / image.durationMs() : 0f);
     }
 
     /** Prepares the change of format of bytes into a file. */
@@ -946,20 +961,19 @@ public final class CodecsAPI extends WaterMedia.Module {
             if (source == null || target == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_TRANSMUXER_NULL) + "Failed to prepare the change of format due to null source or target");
             writable(muldex);
             final Encoding settings = encoding == null ? Encoding.DEFAULT : encoding;
-            final FrameTransmuxer.Opening<Demuxer> opening = source instanceof final InputStream stream ? () -> demuxer(stream)
-                    : source instanceof final Path path ? () -> demuxer(path) : () -> demuxer((ByteBuffer) source);
-            if (!Registry.ffmpeg(muldex)) return new FrameTransmuxer(opening, muldex, settings,
-                    chosen -> target instanceof final Path path ? muxer(muldex, chosen, path) : muxer(muldex, chosen, (OutputStream) target), input, output);
+            // NOTHING OF THE SOURCE IS READ BEFORE THE RUN. THE BUFFER KEEPS THE POSITION IT HAS NOW
+            final ByteBuffer bytes = source instanceof final ByteBuffer buffer ? buffer.slice().order(buffer.order()) : null;
+            if (!Registry.ffmpeg(muldex)) return new FrameTransmuxer(() -> source instanceof final InputStream stream ? demuxer(stream) : source instanceof final Path path ? demuxer(path) : demuxer(bytes),
+                    muldex, settings, chosen -> target instanceof final Path path ? muxer(muldex, chosen, path) : muxer(muldex, chosen, (OutputStream) target), input, output);
+            final FFTransmuxer.Source reader = new FFTransmuxer.Source() {
+                @Override public Demuxer open(final FFAbort abort) throws IOException {
+                    if (source instanceof final InputStream stream) return demuxer(null, stream, abort);
+                    final ByteBuffer head = source instanceof final Path path ? head(path) : bytes;
+                    if (Registry.own(house(head), head)) return source instanceof final Path path ? demuxer(path) : demuxer(bytes);
+                    return new FFDemuxer(source instanceof final Path path ? FFSource.open(path, null, abort) : FFSource.open(bytes, null, abort));
+                }
 
-            // THE FIRST BYTES TELL WHETHER FFMPEG READS THE SOURCE TOO, WHICH ALLOWS COPIES. A STREAM ONLY SHOWS THEM ONCE IT OPENS
-            final ByteBuffer head = source instanceof final Path path ? head(path) : source instanceof final ByteBuffer buffer ? buffer : null;
-            final FFTransmuxer.Source reader;
-            if (head != null && (house(head) != null || Registry.format(head, head.position()) != null)) reader = abort -> opening.open();
-            else if (source instanceof final Path path) reader = FFTransmuxer.Source.of(path);
-            else if (source instanceof final ByteBuffer buffer) reader = FFTransmuxer.Source.of(buffer.slice());
-            else reader = new FFTransmuxer.Source() {
-                @Override public Demuxer open(final FFAbort abort) throws IOException { return demuxer(null, (InputStream) source, abort); }
-                @Override public void close() throws IOException { input.close(); }
+                @Override public void close() { IOTool.closeQuietly(input); }
             };
             return new NativeTransmuxer(new FFTransmuxer(reader, null, muldex, settings, target instanceof final Path path ? path : null, (OutputStream) output));
         } catch (final IOException | RuntimeException | Error e) {

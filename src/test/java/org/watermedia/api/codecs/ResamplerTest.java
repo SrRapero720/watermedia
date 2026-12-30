@@ -261,7 +261,7 @@ public class ResamplerTest {
     }
 
     private static Samples silence(final int count) {
-        return Samples.of(ByteBuffer.allocateDirect(count * 4).order(ByteOrder.nativeOrder()), SampleType.S16, 2, 48_000);
+        return Samples.of(ByteBuffer.allocateDirect(count * 4).order(ByteOrder.nativeOrder()), SampleType.S16, 48_000, 2);
     }
 
     private static int[] bytes(final Frame frame) {

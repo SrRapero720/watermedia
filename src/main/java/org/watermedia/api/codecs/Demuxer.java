@@ -56,7 +56,7 @@ public abstract class Demuxer implements Closeable {
         this.checkOpen();
         if (this.begun) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_DEMUXER_SELECT_LATE) + "Failed to select the tracks, the read already started");
         final List<MediaInfo.Track> wanted = tracks == null ? List.of() : Arrays.stream(tracks).distinct().toList();
-        for (final MediaInfo.Track track: wanted) if (!this.info().tracks().contains(track))
+        for (final MediaInfo.Track track: wanted) if (track == null || !this.info().tracks().contains(track))
             throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_DEMUXER_SELECT_FOREIGN) + "Failed to select the track, it is not one of info().tracks(): " + track);
         this.selected = wanted;
     }
@@ -115,7 +115,7 @@ public abstract class Demuxer implements Closeable {
                 final int bytes = (int) skip * block.channels() * block.type().bytes();
                 final ByteBuffer rest = block.pcm().duplicate().order(block.pcm().order());
                 rest.position(rest.position() + bytes);
-                block = new Samples(rest.slice().order(block.pcm().order()), block.type(), block.channels(), block.sampleRate(), this.floorMs);
+                block = new Samples(rest.slice().order(block.pcm().order()), block.type(), block.sampleRate(), block.channels(), this.floorMs);
             }
             if (this.pcm != null) block = this.pcm.samples(block);
             if (block.count() > 0) return block;

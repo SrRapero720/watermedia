@@ -1,13 +1,14 @@
 package org.watermedia.api.codecs.gif;
 
 import org.watermedia.WaterMedia;
+import org.watermedia.api.codecs.CodecException;
 import org.watermedia.api.codecs.Encoding;
 import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.MediaMetadata;
 import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.codecs.Muxer;
 import org.watermedia.api.codecs.Packet;
-import org.watermedia.api.codecs.common.PartFile;
+import org.watermedia.api.codecs.common.Limits;
 import org.watermedia.api.codecs.common.gif.ScreenDescriptor;
 import org.watermedia.tools.DataTool;
 
@@ -17,7 +18,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
-/** Writes the pictures of {@link GifEncoder} as a GIF89a, still or animated, as they come. */
+/** Writes the pictures of {@link GifEncoder} as a GIF89a, still or animated, as they come, up to 4096 of them. */
 public final class GifMuxer extends Muxer {
     private static final byte[] SIGNATURE = "GIF89a".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] NETSCAPE = "NETSCAPE2.0".getBytes(StandardCharsets.US_ASCII);
@@ -32,7 +33,7 @@ public final class GifMuxer extends Muxer {
     private final OutputStream out;
     private final OutputStream sink;
     private MediaInfo.Track track;
-    private boolean opened; // THE HEADER IS OUT, SO AT LEAST ONE PICTURE CAME
+    private int pictures;
 
     /** Creates a muxer into the stream, which it closes at the end. */
     public GifMuxer(final OutputStream out, final Encoding encoding) {
@@ -49,24 +50,22 @@ public final class GifMuxer extends Muxer {
     @Override
     protected void write(final int index, final Packet packet) throws IOException {
         if (!(packet instanceof final GifEncoder.Picture picture)) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_GIF_MUXER_PACKET) + "Failed to write the packet, GIF only takes the ones of its own encoder");
+        if (this.pictures == Limits.MAX_FRAMES) throw new CodecException(DataTool.errCode(WaterMedia.ERR_GIF_MUXER_FRAMES) + "Failed to write the packet, a GIF takes at most " + Limits.MAX_FRAMES + " pictures");
         // THE HEADER WAITS FOR THE FIRST PICTURE, WHICH KNOWS WHETHER ANOTHER ONE FOLLOWS
-        if (!this.opened) {
-            this.opened = true;
-            this.header(!picture.still);
-        }
+        if (this.pictures++ == 0) this.header(!picture.still);
         this.sink.write(picture.bytes);
     }
 
     @Override
     protected void finish() throws IOException {
-        if (!this.opened) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_GIF_MUXER_NO_FRAMES) + "Failed to finish the GIF encoding due to no frames, at least one is needed");
+        if (this.pictures == 0) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_GIF_MUXER_NO_FRAMES) + "Failed to finish the GIF encoding due to no frames, at least one is needed");
         this.sink.write(TRAILER);
         this.sink.flush();
         this.out.close();
     }
 
     @Override
-    protected void discard() throws IOException { PartFile.discard(this.out); }
+    protected void discard() throws IOException { this.out.close(); }
 
     // THE PACKETS OF A DEMUXER LEAN ON THE GLOBAL PALETTE OF THEIR FILE, WHICH THIS ONE DOES NOT WRITE
     @Override

@@ -13,10 +13,10 @@ import org.watermedia.api.codecs.IFrame;
 import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.codecs.Packet;
-import org.watermedia.api.codecs.readers.PngReader;
 import org.watermedia.test.support.CodecRoute;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.ImageBytes;
+import org.watermedia.test.support.Recorded;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -53,6 +53,7 @@ import static org.watermedia.test.support.ImageBytes.pngChunk;
  */
 @DisplayName("PNG demuxer and decoder")
 public class PngCodecTest {
+    private static final Recorded RECORDED = new Recorded("png.txt");
     private static final int RED = 0xFFFF0000;
     private static final int GREEN = 0xFF00FF00;
     private static final int BLUE = 0xFF0000FF;
@@ -144,9 +145,8 @@ public class PngCodecTest {
         return (pixels.get(index * 4 + 3) & 0xFF) << 24 | (pixels.get(index * 4 + 2) & 0xFF) << 16 | (pixels.get(index * 4 + 1) & 0xFF) << 8 | pixels.get(index * 4) & 0xFF;
     }
 
-    // THE OLD READER STARTS PAST THE SIGNATURE
     private static IOException same(final String name, final byte[] file) {
-        return CodecRoute.same(name, file, source -> new PngReader(source.position(8)), PngDemuxer::new);
+        return CodecRoute.same(RECORDED, name, file, PngDemuxer::new);
     }
 
     // NESTED TYPES
@@ -160,7 +160,7 @@ public class PngCodecTest {
     }
 
     @Nested
-    @DisplayName("Same as the old reader")
+    @DisplayName("Same as recorded")
     class Parity {
 
         @TestFactory
@@ -193,7 +193,7 @@ public class PngCodecTest {
                     final String name = "color " + color + " depth " + depth + " interlace " + interlace;
                     tests.add(dynamicTest(name, () -> assertNull(same(name, png(chunks.bytes(), data)))));
                     final byte[] key = switch (color) { case 0 -> new byte[] { 0, 1 }; case 2 -> new byte[] { 0, 1, 0, 2, 0, 3 }; default -> new byte[] { 0, 127 }; };
-                    tests.add(dynamicTest(name + " keyed", () -> assertNull(same(name, png(chunks.bytes(), pngChunk("tRNS", key), data)))));
+                    tests.add(dynamicTest(name + " keyed", () -> assertNull(same(name + " keyed", png(chunks.bytes(), pngChunk("tRNS", key), data)))));
                 }
             }
             return tests;
@@ -277,7 +277,7 @@ public class PngCodecTest {
                     for (int setting = 0; setting < 4; setting++) {
                         WaterMediaConfig.codecs.png.failOnCorruptedData = (setting & 1) == 0;
                         WaterMediaConfig.codecs.png.useBKGDChunk = (setting & 2) != 0;
-                        same(name, file);
+                        same(name + ", setting " + setting, file);
                     }
                 } finally {
                     WaterMediaConfig.codecs.png.failOnCorruptedData = crc;
@@ -291,7 +291,9 @@ public class PngCodecTest {
         @DisplayName("Files with random damage are read or refused the same way")
         void damaged() {
             final Random random = new Random(5_600);
-            final byte[][] files = { animation(), png(ihdr(61, 37, 8, 2), text("tEXt", "Title\0noise"), pngChunk("IDAT", deflate(noise(61, 37, 24, false), 6)), text("tEXt", "Comment\0end")) };
+            // KEPT AS FILES, SINCE THE DAMAGE FALLS ON OTHER BYTES WHEN ANOTHER ZLIB COMPRESSES THEM
+            final byte[][] files = { Fixtures.readAll(Fixtures.RESOURCES.resolve("recorded/damaged-animation.png")), Fixtures.readAll(Fixtures.RESOURCES.resolve("recorded/damaged-noise.png")) };
+            final List<String> batch = new ArrayList<>();
             final boolean previous = WaterMediaConfig.codecs.png.failOnCorruptedData;
             int refused = 0;
             try {
@@ -300,7 +302,12 @@ public class PngCodecTest {
                     byte[] file = files[round % 2].clone();
                     for (int i = random.nextInt(3); i >= 0; i--) file[8 + random.nextInt(file.length - 8)] = (byte) random.nextInt(256);
                     if (random.nextInt(4) == 0) file = Arrays.copyOf(file, 8 + random.nextInt(file.length - 8));
-                    if (same("round " + round, file) != null) refused++;
+                    final CodecRoute.Outcome outcome = CodecRoute.read("round " + round, file, PngDemuxer::new);
+                    if (outcome.refusal() != null) refused++;
+                    batch.addAll(outcome.lines());
+                    if (round % 50 < 49) continue;
+                    RECORDED.same("rounds up to " + round, List.of(Recorded.hash(batch)));
+                    batch.clear();
                 }
             } finally {
                 WaterMediaConfig.codecs.png.failOnCorruptedData = previous;

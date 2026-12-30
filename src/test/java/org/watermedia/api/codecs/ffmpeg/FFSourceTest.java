@@ -1,5 +1,6 @@
 package org.watermedia.api.codecs.ffmpeg;
 
+import org.bytedeco.javacpp.BytePointer;
 import org.bytedeco.javacpp.Pointer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -9,27 +10,32 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.watermedia.api.codecs.AudioCodec;
-import org.watermedia.api.codecs.Container;
+import org.watermedia.WaterMediaConfig;
+import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.codecs.Packet;
 import org.watermedia.api.codecs.UnsupportedFormatException;
-import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.util.HttpHeaders;
+import org.watermedia.natives.ffmpeg.avcodec.AVPacket;
+import org.watermedia.natives.ffmpeg.avformat.AVFormatContext;
 import org.watermedia.natives.ffmpeg.avformat.Read_packet_Pointer_BytePointer_int;
 import org.watermedia.natives.ffmpeg.avformat.Seek_Pointer_long_int;
 import org.watermedia.natives.ffmpeg.avutil.AVDictionary;
 import org.watermedia.natives.ffmpeg.avutil.AVDictionaryEntry;
 import org.watermedia.test.support.Fixtures;
+import org.watermedia.test.support.LocalHttp;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.Origin;
 import org.watermedia.test.support.PlayerWait;
+import org.watermedia.tools.FFTool;
 
 import java.io.ByteArrayInputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -38,11 +44,16 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -51,8 +62,18 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.watermedia.natives.ffmpeg.global.avcodec.av_packet_alloc;
+import static org.watermedia.natives.ffmpeg.global.avcodec.av_packet_free;
+import static org.watermedia.natives.ffmpeg.global.avcodec.av_packet_unref;
+import static org.watermedia.natives.ffmpeg.global.avformat.av_read_frame;
+import static org.watermedia.natives.ffmpeg.global.avformat.avformat_alloc_context;
+import static org.watermedia.natives.ffmpeg.global.avformat.avformat_close_input;
+import static org.watermedia.natives.ffmpeg.global.avformat.avformat_open_input;
+import static org.watermedia.natives.ffmpeg.global.avutil.AV_OPT_SEARCH_CHILDREN;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_dict_free;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_dict_get;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_free;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_opt_get;
 
 /**
  * Verifies {@link FFSource} and {@link FFAbort}: a file, a direct or heap buffer and a stream give the same packets, a stream
@@ -113,7 +134,7 @@ public class FFSourceTest {
         @DisplayName("A file, a direct buffer, a heap buffer in the middle of another and a stream give the same packets, and the buffer keeps its position")
         void samePackets(@TempDir final Path directory) throws Exception {
             final Path file = directory.resolve("clip.webm");
-            Fixtures.clip(file, Container.WEBM, VideoCodec.VP9, AudioCodec.OPUS, 160, 120, 30, 2);
+            Fixtures.clip(file, Muldex.WEBM, Codec.VP9, Codec.OPUS, 160, 120, 30, 2);
             final byte[] bytes = Files.readAllBytes(file);
             final List<String> expected = packets(FFSource.open(file, null));
             assertTrue(expected.size() > 100, "both tracks must be read, packets: " + expected.size());
@@ -132,7 +153,7 @@ public class FFSourceTest {
         @DisplayName("A stream that gives a few bytes at a time, or none, reads the same")
         void shortReads(@TempDir final Path directory) throws Exception {
             final Path file = directory.resolve("clip.webm");
-            Fixtures.clip(file, Container.WEBM, VideoCodec.VP9, null, 64, 64, 30, 1);
+            Fixtures.clip(file, Muldex.WEBM, Codec.VP9, null, 64, 64, 30, 1);
             final byte[] bytes = Files.readAllBytes(file);
             final InputStream slow = new FilterInputStream(new ByteArrayInputStream(bytes)) {
                 private int calls;
@@ -379,7 +400,9 @@ public class FFSourceTest {
                 demuxer.cut();
                 assertEndsSoon(thread);
                 assertTrue(failure.get() instanceof IOException, "the cut read throws: " + failure.get());
-                assertTrue(demuxer.seek(0), "the seek opens the source again");
+                assertFalse(demuxer.seek(1_000), "a connection that cannot go back does not move");
+                assertEquals(1, origin.requests(), "nor opens again for it");
+                assertTrue(demuxer.seek(0), "its start opens it again");
                 try (final Packet packet = demuxer.packet()) { assertEquals(0L, packet.timeMs(), "and reads from there"); }
             }
         }
@@ -388,6 +411,8 @@ public class FFSourceTest {
     @Nested
     @DisplayName("Transport policy")
     class Policy {
+        private static final int REQUEST_BYTES = 10 * 1_024 * 1_024; // THE MOST A REQUEST ASKS OF YOUTUBE'S CDN
+
         private String option(final String uri, final HttpHeaders headers, final String name) {
             final AVDictionary options = new AVDictionary();
             try {
@@ -400,17 +425,168 @@ public class FFSourceTest {
         }
 
         @Test
-        @DisplayName("Connections time out, segments resume, only YouTube's CDN gets bounded requests, RTMP never listens and headers go only when there are any")
-        void options() {
+        @DisplayName("Connections take the I/O timeout, and segments keep the TLS policy, retry a failed open and resume a cut download without restarting it at byte 0")
+        void transport() {
             final HttpHeaders none = new HttpHeaders();
-            assertEquals("10000000", this.option("https://example.org/a.m3u8", none, "timeout"));
-            assertEquals("10000000", this.option("https://example.org/a.m3u8", none, "rw_timeout"));
-            assertTrue(this.option("https://example.org/a.m3u8", none, "protocol_opts").endsWith(":reconnect=1:reconnect_discard=1:reconnect_delay_max=5"));
-            assertEquals("10485760", this.option("https://rr3---sn-abc.googlevideo.com/videoplayback", none, "request_size"));
-            assertNull(this.option("https://notgooglevideo.com/videoplayback", none, "request_size"));
-            assertNull(this.option("rtmp://example.org/live", none, "timeout"));
-            assertNull(this.option("https://example.org/a.mp4", none, "headers"));
+            final String input = "https://example.org/a.m3u8";
+            assertEquals("10000000", this.option(input, none, "timeout"));
+            assertEquals("10000000", this.option(input, none, "rw_timeout"), "the only timeout HLS and DASH copy to their segments");
+            assertEquals("2", this.option(input, none, "seg_max_retry"));
+            final String nested = this.option(input, none, "protocol_opts");
+            assertTrue(nested.contains("tls_verify=1"), nested);
+            assertTrue(nested.endsWith(":reconnect=1:reconnect_discard=1:reconnect_delay_max=5"), nested);
+            assertFalse(nested.contains("reconnect_streamed"), nested);
+        }
+
+        @Test
+        @DisplayName("Only YouTube's CDN gets requests of at most 10 MiB on a connection it keeps")
+        void bounded() {
+            for (final String input: List.of("https://rr3---sn-abc.googlevideo.com/videoplayback?id=1", "https://GoogleVideo.com/videoplayback")) {
+                assertEquals(String.valueOf(REQUEST_BYTES), this.option(input, new HttpHeaders(), "request_size"), input);
+                assertEquals("1", this.option(input, new HttpHeaders(), "multiple_requests"), input);
+            }
+            for (final String input: List.of("https://example.org/video.mp4", "https://notgooglevideo.com/videoplayback", "https://googlevideo.com.example.org/videoplayback",
+                    "http://127.0.0.1:8080/video.mp4", Fixtures.fileUri(Fixtures.MP4_H264).toString())) {
+                assertNull(this.option(input, new HttpHeaders(), "request_size"), input);
+                assertNull(this.option(input, new HttpHeaders(), "multiple_requests"), input);
+            }
+        }
+
+        @Test
+        @DisplayName("Every input carries the socket buffer size, and RTMP never gets timeout, which it reads as the wait for an incoming connection")
+        void schemes() {
+            for (final String scheme: List.of("udp", "RTP", "rtsp", "https", "rtmp", "rtmps", "rtmpt", "RTMPE")) {
+                final String input = scheme + "://example.org/live/stream";
+                assertEquals("33554432", this.option(input, new HttpHeaders(), "buffer_size"), scheme);
+                assertEquals("10000000", this.option(input, new HttpHeaders(), "rw_timeout"), scheme);
+                assertEquals(scheme.toLowerCase(Locale.ROOT).startsWith("rtmp") ? null : "10000000", this.option(input, new HttpHeaders(), "timeout"), scheme);
+            }
+        }
+
+        @Test
+        @DisplayName("Headers go only when there are any, so no request ends its headers twice, and the bundled natives take credentials")
+        void headers() {
+            assertNull(this.option("https://example.org/a.mp4", new HttpHeaders(), "headers"));
             assertEquals("Referer: https://example.org/\r\n", this.option("https://example.org/a.mp4", new HttpHeaders().set("Referer", "https://example.org/"), "headers"));
+            assertTrue(FFTool.patched(), "the bundled natives carry the network patches");
+            assertEquals("Cookie: session=1\r\nAuthorization: Bearer 2\r\n",
+                    this.option("https://example.org/live.m3u8", new HttpHeaders().set("Cookie", "session=1").set("Authorization", "Bearer 2"), "headers"));
+        }
+
+        @Test
+        @DisplayName("Addresses and files open with the configured probe policy, and an address with the I/O timeout")
+        void probing() throws IOException {
+            final long analysis = WaterMediaConfig.codecs.ffmpeg.analyzeDuration;
+            final int probe = WaterMediaConfig.codecs.ffmpeg.probeSize;
+            // VALUES NO DEFAULT HAS, SO AN INPUT THAT IGNORES THE CONFIG FAILS
+            WaterMediaConfig.codecs.ffmpeg.analyzeDuration = 19_000;
+            WaterMediaConfig.codecs.ffmpeg.probeSize = 23;
+            final BytePointer timeout = new BytePointer((Pointer) null);
+            try (final Origin origin = Origin.of(Fixtures.readAll(Fixtures.MP4_H264), "video/mp4");
+                 final FFSource address = FFSource.open(origin.uri(".mp4"), new HttpHeaders(), null); final FFSource file = FFSource.open(Fixtures.MP4_H264, null)) {
+                for (final FFSource source: List.of(address, file)) {
+                    assertEquals(19_000_000L, source.context().max_analyze_duration(), "the duration goes in microseconds");
+                    assertEquals(23L * 1_024 * 1_024, source.context().probesize(), "the size goes in bytes");
+                }
+                assertTrue(av_opt_get(address.context().pb(), "rw_timeout", AV_OPT_SEARCH_CHILDREN, timeout) >= 0, "it reads through a connection");
+                assertEquals("10000000", timeout.getString(), "a stalled read times out");
+            } finally {
+                av_free(timeout);
+                WaterMediaConfig.codecs.ffmpeg.analyzeDuration = analysis;
+                WaterMediaConfig.codecs.ffmpeg.probeSize = probe;
+            }
+        }
+
+        @Test
+        @DisplayName("The options of a YouTube CDN link read a file past 10 MiB to its end through requests of at most 10 MiB, one after another on the same connection")
+        void readsInBoundedRequests(@TempDir final Path directory) throws Exception {
+            final byte[] pcm = new byte[REQUEST_BYTES + REQUEST_BYTES / 4];
+            final Path wav = directory.resolve("long.wav");
+            Fixtures.wav(wav, 48_000, 2, pcm);
+            final byte[] body = Files.readAllBytes(wav);
+            final List<String> ranges = new CopyOnWriteArrayList<>();
+            final List<Integer> connections = new CopyOnWriteArrayList<>();
+            final ExecutorService workers = Executors.newCachedThreadPool();
+            final AVDictionary options = new AVDictionary();
+            final AVFormatContext context = avformat_alloc_context();
+            final AVPacket packet = av_packet_alloc();
+            try (final LocalHttp origin = LocalHttp.start("/", exchange -> {
+                ranges.add(String.valueOf(exchange.getRequestHeaders().getFirst("Range")));
+                connections.add(exchange.getRemoteAddress().getPort());
+                LocalHttp.respondRange(exchange, "audio/wav", body, true);
+            }, workers)) {
+                // THE OPTIONS OF A CDN LINK OPEN THE LOOPBACK FILE: FFMPEG ITSELF MUST SPLIT THE READ
+                FFSource.options(options, URI.create("https://rr3---sn-abc.googlevideo.com/videoplayback"), new HttpHeaders());
+                assertTrue(avformat_open_input(context, origin.uri("/long.wav").toString(), null, options) >= 0, "the file must open");
+                long read = 0;
+                while (av_read_frame(context, packet) >= 0) {
+                    read += packet.size();
+                    av_packet_unref(packet);
+                }
+                assertEquals(pcm.length, read, "every sample must be read");
+
+                long last = -1L, previousEnd = -1L;
+                int followed = 0;
+                for (int i = 0; i < ranges.size(); i++) {
+                    final String range = ranges.get(i);
+                    assertTrue(range.startsWith("bytes=") && !range.endsWith("-"), "every request must name its end: " + ranges);
+                    final String[] bounds = range.substring("bytes=".length()).split("-", 2);
+                    assertTrue(Long.parseLong(bounds[1]) - Long.parseLong(bounds[0]) < REQUEST_BYTES, "no request may ask for more than 10 MiB: " + ranges);
+                    last = Math.max(last, Math.min(Long.parseLong(bounds[1]), body.length - 1L));
+                    // A REQUEST THAT STARTS WHERE THE LAST ONE ENDED IS THE SAME READ GOING ON, AND IT KEEPS THAT CONNECTION
+                    if (i > 0 && Long.parseLong(bounds[0]) == previousEnd + 1) {
+                        followed++;
+                        assertEquals(connections.get(i - 1), connections.get(i), "a read going on must keep its connection, ranges: " + ranges + ", client ports: " + connections);
+                    }
+                    previousEnd = Long.parseLong(bounds[1]);
+                }
+                assertEquals(body.length - 1L, last, "the requests must reach the last byte: " + ranges);
+                assertTrue(followed > 0, "the read must go on past its first request: " + ranges);
+            } finally {
+                av_packet_free(packet);
+                avformat_close_input(context);
+                av_dict_free(options);
+                workers.shutdownNow();
+            }
+        }
+
+        @Test
+        @DisplayName("Any other host gets open requests, so one of them can serve the whole file")
+        void openRequestsElsewhere() throws Exception {
+            final byte[] body = Fixtures.readAll(Fixtures.MP4_H264);
+            final List<String> ranges = new CopyOnWriteArrayList<>();
+            final ExecutorService workers = Executors.newCachedThreadPool();
+            try (final LocalHttp origin = LocalHttp.start("/", exchange -> {
+                ranges.add(String.valueOf(exchange.getRequestHeaders().getFirst("Range")));
+                LocalHttp.respondRange(exchange, "video/mp4", body);
+            }, workers)) {
+                FFSource.open(origin.uri("/clip.mp4"), new HttpHeaders(), null).close();
+                assertFalse(ranges.isEmpty(), "the input must reach the origin");
+                assertTrue(ranges.stream().allMatch(range -> range.equals("null") || range.endsWith("-")), "no request may name its end: " + ranges);
+            } finally {
+                workers.shutdownNow();
+            }
+        }
+
+        @Test
+        @DisplayName("An RTMP input connects to its server instead of waiting for one to connect")
+        void rtmpConnects() throws Exception {
+            final FFAbort abort = new FFAbort();
+            try (final ServerSocket server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+                server.setSoTimeout(15_000);
+                final Thread opening = new Thread(() -> {
+                    try { FFSource.open(URI.create("rtmp://127.0.0.1:" + server.getLocalPort() + "/live/stream"), new HttpHeaders(), abort).close(); }
+                    catch (final IOException cut) {} // THE SERVER NEVER ANSWERS, SO THE ABORT ENDS IT
+                }, "FFSourceTest-rtmp");
+                opening.start();
+                try {
+                    // THE CONNECTION IS ENOUGH: AN INPUT THAT LISTENS NEVER MAKES ONE AND accept TIMES OUT
+                    assertDoesNotThrow(server::accept, "the input must connect to its server").close();
+                } finally {
+                    abort.abort();
+                    opening.join();
+                }
+            }
         }
     }
 

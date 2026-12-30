@@ -12,11 +12,11 @@ import java.nio.ByteBuffer;
  *
  * @param pcm        whole sample frames, from the buffer's position
  * @param type       sample type
- * @param channels   interleaved channels, 1 to 8
  * @param sampleRate sample frames per second, 4000 to 384000
+ * @param channels   interleaved channels, 1 to 8
  * @param timeMs     when it sounds, or {@link Frame#NO_TIME} to follow the previous block
  */
-public record Samples(ByteBuffer pcm, SampleType type, int channels, int sampleRate, long timeMs) {
+public record Samples(ByteBuffer pcm, SampleType type, int sampleRate, int channels, long timeMs) {
     public Samples {
         if (pcm == null || type == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_SAMPLES_NULL) + "Failed to create the samples due to null PCM or type");
         if (channels < 1 || channels > 8) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_SAMPLES_CHANNELS) + "Failed to create the samples due to channel count out of range [1,8]: " + channels);
@@ -26,8 +26,8 @@ public record Samples(ByteBuffer pcm, SampleType type, int channels, int sampleR
 
     // PUBLIC API
     /** Creates a block without time, which follows the previous one. */
-    public static Samples of(final ByteBuffer pcm, final SampleType type, final int channels, final int sampleRate) {
-        return new Samples(pcm, type, channels, sampleRate, Frame.NO_TIME);
+    public static Samples of(final ByteBuffer pcm, final SampleType type, final int sampleRate, final int channels) {
+        return new Samples(pcm, type, sampleRate, channels, Frame.NO_TIME);
     }
 
     /** Returns how many samples each channel has. */

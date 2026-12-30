@@ -36,7 +36,6 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Locale;
@@ -74,6 +73,7 @@ public final class FFMuxer extends Muxer {
         this.abort = abort;
         try {
             if ((file == null) == (out == null)) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_FFMUX_TARGET) + "Failed to create the muxer due to null target");
+            if (this.file != null && this.file.getFileName() == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_FFMUX_ROOT) + "Failed to create the muxer, the target is no file: " + this.file);
             if (format(muldex) == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_FFMUX_FORMAT) + "Failed to create the muxer, FFmpeg does not write " + muldex);
             if (!CodecsAPI.ffmpegLoaded()) throw new UnsupportedFormatException(DataTool.errCode(WaterMedia.ERR_FFMUX_NO_FFMPEG) + "Failed to create the muxer due to unavailable FFmpeg");
         } catch (final IOException | RuntimeException e) {
@@ -92,7 +92,7 @@ public final class FFMuxer extends Muxer {
             if (!this.muldex.equals(Muldex.MKV)) return super.carries(source);
             final AVOutputFormat format = avformat.av_guess_format(format(this.muldex), (String) null, (String) null);
             return avformat.avformat_query_codec(format, codec, avcodec.FF_COMPLIANCE_NORMAL) == 1;
-        } catch (final IOException e) {
+        } catch (final IOException | IllegalArgumentException e) {
             LOGGER.debug(IT, "{} cannot be copied", source, e);
             return false;
         }
@@ -142,6 +142,7 @@ public final class FFMuxer extends Muxer {
         final AVPacket own = FFPacket.take(packet, line.track);
         // A PACKET MADE BY HAND THAT ONLY STATES WHEN IT SHOWS WAITS UNTIL THE ONES AROUND IT TELL WHEN IT IS DECODED
         if (!guessed && line.held.isEmpty() || own.pts() == AV_NOPTS_VALUE) {
+            while (!line.held.isEmpty()) this.order(line);
             this.send(line, own);
             return;
         }
@@ -162,7 +163,7 @@ public final class FFMuxer extends Muxer {
         if (closed < 0) throw FFTool.failure("avio_close", closed);
         if (this.abort != null && this.abort.aborted()) throw new IOException(DataTool.errCode(WaterMedia.ERR_FFMUX_ABORTED) + "Failed to finish the file, it was aborted");
         if (this.file != null) {
-            Files.move(this.part, this.file, StandardCopyOption.REPLACE_EXISTING);
+            IOTool.move(this.part, this.file);
             this.part = null;
         } else {
             Files.copy(this.part, this.out);
@@ -214,15 +215,17 @@ public final class FFMuxer extends Muxer {
             stream.sample_aspect_ratio(parameters.sample_aspect_ratio());
             this.project(parameters);
         }
+        final AVDictionary tags = new AVDictionary(null);
         if (declared.language() != null) {
             // THE FORMATS NAME LANGUAGES BY THREE LETTERS
             String language = declared.language().split("[-_,]", 2)[0];
             try { if (language.length() == 2) language = Locale.forLanguageTag(language).getISO3Language(); }
             catch (final MissingResourceException unknown) { LOGGER.debug(IT, "No three-letter code for {}", language, unknown); }
-            final AVDictionary tags = new AVDictionary(null);
             avutil.av_dict_set(tags, "language", language, 0);
-            stream.metadata(tags);
         }
+        // THE TRANSPARENCY OF VP8 AND VP9 TRAVELS NEXT TO THEIR PACKETS, AND ONLY THIS TAG TELLS A PLAYER
+        if (declared.alpha() && (parameters.codec_id() == avcodec.AV_CODEC_ID_VP8 || parameters.codec_id() == avcodec.AV_CODEC_ID_VP9)) avutil.av_dict_set(tags, "alpha_mode", "1", 0);
+        stream.metadata(tags);
         return new Line(track, stream);
     }
 
@@ -258,11 +261,9 @@ public final class FFMuxer extends Muxer {
     // SENDS THE OLDEST HELD PACKET. PICTURES ARE DECODED AS EARLY AS THE MOST DELAYED ONE NEEDS, SO THE n-TH PACKET TAKES THE n-TH TIME, MOVED BACK
     // BY THE FURTHEST ANY OF THEM SHOWS BEFORE ITS TURN
     private void order(final Line line) throws IOException {
-        if (line.delay < 0L) {
-            line.delay = 0L;
-            final PriorityQueue<Long> sorted = new PriorityQueue<>(line.times);
-            for (final AVPacket held: line.held) line.delay = Math.max(line.delay, sorted.poll() - held.pts());
-        }
+        // IT GROWS WHEN THE PICTURES START TO COME OUT OF ORDER LATER ON
+        final PriorityQueue<Long> sorted = new PriorityQueue<>(line.times);
+        for (final AVPacket held: line.held) line.delay = Math.max(line.delay, sorted.poll() - held.pts());
         final AVPacket next = line.held.poll();
         next.dts(line.times.poll() - line.delay);
         this.send(line, next);
@@ -273,11 +274,12 @@ public final class FFMuxer extends Muxer {
         try {
             avcodec.av_packet_rescale_ts(packet, line.track.timeBase(), line.stream.time_base());
             if (packet.dts() == AV_NOPTS_VALUE) packet.dts(packet.pts());
-            // A PACKET WITHOUT ANY TIME FOLLOWS THE ONE BEFORE
-            long order = packet.dts() == AV_NOPTS_VALUE ? line.next : packet.dts();
+            // A PACKET WITHOUT ANY TIME FOLLOWS THE ONE BEFORE. WHERE PICTURES COME OUT OF ORDER IT IS DECODED RIGHT AWAY, AS THE NEXT ONE MAY SHOW FIRST
+            long order = packet.dts() != AV_NOPTS_VALUE ? packet.dts() : line.delay > 0L ? Long.MIN_VALUE : line.next;
             if (order <= line.last) order = line.last + 1L;
             packet.dts(order);
-            if (packet.pts() == AV_NOPTS_VALUE || packet.pts() < order) packet.pts(order);
+            if (packet.pts() == AV_NOPTS_VALUE) packet.pts(line.next);
+            if (packet.pts() < order) packet.pts(order);
             line.last = order;
             line.next = order + Math.max(1L, packet.duration());
             packet.stream_index(line.stream.index()).pos(-1L);
@@ -290,7 +292,8 @@ public final class FFMuxer extends Muxer {
 
     // FREES THE CONTEXT AND DELETES WHAT IS LEFT OF THE UNFINISHED OR COPIED FILE
     private void release() throws IOException {
-        for (final Line line: this.lines) for (AVPacket packet; (packet = line.held.poll()) != null;) avcodec.av_packet_free(packet);
+        // A HEADER THAT FAILED HALFWAY LEFT NO LINE FOR THE LAST TRACKS
+        for (final Line line: this.lines) if (line != null) for (AVPacket packet; (packet = line.held.poll()) != null;) avcodec.av_packet_free(packet);
         // A REFUSED avformat_alloc_output_context2 LEAVES A NULL CONTEXT BEHIND, WHOSE FIELDS CANNOT BE READ
         if (!FFTool.isNull(this.context)) {
             final AVIOContext pb = this.context.pb();
@@ -310,7 +313,7 @@ public final class FFMuxer extends Muxer {
         private final AVStream stream;
         private final ArrayDeque<AVPacket> held = new ArrayDeque<>();
         private final PriorityQueue<Long> times = new PriorityQueue<>();
-        private long delay = -1L; // UNKNOWN UNTIL THE FIRST WINDOW IS WHOLE
+        private long delay; // HOW FAR THE MOST DELAYED PICTURE SO FAR SHOWS BEFORE ITS TURN
         private long last = Long.MIN_VALUE;
         private long next;
 

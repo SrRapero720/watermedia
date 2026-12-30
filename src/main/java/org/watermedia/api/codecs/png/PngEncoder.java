@@ -11,6 +11,7 @@ import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.Packet;
 import org.watermedia.api.codecs.Resampler;
 import org.watermedia.api.codecs.UnsupportedFormatException;
+import org.watermedia.api.codecs.common.Limits;
 import org.watermedia.api.codecs.common.png.ColorType;
 import org.watermedia.api.codecs.common.png.IHDR;
 import org.watermedia.api.util.Colorimetry;
@@ -27,7 +28,8 @@ import static org.watermedia.WaterMedia.LOGGER;
 
 /**
  * Compresses pictures losslessly for {@link PngMuxer}, with adaptive filtering and only the changed region of every one
- * after the first. RGBA, BGRA, RGB and GRAY go in as they are; the first picture settles the layout of the file.
+ * after the first. RGBA, BGRA, RGB and GRAY go in as they are; the first picture settles the layout of the file, with
+ * transparency when the encoding asks for it. The effort sets how hard it looks for a smaller file.
  */
 public final class PngEncoder extends Encoder {
     private static final Marker IT = MarkerManager.getMarker(PngEncoder.class.getSimpleName());
@@ -38,7 +40,7 @@ public final class PngEncoder extends Encoder {
     private static final long MIN_DELAY_UNIT_US = 1_000L;     // MILLISECONDS, WHILE THE DELAY FITS
     private static final long MAX_DELAY_UNIT_US = 1_000_000L; // WHOLE SECONDS, THE COARSEST UNIT
 
-    private final Deflater deflater = new Deflater();
+    private final Deflater deflater;
     private final ArrayDeque<Packet> ready = new ArrayDeque<>(2);
     private byte[] staging = new byte[STAGING_BYTES]; // DEFLATE OUTPUT OF THE PICTURE, GROWN TO THE LARGEST ONE
     private int staged;
@@ -61,12 +63,21 @@ public final class PngEncoder extends Encoder {
     private long carryUs;      // DURATION THE DELAYS WRITTEN SO FAR LOST OR GAINED BY ROUNDING
     private boolean ended;
 
-    /** Creates an encoder of pictures in the size of the track. */
+    /** Creates an encoder of pictures in the size of the track, up to 16384 pixels per side and 64 megapixels. */
     public PngEncoder(final MediaInfo.Track track, final Encoding encoding) {
         super(track, encoding);
-        if (track.width() <= 0 || track.height() <= 0) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PNG_ENCODER_DIMENSIONS) + "Failed to create the video track due to invalid dimensions: " + track.width() + "x" + track.height());
+        if (!Limits.fits(track.width(), track.height())) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PNG_ENCODER_DIMENSIONS) + "Failed to create the video track due to invalid dimensions: " + track.width() + "x" + track.height()
+                + " (max " + Limits.MAX_DIM + " per axis, " + Limits.MAX_PIXELS + " pixels)");
         this.track = new MediaInfo.Track(track.index(), track.codec(), track.kind(), track.width(), track.height(), null, 8, Colorimetry.SRGB,
                 true, false, track.fps(), 0, this.encoding.repeat(), 0, 0, 0L, track.language(), null);
+        this.deflater = new Deflater(switch (this.encoding.effort()) {
+            case ULTRAFAST -> Deflater.BEST_SPEED;
+            case SUPERFAST -> 3;
+            case VERYFAST -> Deflater.DEFAULT_COMPRESSION; // LEVEL 6
+            case FASTER, FAST -> 7;
+            case MEDIUM, SLOW -> 8;
+            case SLOWER, VERYSLOW, PLACEBO -> Deflater.BEST_COMPRESSION;
+        });
     }
 
     // PUBLIC API
@@ -86,16 +97,17 @@ public final class PngEncoder extends Encoder {
         // THE FIRST PICTURE SETTLES THE LAYOUT, SINCE THE ONLY IHDR COVERS THEM ALL
         final PixelFormat source = picture.format();
         final PixelFormat format = this.format != null ? this.format : switch (source) {
-            case RGBA, BGRA, RGB, GRAY -> source;
+            case RGBA, BGRA -> source;
+            // A LATER PICTURE MAY BRING THE TRANSPARENCY ASKED FOR
+            case RGB, GRAY -> this.encoding.alpha() ? PixelFormat.RGBA : source;
             default -> PixelFormat.RGBA;
         };
-        final long bytes = format.frameBytes(width, height, 8);
-        if (bytes > Integer.MAX_VALUE) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PNG_ENCODER_BUFFER) + "Failed to encode the picture, a " + width + "x" + height + " " + format + " frame does not fit a buffer");
+        final int bytes = (int) format.frameBytes(width, height, 8);
         final boolean reduces = format == PixelFormat.GRAY ? source != PixelFormat.GRAY : format == PixelFormat.RGB && switch (source) {
             case RGBA, BGRA, YUVA420P, YUVA422P, YUVA444P -> true;
             default -> false;
         };
-        if (reduces && (this.encoding.lossless() || this.encoding.alpha()))
+        if (reduces && this.encoding.lossless())
             throw new UnsupportedFormatException(DataTool.errCode(WaterMedia.ERR_PNG_ENCODER_LAYOUT) + "Failed to encode the picture, the first one settled the PNG in " + format + " and " + source + " would lose color or transparency");
         final long us = this.timeUs(frame);
 
@@ -108,7 +120,7 @@ public final class PngEncoder extends Encoder {
             final int stride = width * format.texelBytes(0, 8);
             this.format = format;
             this.header = new IHDR(width, height, 8, type.ordinal(), 0, 0, 0);
-            this.previous = new byte[(int) bytes];
+            this.previous = new byte[bytes];
             this.line = new byte[stride + 1];
             this.above = new byte[stride + 1];
             this.filtered = new byte[4][stride + 1];
@@ -121,7 +133,7 @@ public final class PngEncoder extends Encoder {
         if (source != format || picture.bits() != 8 || picture.width() != width || picture.height() != height) {
             if (this.resampler == null) {
                 this.resampler = Resampler.frames(format, width, height);
-                this.converted = ByteBuffer.allocateDirect((int) bytes);
+                this.converted = ByteBuffer.allocateDirect(bytes);
             }
             picture = this.resampler.frame(picture, this.converted.clear());
         }

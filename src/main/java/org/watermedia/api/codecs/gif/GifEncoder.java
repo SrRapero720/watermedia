@@ -9,6 +9,7 @@ import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.Packet;
 import org.watermedia.api.codecs.Resampler;
 import org.watermedia.api.codecs.UnsupportedFormatException;
+import org.watermedia.api.codecs.common.Limits;
 import org.watermedia.api.codecs.common.gif.ColorTable;
 import org.watermedia.api.codecs.common.gif.GraphicExtension;
 import org.watermedia.api.codecs.common.gif.ImageDescriptor;
@@ -28,7 +29,6 @@ import java.util.Arrays;
  */
 public final class GifEncoder extends Encoder {
     // LIMITS
-    private static final int MAX_SIDE = 65_535;
     private static final int MAX_PLAYS = 65_536; // NETSCAPE STORES THE PLAYS AFTER THE FIRST IN 16 BITS
     private static final int MAX_COLORS = ColorTable.MAX_COLORS;
 
@@ -114,14 +114,13 @@ public final class GifEncoder extends Encoder {
     private int accumulator;
     private int accumulated;
 
-    /** Creates an encoder of pictures in the size of the track, up to 65535 pixels per side and 65536 plays; it refuses a lossless encode. */
+    /** Creates an encoder of pictures in the size of the track, up to 16384 pixels per side, 64 megapixels and 65536 plays; it refuses a lossless encode. */
     public GifEncoder(final MediaInfo.Track track, final Encoding encoding) throws UnsupportedFormatException {
         super(track, encoding);
         final int width = track.width();
         final int height = track.height();
-        if (width <= 0 || height <= 0) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_GIF_ENCODER_DIMENSIONS) + "Failed to create the video track due to invalid dimensions: " + width + "x" + height);
-        if (width > MAX_SIDE || height > MAX_SIDE) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_GIF_ENCODER_SIDE) + "Failed to encode GIF due to sides over " + MAX_SIDE + " pixels: " + width + "x" + height);
-        if ((long) width * height > Integer.MAX_VALUE) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_GIF_ENCODER_BUFFER) + "Failed to create the video track, a " + width + "x" + height + " frame does not fit a buffer");
+        if (!Limits.fits(width, height)) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_GIF_ENCODER_DIMENSIONS) + "Failed to create the video track due to invalid dimensions: " + width + "x" + height
+                + " (max " + Limits.MAX_DIM + " per axis, " + Limits.MAX_PIXELS + " pixels)");
         if (this.encoding.repeat() > MAX_PLAYS) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_GIF_ENCODER_PLAYS) + "Failed to encode GIF due to more than " + MAX_PLAYS + " plays: " + this.encoding.repeat());
         if (this.encoding.lossless()) throw new UnsupportedFormatException(DataTool.errCode(WaterMedia.ERR_GIF_ENCODER_LOSSLESS) + "Failed to encode GIF without loss, it holds 256 colors per picture, use PNG");
         this.track = new MediaInfo.Track(track.index(), track.codec(), track.kind(), width, height, null, 8, Colorimetry.SRGB,
@@ -156,7 +155,7 @@ public final class GifEncoder extends Encoder {
         if (!taken || picture.bits() != 8 || picture.width() != width || picture.height() != height) {
             if (this.resampler == null) {
                 this.resampler = Resampler.frames(PixelFormat.RGBA, width, height);
-                this.converted = ByteBuffer.allocateDirect(Math.toIntExact(PixelFormat.RGBA.frameBytes(width, height, 8)));
+                this.converted = ByteBuffer.allocateDirect(width * height * 4);
             }
             picture = this.resampler.frame(picture, this.converted.clear());
         }

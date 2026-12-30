@@ -21,12 +21,14 @@ import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.SampleType;
+import org.watermedia.natives.ffmpeg.avcodec.AVCodecContext;
 import org.watermedia.natives.ffmpeg.global.avcodec;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.YuvFrames;
 import org.watermedia.tools.Warnings;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -85,7 +87,7 @@ public class FFEncoderTest {
     private static Samples tone(final int rate, final int channels, final int count, final short level, final long timeMs) {
         final ByteBuffer pcm = ByteBuffer.allocate(count * channels * 2).order(ByteOrder.LITTLE_ENDIAN);
         while (pcm.hasRemaining()) pcm.putShort(level);
-        return new Samples(pcm.flip(), SampleType.S16, channels, rate, timeMs);
+        return new Samples(pcm.flip(), SampleType.S16, rate, channels, timeMs);
     }
 
     private static void skipWithout(final String codec) { assumeTrue(FFCodecs.encodes(codec), "No " + codec + " encoder in these natives"); }
@@ -266,6 +268,21 @@ public class FFEncoderTest {
         }
 
         @Test
+        @DisplayName("Absurd sizes are refused, and absurd bitrates never turn negative")
+        void limits() throws Exception {
+            skipWithout(Codec.VP9);
+            for (final int[] size: new int[][] { { Integer.MAX_VALUE, 2 }, { 2, Integer.MAX_VALUE }, { 70_000, 16 } })
+                assertThrows(IllegalArgumentException.class, () -> new FFEncoder(video(Codec.VP9, size[0], size[1], 25f, null, 8, Colorimetry.BT709), null, Muldex.WEBM));
+            final Field field = FFEncoder.class.getDeclaredField("context");
+            field.setAccessible(true);
+            // HALF AGAIN OVER THIS ONE WRAPS A long
+            try (final FFEncoder encoder = new FFEncoder(video(Codec.PRORES, 64, 64, 25f, null, 8, Colorimetry.BT709), Encoding.DEFAULT.bitrate(Long.MAX_VALUE), Muldex.MOV)) {
+                final AVCodecContext context = (AVCodecContext) field.get(encoder);
+                assertTrue(context.rc_max_rate() > 0L && context.rc_buffer_size() > 0, context.rc_max_rate() + " and " + context.rc_buffer_size());
+            }
+        }
+
+        @Test
         @DisplayName("Asking for the GPU always gives an encoder, one of the GPU when it takes the picture")
         void hardware() throws IOException {
             skipWithout(Codec.H264);
@@ -330,6 +347,53 @@ public class FFEncoderTest {
                 assertEquals(0, all.getShort(2 * 60_000), "silence");
                 assertEquals(0, all.getShort(2 * 95_000), "silence up to the end of the hole");
                 assertEquals(5_000, all.getShort(2 * 110_000), 60);
+            }
+        }
+
+        @Test
+        @DisplayName("A hole of over ten minutes is not filled: the sound goes on at its time, and a crafted one neither wraps nor hangs")
+        void endlessHole() throws IOException {
+            skipWithout(Codec.PCM);
+            try (final FFEncoder encoder = new FFEncoder(MediaInfo.Track.audio(0, Codec.PCM, 8_000, 1), null, Muldex.MKV)) {
+                encoder.samples(tone(8_000, 1, 8_000, (short) 5_000, 0));
+                for (final long timeMs: new long[] { 3_600_000L * 1_000, Long.MAX_VALUE }) encoder.samples(tone(8_000, 1, 8_000, (short) 5_000, timeMs));
+                encoder.samples(null);
+                long samples = 0L;
+                final List<Packet> packets = drain(encoder);
+                for (final Packet packet: packets) samples += packet.data().remaining() / 2;
+                assertEquals(24_000L, samples, "only the sound itself");
+                assertTrue(packets.stream().anyMatch(packet -> packet.timeMs() >= 3_600_000L * 1_000 && packet.timeMs() < 3_600_000L * 1_000 + 1_000L), "it goes on at its time");
+                packets.forEach(Packet::close);
+            }
+        }
+
+        @Test
+        @DisplayName("An abort stops the silence of a long hole")
+        void abortedHole() throws IOException {
+            skipWithout(Codec.PCM);
+            try (final FFEncoder encoder = new FFEncoder(MediaInfo.Track.audio(0, Codec.PCM, 8_000, 1), null, Muldex.MKV)) {
+                encoder.abort = new FFAbort();
+                encoder.samples(tone(8_000, 1, 8_000, (short) 5_000, 0));
+                encoder.abort.abort();
+                encoder.samples(tone(8_000, 1, 8_000, (short) 5_000, 500_000));
+                assertTrue(drain(encoder).stream().mapToLong(packet -> packet.data().remaining() / 2).sum() < 20_000L, "nothing is filled");
+            }
+        }
+
+        @ParameterizedTest(name = "{displayName}: {0}")
+        @DisplayName("Four channels keep both backs apart, as they come")
+        @CsvSource({ "PCM", "FLAC" })
+        void quad(final String codec) throws IOException {
+            skipWithout(codec);
+            final ByteBuffer pcm = ByteBuffer.allocate(4_800 * 8).order(ByteOrder.LITTLE_ENDIAN);
+            while (pcm.hasRemaining()) pcm.putShort((short) 1_000).putShort((short) 2_000).putShort((short) 3_000).putShort((short) 4_000);
+            try (final FFEncoder encoder = new FFEncoder(MediaInfo.Track.audio(0, codec, 48_000, 4), null, Muldex.MKV); final FFDecoder decoder = FFDecoder.open(encoder.track())) {
+                encoder.samples(new Samples(pcm.flip(), SampleType.S16, 48_000, 4, 0));
+                encoder.samples(null);
+                for (final Packet packet: drain(encoder)) decoder.packet(packet);
+                decoder.packet(null);
+                final Samples block = decoder.samples();
+                for (int c = 0; c < 4; c++) assertEquals((c + 1) * 1_000, block.pcm().getShort(800 + c * 2), 2, "channel " + c);
             }
         }
 

@@ -89,9 +89,15 @@ public final class VkFrame implements VirtualFrame {
     public synchronized AVVkFrame image() { this.open(); return this.images; }
     // BOTH WORK OUTSIDE THE MONITOR: A THREAD THAT WAITED FOR THE LOCK INSIDE IT WOULD NEVER LET THE OTHER ONE GIVE IT BACK
     /** Takes the lock that guards the state of the images, which the decoder takes too; close this only after {@link #unlock()}. */
-    public void lock() { this.layout.lock_frame().call(this.pool, this.image()); }
+    public void lock() {
+        final AVVkFrame image = this.image(); // FIRST: A CLOSED ONE HAS NO POOL TO ASK FOR ITS LOCK
+        this.layout.lock_frame().call(this.pool, image);
+    }
     /** Releases the lock taken by {@link #lock()}. */
-    public void unlock() { this.layout.unlock_frame().call(this.pool, this.image()); }
+    public void unlock() {
+        final AVVkFrame image = this.image();
+        this.layout.unlock_frame().call(this.pool, image);
+    }
 
     /** States, with {@link #lock()} held, how the reader left an image: the value its semaphore reaches, its layout, the pending access and its queue family. */
     public synchronized void update(final int image, final long semaphore, final int layout, final long access, final int family) {

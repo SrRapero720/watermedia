@@ -1,31 +1,24 @@
 package org.watermedia.test.support;
 
-import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.Decoder;
 import org.watermedia.api.codecs.Demuxer;
 import org.watermedia.api.codecs.Frame;
 import org.watermedia.api.codecs.IFrame;
-import org.watermedia.api.codecs.ImageMetadata;
-import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.MediaInfo;
-import org.watermedia.api.codecs.MediaMetadata;
 import org.watermedia.api.codecs.Packet;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Function;
-import java.util.zip.CRC32C;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Checks that a demuxer and its decoder deliver what the old {@link ImageReader} of the same file does, by every way to read them. */
+/** Checks that a demuxer and its decoder deliver what was recorded for a file, by every way to read them. */
 public final class CodecRoutes {
     private CodecRoutes() {}
 
@@ -37,27 +30,25 @@ public final class CodecRoutes {
     }
 
     /**
-     * Compares both routes over one file: the outcome of each frame up to the end or the first error, the size, layout,
+     * Compares a file with its recorded case: the outcome of each frame up to the end or the first error, the size, layout,
      * repeat, duration, frame count and metadata, a reread after seek(0), frames updated in place, packets decoded after
      * the demuxer closed and the whole file as one plain packet.
      */
-    public static void same(final String name, final byte[] file, final Opener opener, final Function<MediaInfo.Track, Decoder> decoders) throws IOException {
-        // OLD ROUTE: ONE LINE PER FRAME WITH ITS DELAY AND HASH, THEN THE ERROR THAT ENDED IT
+    public static void same(final Recorded recorded, final String name, final byte[] file, final Opener opener, final Function<MediaInfo.Track, Decoder> decoders) throws IOException {
+        // THE FACTS OF THE FILE UNLESS IT DOES NOT OPEN, A LINE PER FRAME AND THE ERROR THAT ENDED IT, THEN ITS METADATA
+        final List<String> all = recorded.of(name);
         final List<String> expected = new ArrayList<>();
         final List<Long> delays = new ArrayList<>();
-        ImageReader old = null;
-        try {
-            old = CodecsAPI.reader(ByteBuffer.wrap(file));
-            while (old.hasNext()) {
-                final ByteBuffer frame = old.next();
-                expected.add(old.width() + "x" + old.height() + " " + old.pixelFormat() + " " + old.delay() + " " + hash(frame));
-                delays.add(old.delay());
-            }
-        } catch (final IOException e) {
-            expected.add(outcome(e));
+        final boolean stated = all.get(0).contains(" plays=");
+        int at = stated ? 1 : 0;
+        for (; at < all.size(); at++) {
+            final boolean frame = all.get(at).matches("\\d+x\\d+ \\w+ \\d+ [0-9a-f]+");
+            if (!frame && !all.get(at).matches("\\w+Exception: .*")) break;
+            expected.add(all.get(at));
+            if (frame) delays.add(Long.parseLong(all.get(at).split(" ")[2]));
         }
 
-        // NEW ROUTE, FROM THE MIDDLE OF A LARGER BUFFER WHOSE POSITION STAYS
+        // FROM THE MIDDLE OF A LARGER BUFFER WHOSE POSITION STAYS
         final ByteBuffer source = ByteBuffer.allocateDirect(file.length + 5).position(5).put(file).position(5);
         final List<String> actual = new ArrayList<>();
         final List<Packet> packets = new ArrayList<>();
@@ -67,7 +58,13 @@ public final class CodecRoutes {
             assertEquals(5, source.position(), name + " moved the position of its source");
             read(demuxer, actual);
             assertEquals(expected, actual, name + " frames");
-            if (old != null) info(name, old, info);
+            assertEquals(1, info.tracks().size(), name + " tracks");
+            assertFalse(info.video().cover(), name + " is no cover");
+            // THE READER OF THEN REFUSED SOME PICTURES BEFORE STATING ANYTHING
+            if (stated) {
+                assertEquals(all.get(0), CodecRoute.info(info), name + " facts");
+                assertEquals(all.subList(at, all.size()), Recorded.metadata(info.metadata()), name + " metadata");
+            }
 
             assertTrue(demuxer.seek(0L), name + " rewinds");
             final List<String> again = new ArrayList<>();
@@ -118,7 +115,6 @@ public final class CodecRoutes {
             assertEquals(3, decoder.track().index(), name + " keeps the index of its track");
         }
         assertTrue(whole.closed, name + " whole file is closed");
-        if (old != null) old.close();
     }
 
     /** Feeds every packet in order, reading what each one gives, and returns a line per frame and the error that ended it. */
@@ -139,13 +135,11 @@ public final class CodecRoutes {
 
     /** Describes a frame by its size, layout, duration and pixels. */
     public static String line(final Frame frame) {
-        return frame.width() + "x" + frame.height() + " " + frame.format() + " " + frame.durationMs() + " " + hash(frame.pixels());
+        return frame.width() + "x" + frame.height() + " " + frame.format() + " " + frame.durationMs() + " " + Recorded.hash(frame.pixels());
     }
 
     /** Describes an error by its type and message, without the code each site owns. */
-    public static String outcome(final Throwable error) {
-        return error.getClass().getSimpleName() + ": " + error.getMessage().replaceAll("\\(wm_err:\\d+\\) ", "");
-    }
+    public static String outcome(final Throwable error) { return Recorded.outcome(error); }
 
     // UTILITY
     private static void read(final Demuxer demuxer, final List<String> out) {
@@ -154,49 +148,6 @@ public final class CodecRoutes {
         } catch (final IOException e) {
             out.add(outcome(e));
         }
-    }
-
-    private static void info(final String name, final ImageReader old, final MediaInfo info) {
-        final MediaInfo.Track track = info.video();
-        assertEquals(1, info.tracks().size(), name + " tracks");
-        assertEquals(old.width(), track.width(), name + " width");
-        assertEquals(old.height(), track.height(), name + " height");
-        assertEquals(old.pixelFormat(), track.format(), name + " layout");
-        assertEquals(old.repeat(), track.repeat(), name + " repeat");
-        assertEquals(old.frameCount(), track.frameCount(), name + " frame count");
-        assertEquals(old.duration(), info.durationMs(), name + " duration");
-        assertEquals(old.averageFps(), track.fps(), 0.001f, name + " fps");
-        assertFalse(track.cover(), name + " is no cover");
-
-        final ImageMetadata before = old.metadata();
-        final MediaMetadata after = info.metadata();
-        assertEquals(before.title(), after.title(), name + " title");
-        assertEquals(before.description(), after.description(), name + " description");
-        assertEquals(before.authors(), after.authors(), name + " authors");
-        assertEquals(before.copyright(), after.copyright(), name + " copyright");
-        assertEquals(before.comments(), after.comments(), name + " comments");
-        assertEquals(before.creationTime(), after.creationTime(), name + " creation time");
-        assertEquals(before.software(), after.software(), name + " software");
-        assertEquals(before.values().keySet(), after.values().keySet(), name + " metadata keys");
-        before.values().forEach((key, value) -> equal(name + " " + key, value, after.value(key)));
-    }
-
-    private static void equal(final String name, final Object expected, final Object actual) {
-        if (expected instanceof final byte[] bytes) assertArrayEquals(bytes, (byte[]) actual, name);
-        else if (expected instanceof final Map<?, ?> map) {
-            assertEquals(map.keySet(), ((Map<?, ?>) actual).keySet(), name);
-            map.forEach((key, value) -> equal(name + " " + key, value, ((Map<?, ?>) actual).get(key)));
-        } else if (expected instanceof final List<?> list) {
-            assertEquals(list.size(), ((List<?>) actual).size(), name);
-            for (int i = 0; i < list.size(); i++) equal(name + " " + i, list.get(i), ((List<?>) actual).get(i));
-        } else assertEquals(expected, actual, name);
-    }
-
-    // HARDWARE CRC: THE HOSTILE CANVASES ARE HUNDREDS OF MEGAPIXELS PER PASS
-    private static String hash(final ByteBuffer pixels) {
-        final CRC32C crc = new CRC32C();
-        crc.update(pixels.duplicate());
-        return Long.toHexString(crc.getValue());
     }
 
     // NESTED TYPES

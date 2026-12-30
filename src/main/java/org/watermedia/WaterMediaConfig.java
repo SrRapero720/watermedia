@@ -69,6 +69,12 @@ public final class WaterMediaConfig extends WaterMedia.Module {
         @NumberConditions(minInt = 1, math = true)
         public int maxImageSourceSize = 128;
 
+        @Spec.Field(suffix = "MB")
+        @Comment("Hard cap (in MB) for videos and songs in a format registered by another mod, which are read whole into memory")
+        @Comment("Sources above this limit are aborted before full buffering, formats played by FFmpeg have no cap")
+        @NumberConditions(minInt = 1, maxInt = 2_047, math = true)
+        public int maxRegisteredSourceSize = 256;
+
         @Spec.Field
         @Comment("Related config for PNG codec")
         public final Png png = new Png();
@@ -214,6 +220,15 @@ public final class WaterMediaConfig extends WaterMedia.Module {
             @Comment("Set to 0 to force TxMediaPlayer to stream animated image frames into a single texture")
             @NumberConditions(minInt = 0, maxInt = 512)
             public int texturesBudget = 32;
+
+            @Spec.Field(control = Control.DROPDOWN)
+            @Comment("GPU texture format of the animated images kept in the on-disk cache")
+            @Comment("BC7 looks best, BC3 encodes faster at the same size, and BC1 takes half the space without transparency")
+            @Comment("An image with transparency uses BC3 when this is BC1")
+            public CacheCodec cacheCodec = CacheCodec.BC7;
+
+            /** GPU texture format of a cached animation. */
+            public enum CacheCodec { BC7, BC3, BC1 }
         }
 
         /** Settings of the sites allowed to play. */

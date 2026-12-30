@@ -119,6 +119,7 @@ public final class Registry {
         if (type != MediaType.IMAGE && type != MediaType.VIDEO && type != MediaType.AUDIO)
             throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_REGISTRY_FORMAT_TYPE) + "Failed to register the format " + muldex + ", it is neither picture nor sound: " + type);
         if (demuxer == null && muxer == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_REGISTRY_FORMAT_EMPTY) + "Failed to register the format " + muldex + " due to no demuxer and no muxer");
+        if (muldex.codecs().isEmpty()) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_REGISTRY_FORMAT_CODECS) + "Failed to register the format " + muldex + ", it names no codec");
         if (house(muldex) || FFMPEG_FORMATS.contains(muldex.name()) || format(muldex) != null)
             throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_REGISTRY_FORMAT_TAKEN) + "Failed to register the format " + muldex + ", the name is already taken");
         FORMATS.add(new Format(muldex, type, magic.clone(), demuxer == null ? null : constructor(demuxer, ByteBuffer.class),

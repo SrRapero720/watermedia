@@ -22,6 +22,7 @@ public record ImageData(List<Frame> frames, int width, int height, PixelFormat f
 
     public ImageData {
         if (frames == null || frames.isEmpty()) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_IMAGE_NO_FRAMES) + "Failed to create the image due to no frames");
+        for (final Frame frame: frames) if (frame == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_IMAGE_NULL_FRAME) + "Failed to create the image due to a null frame");
         frames = List.copyOf(frames);
         for (final Frame frame: frames) if (frame.width() != width || frame.height() != height || frame.format() != format)
             throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_IMAGE_MIXED) + "Failed to create the image due to a frame of another size or format: " + frame.width() + "x" + frame.height() + " " + frame.format());
@@ -33,7 +34,10 @@ public record ImageData(List<Frame> frames, int width, int height, PixelFormat f
         if (frames == null || frames.isEmpty()) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_IMAGE_OF_EMPTY) + "Failed to create the image due to no frames");
         final Frame first = frames.get(0);
         long total = 0L;
-        for (final Frame frame: frames) total += frame.durationMs();
+        for (final Frame frame: frames) {
+            if (frame == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_IMAGE_OF_NULL_FRAME) + "Failed to create the image due to a null frame");
+            total += frame.durationMs();
+        }
         return new ImageData(frames, first.width(), first.height(), first.format(), frames.size() > 1 ? total : 0L, repeat);
     }
 }

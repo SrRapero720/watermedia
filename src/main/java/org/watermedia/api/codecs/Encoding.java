@@ -14,7 +14,7 @@ import org.watermedia.tools.DataTool;
  * @param hardware     whether GPU encoders are tried before the software ones
  * @param lossless     whether the picture must come back exact
  * @param alpha        whether transparency must be kept
- * @param repeat       plays of an animation, 0 for forever
+ * @param repeat       plays of an animation, 0 for forever, or -1 when unset, which keeps the ones of the source or never ends
  * @param metadata     title, authors and projection, read-only
  */
 public record Encoding(int quality, long bitrate, long audioBitrate, float fps, Effort effort, boolean hardware, boolean lossless,
@@ -22,14 +22,14 @@ public record Encoding(int quality, long bitrate, long audioBitrate, float fps, 
     /** Quality of an encode that sets none: a balanced size for lossy codecs. */
     public static final int DEFAULT_QUALITY = 50;
     /** Default quality, software encoders and endless animations. */
-    public static final Encoding DEFAULT = new Encoding(-1, 0L, 0L, 0f, Effort.VERYFAST, false, false, false, 0, MediaMetadata.EMPTY);
+    public static final Encoding DEFAULT = new Encoding(-1, 0L, 0L, 0f, Effort.VERYFAST, false, false, false, -1, MediaMetadata.EMPTY);
 
     public Encoding {
         if (quality < -1 || quality > 100) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_ENCODING_QUALITY) + "Failed to create the encoding due to quality out of range [0,100]: " + quality);
         if (quality >= 0 && bitrate > 0) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_ENCODING_BOTH) + "Failed to create the encoding, quality and bitrate exclude each other");
         if (bitrate < 0 || audioBitrate < 0) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_ENCODING_BITRATE) + "Failed to create the encoding due to negative bitrate");
         if (!(fps >= 0f && fps <= 1_000f)) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_ENCODING_FPS) + "Failed to create the encoding due to frame rate out of range [0,1000]: " + fps);
-        if (repeat < 0) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_ENCODING_REPEAT) + "Failed to create the encoding due to negative repeat count: " + repeat);
+        if (repeat < -1) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_ENCODING_REPEAT) + "Failed to create the encoding due to negative repeat count: " + repeat);
         if (effort == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_ENCODING_EFFORT) + "Failed to create the encoding due to null effort");
         metadata = metadata == null ? MediaMetadata.EMPTY : metadata.frozen();
     }

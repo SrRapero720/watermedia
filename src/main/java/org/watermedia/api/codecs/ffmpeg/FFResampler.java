@@ -124,7 +124,7 @@ public final class FFResampler implements Closeable {
                 if (rest > 0) pcm.put(body.duplicate());
                 pcm.flip();
             }
-            final Samples block = new Samples(pcm, type, channels, rate, timeMs);
+            final Samples block = new Samples(pcm, type, rate, channels, timeMs);
             this.nextMs = source == null ? Frame.NO_TIME : this.end(timeMs, block.count(), rate);
             return block;
         } finally {
@@ -200,7 +200,7 @@ public final class FFResampler implements Closeable {
                 if (!this.changed(layout, frame.format(), frame.sample_rate(), this.outputType, this.outputRate, this.outputChannels)) return null;
             }
             final ByteBuffer tail = this.drain();
-            return tail == null || !tail.hasRemaining() ? null : Samples.of(tail, this.outputType, this.outputChannels, this.outputRate);
+            return tail == null || !tail.hasRemaining() ? null : Samples.of(tail, this.outputType, this.outputRate, this.outputChannels);
         } finally {
             avutil.av_channel_layout_uninit(layout);
         }

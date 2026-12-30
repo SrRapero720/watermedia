@@ -8,18 +8,21 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.watermedia.api.codecs.AudioCodec;
 import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.Container;
+import org.watermedia.api.codecs.Decoder;
+import org.watermedia.api.codecs.Demuxer;
+import org.watermedia.api.codecs.Encoder;
 import org.watermedia.api.codecs.Encoding;
 import org.watermedia.api.codecs.Frame;
+import org.watermedia.api.codecs.IFrame;
 import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.MediaMetadata;
 import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.codecs.Packet;
-import org.watermedia.api.codecs.VideoCodec;
-import org.watermedia.api.codecs.encoders.FFTranscoder;
+import org.watermedia.api.codecs.Samples;
+import org.watermedia.api.codecs.UnsupportedFormatException;
+import org.watermedia.api.codecs.VirtualFrame;
 import org.watermedia.api.codecs.ffmpeg.FFTransmuxer.Source;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.HttpHeaders;
@@ -31,6 +34,7 @@ import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.MediaProbe;
 import org.watermedia.test.support.Origin;
+import org.watermedia.test.support.Recorded;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -41,6 +45,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -58,7 +63,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * Verifies {@link FFTransmuxer}: what it copies and what it encodes again, against the transcoder of today where both do the same, a
+ * Verifies {@link FFTransmuxer}: what it copies and what it encodes again, with the recorded packets where it encodes, a
  * separate sound, bitrate and frame rate limits, HDR and the turn of a phone, holes and clocks that restart, every kind of source and
  * target, tags, progress, and aborts and failures at every stage that leave no file.
  */
@@ -78,9 +83,9 @@ public class FFTransmuxerTest {
     void clips() throws IOException {
         assumeTrue(MediaBootstrap.ffmpegAvailable(), "FFmpeg natives unavailable");
         if (source != null) return;
-        Fixtures.clip(shared.resolve("source.mp4"), Container.MP4, VideoCodec.H264, AudioCodec.AAC, WIDTH, HEIGHT, FPS, SECONDS);
-        Fixtures.clip(shared.resolve("picture.webm"), Container.WEBM, VideoCodec.VP9, null, WIDTH, HEIGHT, FPS, SECONDS);
-        Fixtures.clip(shared.resolve("sound.m4a"), Container.M4A, null, AudioCodec.AAC, WIDTH, HEIGHT, FPS, SECONDS);
+        Fixtures.clip(shared.resolve("source.mp4"), Muldex.MP4, Codec.H264, Codec.AAC, WIDTH, HEIGHT, FPS, SECONDS);
+        Fixtures.clip(shared.resolve("picture.webm"), Muldex.WEBM, Codec.VP9, null, WIDTH, HEIGHT, FPS, SECONDS);
+        Fixtures.clip(shared.resolve("sound.m4a"), Muldex.M4A, null, Codec.AAC, WIDTH, HEIGHT, FPS, SECONDS);
         picture = shared.resolve("picture.webm");
         sound = shared.resolve("sound.m4a");
         source = shared.resolve("source.mp4");
@@ -258,18 +263,26 @@ public class FFTransmuxerTest {
     @DisplayName("Encoding")
     class Encodings {
         @Test
-        @DisplayName("Encoded pictures are the ones the transcoder of today gives, at its bitrate")
-        void sameAsToday() throws IOException {
-            final Path old = directory.resolve("old.webm");
-            assertTrue(new FFTranscoder(new FFTranscoder.Job(source.toUri(), null, new HttpHeaders(), Container.WEBM, old, new FFTranscoder.Video(VideoCodec.VP9, 300_000, 0, FFTranscoder.Effort.BALANCED, false),
-                    new FFTranscoder.Audio(AudioCodec.OPUS, 96_000), null, null), null).run());
+        @DisplayName("Encoded pictures and sound have the recorded packets, keyframes and size at a bitrate")
+        void sameAsRecorded() throws IOException {
             final FFTransmuxer transmuxer = transmuxer(source, Muldex.WEBM, Encoding.DEFAULT.bitrate(300_000).audioBitrate(96_000), "new.webm");
             transmuxer.video(Codec.VP9);
             run(transmuxer, "new.webm");
+            final Recorded recorded = new Recorded("ffmpeg.txt");
             for (final MediaType kind: new MediaType[] { MediaType.VIDEO, MediaType.AUDIO }) {
-                final List<byte[]> expected = payloads(old, kind), found = payloads(directory.resolve("new.webm"), kind);
-                assertEquals(expected.size(), found.size(), kind + " packets");
-                if (kind == MediaType.VIDEO) for (int i = 0; i < found.size(); i++) assertArrayEquals(expected.get(i), found.get(i), "packet " + i);
+                final List<Integer> keys = new ArrayList<>();
+                int count = 0, bytes = 0;
+                try (final FFDemuxer demuxer = new FFDemuxer(FFSource.open(directory.resolve("new.webm"), null))) {
+                    demuxer.select(kind == MediaType.VIDEO ? demuxer.info().video() : demuxer.info().audio());
+                    for (Packet packet; (packet = demuxer.packet()) != null; packet.close(), count++) {
+                        if (packet.key()) keys.add(count);
+                        bytes += packet.data().remaining();
+                    }
+                }
+                final List<String> expected = recorded.of("transcoded " + (kind == MediaType.VIDEO ? Codec.VP9 : Codec.OPUS));
+                assertEquals(expected.get(0), count + " packets" + (kind == MediaType.VIDEO ? ", keys " + keys : ""));
+                final int size = Integer.parseInt(expected.get(1).split(" ")[0]);
+                assertEquals(size, bytes, size / 20.0, kind + " bytes");
             }
         }
 
@@ -287,14 +300,19 @@ public class FFTransmuxerTest {
         }
 
         @Test
-        @DisplayName("A frame rate limit drops frames down to it when it encodes, one above the source limits nothing, and a copy ignores it")
+        @DisplayName("A frame rate limit under the source's encodes it and drops frames down to it, and one above limits nothing")
         void frameRate() throws IOException {
             final Encoding encoding = Encoding.DEFAULT.quality(30);
             final MediaProbe half = run(transmuxer(source, Muldex.MP4, encoding.fps(15), "half.mp4"), "half.mp4");
             assertEquals(SECONDS * 15, half.track(avutil.AVMEDIA_TYPE_VIDEO).packets());
             assertEquals(SECONDS * 1_000_000L, half.track(avutil.AVMEDIA_TYPE_VIDEO).endUs(), 1_000L, "the last frame lasts one of the limit");
             assertEquals(SECONDS * FPS, run(transmuxer(source, Muldex.MP4, encoding.fps(60), "whole.mp4"), "whole.mp4").track(avutil.AVMEDIA_TYPE_VIDEO).packets());
-            assertEquals(SECONDS * FPS, run(transmuxer(source, Muldex.MP4, Encoding.DEFAULT.fps(15), "copied.mp4"), "copied.mp4").track(avutil.AVMEDIA_TYPE_VIDEO).packets());
+            final FFTransmuxer limited = transmuxer(source, Muldex.MP4, Encoding.DEFAULT.fps(15), "limited.mp4");
+            assertEquals(SECONDS * 15, run(limited, "limited.mp4").track(avutil.AVMEDIA_TYPE_VIDEO).packets());
+            assertNotNull(limited.encoder(), "a limit alone encodes");
+            final FFTransmuxer copied = transmuxer(source, Muldex.MP4, Encoding.DEFAULT.fps(60), "copied.mp4");
+            run(copied, "copied.mp4");
+            assertNull(copied.encoder(), "one the source respects copies");
         }
 
         @Test
@@ -333,6 +351,45 @@ public class FFTransmuxerTest {
                 }
                 assertEquals(codec.equals(Codec.AV1), transmuxer.warnings().isEmpty(), "fewer bits warn: " + transmuxer.warnings());
             }
+        }
+
+        @Test
+        @DisplayName("A source that states no rate is limited too, and one with packets of its own is never copied")
+        void ofOthers() throws IOException {
+            final Scripted demuxer = new Scripted(MediaInfo.Track.video(0, Codec.VP9, 64, 64, 0f), 60, null);
+            final FFTransmuxer transmuxer = new FFTransmuxer(abort -> demuxer, null, Muldex.WEBM, Encoding.DEFAULT.fps(30), directory.resolve("scripted.webm"), null);
+            transmuxer.video(Codec.VP9);
+            assertEquals(30, run(transmuxer, "scripted.webm").tracks().get(0).packets(), "60 pictures of one second");
+            assertNotNull(transmuxer.encoder());
+            final Scripted whole = new Scripted(MediaInfo.Track.video(0, Codec.VP9, 64, 64, 60f), 60, null);
+            final FFTransmuxer same = new FFTransmuxer(abort -> whole, null, Muldex.WEBM, null, directory.resolve("whole.webm"), null);
+            same.video(Codec.VP9);
+            run(same, "whole.webm");
+            assertNotNull(same.encoder(), "its packets only mean something to its decoder");
+        }
+
+        @Test
+        @DisplayName("Transparency is encoded by the first codec that keeps it, and refused where the format has no place for it")
+        void alpha() throws IOException {
+            final FFTransmuxer webm = transmuxer(source, Muldex.WEBM, Encoding.DEFAULT.alpha(true), "alpha.webm");
+            run(webm, "alpha.webm");
+            assertEquals("libvpx-vp9", webm.encoder(), "AV1, the first of the format, keeps none");
+            try (final FFDemuxer demuxer = new FFDemuxer(FFSource.open(directory.resolve("alpha.webm"), null))) { assertTrue(demuxer.info().video().alpha()); }
+            final FFTransmuxer copy = transmuxer(directory.resolve("alpha.webm"), Muldex.MKV, Encoding.DEFAULT.alpha(true), "alpha.mkv");
+            run(copy, "alpha.mkv");
+            assertNull(copy.encoder(), "a source that has it is copied where it fits");
+            try (final FFDemuxer demuxer = new FFDemuxer(FFSource.open(directory.resolve("alpha.mkv"), null))) { assertTrue(demuxer.info().video().alpha(), "and says so"); }
+            assertThrows(UnsupportedFormatException.class, transmuxer(directory.resolve("alpha.webm"), Muldex.MP4, Encoding.DEFAULT.alpha(true), "alpha.mp4")::run);
+            assertNothing("alpha.mp4");
+        }
+
+        @Test
+        @DisplayName("An encoder a mod registered writes the codec FFmpeg lacks")
+        void registered() throws IOException {
+            CodecsAPI.register("AC3", MediaType.AUDIO, null, Ac3.class);
+            final FFTransmuxer transmuxer = transmuxer(sound, new Muldex("MKV", "AC3"), null, "registered.mkv");
+            transmuxer.audio("AC3");
+            assertEquals(avcodec.AV_CODEC_ID_AC3, run(transmuxer, "registered.mkv").tracks().get(0).codec());
         }
 
         @Test
@@ -406,6 +463,28 @@ public class FFTransmuxerTest {
         }
 
         @Test
+        @DisplayName("The tags of the source stay unless the caller gives others, and a root is no target")
+        void tags() throws IOException {
+            final MediaMetadata metadata = new MediaMetadata().title("A title").author("An author").album("An album").genre("A genre").comment("A comment");
+            run(transmuxer(source, Muldex.MKV, Encoding.DEFAULT.metadata(metadata), "first.mkv"), "first.mkv");
+            run(transmuxer(directory.resolve("first.mkv"), Muldex.MP4, null, "second.mp4"), "second.mp4");
+            try (final FFDemuxer demuxer = new FFDemuxer(FFSource.open(directory.resolve("second.mp4"), null))) {
+                final MediaMetadata found = demuxer.info().metadata();
+                assertEquals("A title", found.title());
+                assertEquals(List.of("An author"), found.authors());
+                assertEquals("An album", found.album());
+                assertEquals("A genre", found.genre());
+                assertEquals(List.of("A comment"), found.comments());
+            }
+            run(transmuxer(directory.resolve("first.mkv"), Muldex.MP4, Encoding.DEFAULT.metadata(new MediaMetadata().title("Another")), "third.mp4"), "third.mp4");
+            try (final FFDemuxer demuxer = new FFDemuxer(FFSource.open(directory.resolve("third.mp4"), null))) {
+                assertEquals("Another", demuxer.info().metadata().title());
+                assertNull(demuxer.info().metadata().album(), "the caller's replace them all");
+            }
+            assertThrows(IllegalArgumentException.class, () -> new FFTransmuxer(Source.of(source), null, Muldex.MKV, null, directory.getRoot(), null));
+        }
+
+        @Test
         @DisplayName("One that never runs closes its stream and its target")
         void neverRun() throws IOException {
             final AtomicInteger closed = new AtomicInteger();
@@ -447,6 +526,18 @@ public class FFTransmuxerTest {
                 assertFalse(running.run());
                 assertNothing("running.mkv");
             }
+        }
+
+        @Test
+        @DisplayName("An abort that comes as a picture is decoded closes it")
+        void abortedPicture() throws IOException {
+            final FFTransmuxer[] running = new FFTransmuxer[1];
+            final Scripted demuxer = new Scripted(MediaInfo.Track.video(0, Codec.VP9, 64, 64, 30f), 60, () -> running[0].abort());
+            running[0] = new FFTransmuxer(abort -> demuxer, null, Muldex.WEBM, null, directory.resolve("picture.webm"), null);
+            running[0].video(Codec.VP9);
+            assertFalse(running[0].run());
+            assertEquals(1, demuxer.given.get());
+            assertEquals(1, demuxer.closed.get(), "every picture given is closed");
         }
 
         @Test
@@ -508,6 +599,71 @@ public class FFTransmuxerTest {
             };
             assertThrows(IOException.class, new FFTransmuxer(Source.of(broken), null, Muldex.MKV, null, directory.resolve("failed.mkv"), null)::run, "a cut file never looks whole");
             assertNothing("failed.mkv");
+        }
+    }
+
+    // A SOURCE OF ANOTHER KIND: ONE SECOND OF PICTURES THAT LIVE OUTSIDE RAM AND PACKETS ONLY ITS DECODER UNDERSTANDS
+    private static final class Scripted extends Demuxer {
+        private final MediaInfo info;
+        private final int count;
+        private final Runnable decoded;
+        private final AtomicInteger given = new AtomicInteger(), closed = new AtomicInteger();
+        private int read;
+
+        private Scripted(final MediaInfo.Track track, final int count, final Runnable decoded) {
+            this.info = new MediaInfo(new Muldex("SCRIPT", track.codec()), 1_000L, List.of(track), null);
+            this.count = count;
+            this.decoded = decoded;
+        }
+
+        @Override public MediaInfo info() { return this.info; }
+        @Override protected Packet read() { return this.read == this.count ? null : new Packet(this.info.video(), ByteBuffer.allocate(1), this.read * 1_000L / this.count, 0L, this.read++ == 0); }
+        @Override protected boolean move(final long timeMs) { return false; }
+
+        @Override
+        protected Decoder open(final MediaInfo.Track track) {
+            return new Decoder(track) {
+                private Packet waiting;
+
+                @Override public void packet(final Packet packet) { this.waiting = packet; }
+                @Override public void flush() {}
+                @Override public void close() {}
+
+                @Override
+                public IFrame frame() {
+                    if (this.waiting == null) return null;
+                    final Frame ram = new Frame(ByteBuffer.allocateDirect(64 * 64 * 4), 64, 64, PixelFormat.BGRA, 8, Colorimetry.SRGB, this.waiting.timeMs(), 0L);
+                    this.waiting = null;
+                    Scripted.this.given.incrementAndGet();
+                    if (Scripted.this.decoded != null) Scripted.this.decoded.run();
+                    return new VirtualFrame() {
+                        @Override public int width() { return 64; }
+                        @Override public int height() { return 64; }
+                        @Override public PixelFormat format() { return PixelFormat.BGRA; }
+                        @Override public int bits() { return 8; }
+                        @Override public Colorimetry color() { return Colorimetry.SRGB; }
+                        @Override public long timeMs() { return ram.timeMs(); }
+                        @Override public long durationMs() { return 0L; }
+                        @Override public Frame download() { return ram; }
+                        @Override public void close() { Scripted.this.closed.incrementAndGet(); }
+                    };
+                }
+            };
+        }
+    }
+
+    /** An encoder that gives a silent packet for every block it takes. */
+    public static final class Ac3 extends Encoder {
+        private final ArrayDeque<Packet> packets = new ArrayDeque<>();
+
+        public Ac3(final MediaInfo.Track track, final Encoding encoding) { super(track, encoding); }
+
+        @Override public Packet packet() { return this.packets.poll(); }
+        @Override public void close() {}
+
+        @Override
+        public void samples(final Samples samples) {
+            if (samples != null) this.packets.add(new Packet(this.track, ByteBuffer.wrap(new byte[] { 0x0B, 0x77, 0, 0, 0, 0, 0, 0 }), samples.timeMs(), samples.count() * 1_000L / samples.sampleRate(), true));
         }
     }
 }

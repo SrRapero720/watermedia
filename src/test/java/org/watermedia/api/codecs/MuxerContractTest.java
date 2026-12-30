@@ -596,7 +596,7 @@ public class MuxerContractTest {
         return new Frame(ByteBuffer.allocate(8), 2, 1, PixelFormat.BGRA, 8, Colorimetry.SRGB, timeMs, 0L);
     }
 
-    private static Samples sound() { return Samples.of(ByteBuffer.allocate(960 * 4), SampleType.S16, 2, 48_000); }
+    private static Samples sound() { return Samples.of(ByteBuffer.allocate(960 * 4), SampleType.S16, 48_000, 2); }
 
     private static PictureEncoder encoder(final float fps) { return new PictureEncoder(MediaInfo.Track.video(0, PICTURE, 2, 1, fps)); }
 

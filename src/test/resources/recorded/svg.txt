@@ -1,0 +1,90 @@
+= box-color-shaded.svg
+489x489 BGRA frames=1 plays=1 ms=0 fps=0.0
+489x489 BGRA 0 e88c0641
+= box-drop-nocolor.svg
+463x463 BGRA frames=1 plays=1 ms=0 fps=0.0
+463x463 BGRA 0 87b484d4
+= car-filled-color.svg
+512x512 BGRA frames=1 plays=1 ms=0 fps=0.0
+512x512 BGRA 0 c6a13a08
+= car-hollow-color.svg
+512x512 BGRA frames=1 plays=1 ms=0 fps=0.0
+512x512 BGRA 0 b15d4d01
+= car-hollow-filled-color.svg
+512x512 BGRA frames=1 plays=1 ms=0 fps=0.0
+512x512 BGRA 0 673e0dd0
+= car-icon-filled-collor-clock.svg
+297x297 BGRA frames=1 plays=1 ms=0 fps=0.0
+297x297 BGRA 0 63a1befe
+= devil-uncolored-circle-yellow.svg
+291x291 BGRA frames=1 plays=1 ms=0 fps=0.0
+291x291 BGRA 0 e3771162
+= gradient.svg
+512x512 BGRA frames=1 plays=1 ms=0 fps=0.0
+512x512 BGRA 0 6d15703
+= mailbox-color-complex-shaped.svg
+432x432 BGRA frames=1 plays=1 ms=0 fps=0.0
+432x432 BGRA 0 252b77f4
+= attribute-entity-path-bomb.svg
+CodecException: Failed to parse the SVG document due to malformed XML
+= color-paren-order-fill.svg
+= color-paren-order-stop.svg
+8x8 BGRA frames=1 plays=1 ms=0 fps=0.0
+8x8 BGRA 0 f174ac6b
+= entity-markup-bomb.svg
+CodecException: Failed to parse the SVG document due to malformed XML
+= gradient-href-chain.svg
+CodecException: Failed to resolve the SVG gradient due to href chain exceeding 16
+= gradient-stop-scan.svg
+CodecException: Failed to resolve the SVG gradient due to too many stops (max 256)
+= nan-span-oob.svg
+512x512 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to parse the SVG path due to non-finite coordinate
+= scanline-quadratic.svg
+512x512 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to rasterize the SVG due to too many edge crossings (max 6000000)
+= stroke-disc-flatten-bomb.svg
+512x512 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to parse the SVG document due to non-finite number
+= undefined-entity.svg
+CodecException: Failed to parse the SVG document due to malformed XML
+= good 0
+300x150 BGRA frames=1 plays=1 ms=0 fps=0.0
+300x150 BGRA 0 b4ebab46
+= good 1
+64x32 BGRA frames=1 plays=1 ms=0 fps=0.0
+64x32 BGRA 0 7c37410f
+= good 2
+40x20 BGRA frames=1 plays=1 ms=0 fps=0.0
+40x20 BGRA 0 9902fe39
+= good 3
+512x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+512x1 BGRA 0 343a00e0
+= good 4
+100x100 BGRA frames=1 plays=1 ms=0 fps=0.0
+100x100 BGRA 0 370287f3
+= good 5
+100x100 BGRA frames=1 plays=1 ms=0 fps=0.0
+100x100 BGRA 0 ae77cad9
+= good 6
+100x100 BGRA frames=1 plays=1 ms=0 fps=0.0
+100x100 BGRA 0 39ed8958
+= good 7
+100x100 BGRA frames=1 plays=1 ms=0 fps=0.0
+100x100 BGRA 0 5446e3fb
+= good 8
+100x100 BGRA frames=1 plays=1 ms=0 fps=0.0
+100x100 BGRA 0 1d272f89
+= good 9
+100x100 BGRA frames=1 plays=1 ms=0 fps=0.0
+100x100 BGRA 0 72bbff69
+= bad 10
+CodecException: Failed to read the SVG document due to root that is not <svg>
+= bad 11
+= bad 12
+CodecException: Failed to parse the SVG document due to malformed XML
+= bad 13
+= bad 14
+CodecException: Failed to read the SVG document due to no resolvable size
+= bad 15
+CodecException: Failed to index the SVG gradients due to excessive nesting (max 512 levels)

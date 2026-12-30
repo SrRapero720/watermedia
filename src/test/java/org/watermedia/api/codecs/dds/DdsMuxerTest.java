@@ -2,6 +2,7 @@ package org.watermedia.api.codecs.dds;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.watermedia.api.codecs.Codec;
@@ -19,14 +20,20 @@ import org.watermedia.test.support.MediaBootstrap;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -107,6 +114,32 @@ public class DdsMuxerTest {
     }
 
     @Test
+    @DisplayName("A muxer over a file writes the same bytes as one over a stream, picture by picture, and an abort closes the file")
+    void overFile(@TempDir final Path folder) throws IOException {
+        for (int count = 1; count <= 3; count += 2) {
+            final byte[][] frames = new byte[count][];
+            final long[] delays = new long[count];
+            for (int f = 0; f < count; f++) {
+                frames[f] = noise(PixelFormat.BC3, 37, 22, f);
+                delays[f] = 40L + f;
+            }
+            final Path file = folder.resolve(count + ".dds");
+            try (final DdsMuxer muxer = new DdsMuxer(FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE), null)) {
+                final MediaInfo.Track track = muxer.track(MediaInfo.Track.video(0, Codec.BC3, 37, 22, 30f));
+                for (int f = 0; f < count; f++) {
+                    muxer.packet(new Packet(track, ByteBuffer.wrap(frames[f]), f * 50L, delays[f], true));
+                    assertEquals(DdsHeader.BYTES + (f + 1L) * frames[f].length, Files.size(file), "picture " + f + " is on disk");
+                }
+            }
+            assertArrayEquals(copy(PixelFormat.BC3, 37, 22, delays, frames), Files.readAllBytes(file), count + " pictures");
+        }
+        final FileChannel dropped = FileChannel.open(folder.resolve("dropped.dds"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        new DdsMuxer(dropped, null).abort();
+        assertFalse(dropped.isOpen(), "the caller can delete it");
+        assertThrows(IllegalArgumentException.class, () -> new DdsMuxer((FileChannel) null, null));
+    }
+
+    @Test
     @DisplayName("Packets of another size, too many of them and a file past 512 MiB are refused")
     void limits() throws IOException {
         final DdsMuxer wrong = new DdsMuxer(new Target(), null);
@@ -141,7 +174,7 @@ public class DdsMuxerTest {
     @Test
     @DisplayName("A null stream is refused, and closing without pictures throws and closes the stream")
     void empty() {
-        assertThrows(IllegalArgumentException.class, () -> new DdsMuxer(null, null));
+        assertThrows(IllegalArgumentException.class, () -> new DdsMuxer((OutputStream) null, null));
         final Target out = new Target();
         final DdsMuxer muxer = new DdsMuxer(out, null);
         muxer.track(MediaInfo.Track.video(0, Codec.BC1, 4, 4, 30f));

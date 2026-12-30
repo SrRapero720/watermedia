@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+// TODO: DIES WITH ImageReader, PictureReader.verify DOES IT OVER A Demuxer
 /** Checks that {@link ImageReader#reset()} replays every frame byte for byte. */
 public final class FrameReplay {
     private FrameReplay() {}

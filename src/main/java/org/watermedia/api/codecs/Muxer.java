@@ -3,9 +3,11 @@ package org.watermedia.api.codecs;
 import org.apache.logging.log4j.Marker;
 import org.apache.logging.log4j.MarkerManager;
 import org.watermedia.WaterMedia;
+import org.watermedia.api.codecs.common.PartFile;
 import org.watermedia.api.codecs.common.Registry;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.MediaType;
+import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.Warning;
 import org.watermedia.tools.DataTool;
 import org.watermedia.tools.Warnings;
@@ -14,6 +16,7 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 import static org.watermedia.WaterMedia.LOGGER;
 
@@ -34,11 +37,13 @@ public abstract class Muxer implements Closeable {
     private boolean fed;     // SOME PICTURE, SOUND OR PACKET CAME IN
     private boolean failed;  // AN ENCODER OR THE TARGET FAILED, SO THE FILE CAN ONLY BE DROPPED
     private boolean closed;
+    private PartFile target;            // THE FILE OF THIS FORMAT, NAMED ONCE IT IS WHOLE, OR NULL WHEN IT NAMES ITS OWN
+    private BooleanSupplier cancelled;  // WHETHER THE WORK WAS GIVEN UP WHILE THE FILE WAS BEING FINISHED
 
     protected Muxer(final Muldex muldex, final Encoding encoding) {
         if (muldex == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_MUXER_NULL_FORMAT) + "Failed to create the muxer due to null format");
         this.muldex = muldex;
-        this.encoding = encoding == null ? Encoding.DEFAULT : encoding;
+        this.encoding = encoding == null ? Encoding.DEFAULT.repeat(0) : encoding.repeat() < 0 ? encoding.repeat(0) : encoding;
     }
 
     // PUBLIC API
@@ -49,14 +54,24 @@ public abstract class Muxer implements Closeable {
 
     /** Declares a video track of more than 8 bits or HDR; a codec that cannot carry it takes 8-bit BT.709 and leaves a warning. */
     public final synchronized MediaInfo.Track video(final int width, final int height, final float fps, final int bits, final Colorimetry color, final String... codecs) throws IOException {
-        if (width <= 0 || height <= 0) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_MUXER_SIZE) + "Failed to declare the video due to invalid size: " + width + "x" + height);
+        if (width <= 0 || height <= 0 || PixelFormat.RGBA.frameBytes(width, height, 8) > Integer.MAX_VALUE) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_MUXER_SIZE) + "Failed to declare the video due to invalid size: " + width + "x" + height);
         if (!(fps > 0f && fps <= 1_000f)) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_MUXER_FPS) + "Failed to declare the video due to frame rate out of range (0,1000]: " + fps);
         if (color == null || bits != 8 && bits != 10 && bits != 12 && bits != 16) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_MUXER_DEPTH) + "Failed to declare the video due to null color or bits other than 8, 10, 12 or 16: " + bits);
         this.checkDeclare(false);
-        final String codec = this.choose(false, codecs);
-        final MediaInfo.Track wanted = new MediaInfo.Track(this.outputs.size(), codec, Codec.kind(codec), width, height, null, bits, color,
-                this.encoding.alpha(), false, fps, 0, this.encoding.repeat(), 0, 0, 0L, null, null);
-        final Encoder encoder = Registry.encoder(this.muldex, wanted, this.encoding);
+        // ONE THAT CANNOT KEEP THE TRANSPARENCY OR THE EXACT PICTURE ASKED FOR LEAVES ITS PLACE TO THE NEXT
+        Encoder encoder = null;
+        UnsupportedFormatException refused = null;
+        for (final String name: this.choose(false, codecs)) {
+            try {
+                encoder = Registry.encoder(this.muldex, new MediaInfo.Track(this.outputs.size(), name, Codec.kind(name), width, height, null, bits, color,
+                        this.encoding.alpha(), false, fps, 0, this.encoding.repeat(), 0, 0, 0L, null, null), this.encoding);
+                break;
+            } catch (final UnsupportedFormatException e) {
+                if (refused == null) refused = e;
+            }
+        }
+        if (encoder == null) throw refused;
+        final String codec = encoder.track().codec();
         this.outputs.add(new Output(encoder.track(), encoder));
         if (encoder.track().width() != width || encoder.track().height() != height)
             this.warnings.add(IT, WaterMedia.WARN_MUXER_ODD_SIZE, codec + " needs even sides: " + width + "x" + height + " is stretched to " + encoder.track().width() + "x" + encoder.track().height());
@@ -70,7 +85,7 @@ public abstract class Muxer implements Closeable {
         if (sampleRate < 4_000 || sampleRate > 384_000 || channels < 1 || channels > 8)
             throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_MUXER_SOUND) + "Failed to declare the audio due to rate out of [4000,384000] or channels out of [1,8]: " + sampleRate + "Hz x" + channels);
         this.checkDeclare(true);
-        final Encoder encoder = Registry.encoder(this.muldex, MediaInfo.Track.audio(this.outputs.size(), this.choose(true, codecs), sampleRate, channels), this.encoding);
+        final Encoder encoder = Registry.encoder(this.muldex, MediaInfo.Track.audio(this.outputs.size(), this.choose(true, codecs).get(0), sampleRate, channels), this.encoding);
         this.outputs.add(new Output(encoder.track(), encoder));
         return encoder.track();
     }
@@ -90,6 +105,7 @@ public abstract class Muxer implements Closeable {
         final Output output = this.output(track);
         if (output.encoder == null) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_MUXER_COPY_ENCODER) + "Failed to give the encoder, the track is a copy without one");
         output.mode(true);
+        output.handed = true;
         return output.encoder;
     }
 
@@ -166,6 +182,8 @@ public abstract class Muxer implements Closeable {
             }
             this.header();
             this.finish();
+            if (this.cancelled != null && this.cancelled.getAsBoolean()) this.drop();
+            else if (this.target != null) this.target.commit();
         } catch (final IOException | RuntimeException | Error e) {
             this.drop();
             throw e;
@@ -180,14 +198,24 @@ public abstract class Muxer implements Closeable {
     /** Writes one packet of the track numbered {@code index}; the base closes it. */
     protected abstract void write(int index, Packet packet) throws IOException;
 
-    /** Writes what goes after the last packet and closes the target. */
+    /** Writes what goes after the last packet and closes the target stream. */
     protected abstract void finish() throws IOException;
 
-    /** Deletes the unfinished file and frees the target; it may throw, nobody hears it. */
+    /** Closes the target stream of an unfinished file, which is deleted for you; it may throw, nobody hears it. */
     protected abstract void discard() throws IOException;
 
     /** Returns whether a track of another source can be copied into this format. */
     protected boolean carries(final MediaInfo.Track source) { return this.muldex.codecs().contains(source.codec()); }
+
+    // INTERNAL API
+    // MAKES THIS MUXER NAME ITS FILE ONLY ONCE IT IS WHOLE
+    final Muxer over(final PartFile file) {
+        this.target = file;
+        return this;
+    }
+
+    // ASKED ONCE THE FILE IS WRITTEN AND BEFORE IT GETS ITS NAME
+    final void cancelled(final BooleanSupplier cancelled) { this.cancelled = cancelled; }
 
     // PRIVATE HELPERS
     private void checkOpen() {
@@ -202,8 +230,8 @@ public abstract class Muxer implements Closeable {
             throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_MUXER_SECOND_TRACK) + "Failed to declare the track, the file already has one of its kind");
     }
 
-    // THE FIRST CODEC OF THE LIST THIS INSTALL ENCODES INTO THE FORMAT
-    private String choose(final boolean audio, final String... codecs) throws UnsupportedFormatException {
+    // THE CODECS OF THE LIST THIS INSTALL ENCODES INTO THE FORMAT, AT LEAST ONE
+    private List<String> choose(final boolean audio, final String... codecs) throws UnsupportedFormatException {
         final List<String> wanted = new ArrayList<>();
         if (codecs == null || codecs.length == 0) {
             for (final String codec: this.muldex.codecs()) if (audio == (Codec.kind(codec) == MediaType.AUDIO)) wanted.add(codec);
@@ -214,7 +242,8 @@ public abstract class Muxer implements Closeable {
             wanted.add(name);
         }
         if (wanted.isEmpty()) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_MUXER_KIND) + "Failed to declare the " + (audio ? "audio" : "video") + ", " + this.muldex + " carries none, only " + this.muldex.codecs());
-        for (final String codec: wanted) if (Registry.encodes(this.muldex, codec)) return codec;
+        final List<String> available = wanted.stream().filter(codec -> Registry.encodes(this.muldex, codec)).toList();
+        if (!available.isEmpty()) return available;
         throw new UnsupportedFormatException(DataTool.errCode(WaterMedia.ERR_MUXER_NO_ENCODER) + "Failed to declare the " + (audio ? "audio" : "video") + " of " + this.muldex + " in " + wanted + ", this install encodes " + this.muldex.encoders());
     }
 
@@ -261,12 +290,14 @@ public abstract class Muxer implements Closeable {
     // A REGISTERED ENCODER THAT FAILS TO CLOSE NEVER KEEPS THE OTHERS FROM IT. ONE HANDED OUT MAY BE RUNNING ON ANOTHER THREAD
     // RIGHT NOW, SO ONLY ITS HOLDER CLOSES IT
     private void free() {
-        for (final Output output: this.outputs) if (output.encoder != null && !output.packets)
+        for (final Output output: this.outputs) if (output.encoder != null && !output.handed)
             try { output.encoder.close(); } catch (final RuntimeException e) { LOGGER.warn(IT, "Could not close the {} encoder", output.track.codec(), e); }
     }
 
     private void drop() {
         this.free();
+        // THE FILE GOES FIRST, SO A FORMAT THAT ONLY CLOSES ITS STREAM ON discard() LEAVES NOTHING BEHIND
+        try { if (this.target != null) this.target.drop(); } catch (final IOException e) { LOGGER.warn(IT, "Could not delete the unfinished {} file", this.muldex, e); }
         try { this.discard(); } catch (final IOException | RuntimeException e) { LOGGER.warn(IT, "Could not drop the unfinished {} file", this.muldex, e); }
     }
 
@@ -279,6 +310,7 @@ public abstract class Muxer implements Closeable {
         private final MediaInfo.Track track;
         private final Encoder encoder;
         private boolean packets, chosen;
+        private boolean handed; // ITS ENCODER BELONGS TO WHOEVER ASKED FOR IT
 
         private Output(final MediaInfo.Track track, final Encoder encoder) {
             this.track = track;

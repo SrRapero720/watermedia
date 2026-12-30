@@ -20,6 +20,7 @@ import org.watermedia.test.support.CodecRoutes;
 import org.watermedia.test.support.CodecRoutes.Whole;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.ImageBytes;
+import org.watermedia.test.support.Recorded;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -42,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
 /**
- * Verifies the JPEG demuxer and decoder: the same picture, metadata and error as the old reader over the fixtures, the
+ * Verifies the JPEG demuxer and decoder: the same picture, metadata and error as recorded over the fixtures, the
  * hostile corpus, every EXIF orientation, damaged copies and hand-built segments, and what only the new route has (the
  * file as one packet of its own or a plain one, entropy damage that waits for the decoder, and closed packets).
  */
@@ -88,7 +89,7 @@ public class JpegCodecTest {
         return out.raw(tail).bytes();
     }
 
-    // EVERY FILE THE TESTS OF THE OLD READER BUILD, BY WHAT IT PROVES, AND DAMAGED COPIES OF THE FIXTURES
+    // EVERY FILE OTHER TESTS BUILD, BY WHAT IT PROVES, AND DAMAGED COPIES OF THE FIXTURES
     private static Map<String, byte[]> built() {
         final Map<String, byte[]> out = new LinkedHashMap<>();
         final byte[] gray = Fixtures.readAll(Fixtures.JPEG_GRAY);
@@ -158,7 +159,7 @@ public class JpegCodecTest {
 
     // NESTED TYPES
     @Nested
-    @DisplayName("Same as the old reader")
+    @DisplayName("Same as recorded")
     class Routes {
 
         @TestFactory
@@ -172,7 +173,8 @@ public class JpegCodecTest {
             }
             files.putAll(built());
             final List<DynamicTest> tests = new ArrayList<>();
-            files.forEach((name, bytes) -> tests.add(dynamicTest(name, () -> CodecRoutes.same(name, bytes, JpegDemuxer::new, JpegDecoder::new))));
+            final Recorded recorded = new Recorded("jpeg.txt");
+            files.forEach((name, bytes) -> tests.add(dynamicTest(name, () -> CodecRoutes.same(recorded, name, bytes, JpegDemuxer::new, JpegDecoder::new))));
             return tests;
         }
     }

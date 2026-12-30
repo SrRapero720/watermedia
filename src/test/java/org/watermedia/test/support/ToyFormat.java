@@ -65,7 +65,7 @@ public final class ToyFormat {
 
     private static byte[] magic(final MediaType kind) { return ("WMTOY-" + kind.name().charAt(0)).getBytes(StandardCharsets.US_ASCII); }
 
-    /** Reads it: a keyframe every ten pictures, and the sound of each picture behind it. A length that is a multiple of 7 pictures cannot seek, and one of 11 is not stated. */
+    /** Reads it: a keyframe every ten pictures, and the sound of each picture behind it. A length that is a multiple of 7 pictures cannot seek, one of 11 is not stated, and one of 13 has 20 more packets of sound past it. */
     public static final class Source extends Demuxer {
         private final int frames, frameMs;
         private final MediaInfo.Track picture, sound;
@@ -92,10 +92,10 @@ public final class ToyFormat {
 
         @Override
         protected Packet read() {
-            while (this.next < this.frames * 2) {
+            while (this.next < (this.frames + (this.frames % 13 == 0 ? 20 : 0)) * 2) {
                 final int index = this.next / 2;
                 final boolean second = (this.next++ & 1) == 1;
-                final MediaInfo.Track track = second ? this.sound : this.picture;
+                final MediaInfo.Track track = second ? this.sound : index < this.frames ? this.picture : null;
                 if (track == null) continue;
                 PACKETS.incrementAndGet();
                 return new Packet(track, ByteBuffer.allocate(4).putInt(0, index), (long) index * this.frameMs, this.frameMs, second || index % 10 == 0) {
@@ -184,7 +184,7 @@ public final class ToyFormat {
                 this.packet = null;
                 final ByteBuffer pcm = ByteBuffer.allocate((int) (RATE_HZ * packet.durationMs() / 1_000L) * 2).order(ByteOrder.LITTLE_ENDIAN);
                 for (int i = 0; i < pcm.capacity(); i += 2) pcm.putShort(i, (short) 5_000);
-                return new Samples(pcm, SampleType.S16, 1, RATE_HZ, packet.timeMs());
+                return new Samples(pcm, SampleType.S16, RATE_HZ, 1, packet.timeMs());
             }
         }
 

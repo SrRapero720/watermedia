@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
+import org.watermedia.api.codecs.Codec;
+import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.player.MRL;
 import org.watermedia.api.player.MediaPlayer;
 import org.watermedia.api.player.PlayerAPI;
@@ -84,7 +86,7 @@ public class FFmpegLogRoutingTest {
     // AN H.264 CLIP WHOSE BYTES PAST ITS HEADERS ARE GARBLED EVERY FEW KIB, SO ITS DECODER THREADS REPORT ERRORS ON EVERY FRAME
     private static Path broken(final Path directory) throws Exception {
         final Path file = directory.resolve("broken.mkv");
-        Fixtures.clip(file, Container.MKV, VideoCodec.H264, null, 320, 240, 25, 20);
+        Fixtures.clip(file, Muldex.MKV, Codec.H264, null, 320, 240, 25, 20);
         final byte[] bytes = Files.readAllBytes(file);
         for (int i = 4_096; i < bytes.length - 512; i += 2_048) for (int j = 0; j < 48; j++) bytes[i + j] ^= (byte) 0x5A;
         Files.write(file, bytes);

@@ -890,7 +890,7 @@ public class DemuxerContractTest {
                 final long first = packet.timeMs() * rate / 1_000L;
                 final ByteBuffer pcm = ByteBuffer.allocateDirect(count * 4).order(ByteOrder.nativeOrder());
                 for (int i = 0; i < count; i++) pcm.putShort((short) (first + i)).putShort((short) -(first + i));
-                this.ready.add(new Samples(pcm.flip(), SampleType.S16, 2, rate, packet.timeMs()));
+                this.ready.add(new Samples(pcm.flip(), SampleType.S16, rate, 2, packet.timeMs()));
             }
         }
 

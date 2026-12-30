@@ -1,0 +1,815 @@
+= animation, setting 0
+= animation, setting 1
+= animation, setting 2
+= animation, setting 3
+64x64 BGRA frames=5 plays=3 ms=500 fps=10.0
+64x64 BGRA 100 ee7de6f7
+64x64 BGRA 20 cfdbd22e
+64x64 BGRA 30 38013bc7
+64x64 BGRA 100 7bcb5be7
+64x64 BGRA 250 86690cc0
+comments: ["between frames"]
+png.text: {Comment=["between frames"]}
+= default image, setting 0
+= default image, setting 1
+= default image, setting 2
+= default image, setting 3
+1x1 BGRA frames=2 plays=0 ms=200 fps=10.0
+* 2 1x1 BGRA 100 741f333e
+title: "after the default image"
+png.text: {Title=["after the default image"]}
+= one frame, setting 0
+= one frame, setting 1
+= one frame, setting 2
+= one frame, setting 3
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 46f93c15
+= one frame after its default image, setting 0
+= one frame after its default image, setting 1
+= one frame after its default image, setting 2
+= one frame after its default image, setting 3
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 741f333e
+= default image without frames, setting 0
+= default image without frames, setting 1
+= default image without frames, setting 2
+= default image without frames, setting 3
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 46f93c15
+= partial first frame, setting 0
+= partial first frame, setting 1
+= partial first frame, setting 2
+= partial first frame, setting 3
+4x4 BGRA frames=2 plays=1 ms=200 fps=10.0
+4x4 BGRA 100 95da7f5f
+4x4 BGRA 100 88f141e
+= partial still, setting 0
+= partial still, setting 1
+= partial still, setting 2
+= partial still, setting 3
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 f1e9b57c
+= opaque with a hole, setting 0
+= opaque with a hole, setting 1
+= opaque with a hole, setting 2
+= opaque with a hole, setting 3
+2x1 BGRA frames=2 plays=1 ms=200 fps=10.0
+2x1 BGRA 100 d41f7f52
+2x1 BGRA 100 c83269c9
+= late tRNS, setting 0
+= late tRNS, setting 1
+= late tRNS, setting 2
+= late tRNS, setting 3
+1x1 BGRA frames=2 plays=0 ms=200 fps=10.0
+* 2 1x1 BGRA 100 945464c2
+= late bKGD, setting 0
+= late bKGD, setting 1
+= late bKGD, setting 2
+= late bKGD, setting 3
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 46f93c15
+= bKGD animation, setting 0
+= bKGD animation, setting 1
+4x4 BGRA frames=3 plays=0 ms=300 fps=10.0
+4x4 BGRA 100 33c35164
+4x4 BGRA 100 d035e3f5
+4x4 BGRA 100 3c8eb67
+= bKGD animation, setting 2
+= bKGD animation, setting 3
+4x4 BGRA frames=3 plays=0 ms=300 fps=10.0
+4x4 BGRA 100 b3319762
+4x4 BGRA 100 159888f9
+4x4 BGRA 100 a7792f7a
+= bKGD out of range, setting 0
+= bKGD out of range, setting 1
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 46f93c15
+= bKGD out of range, setting 2
+= bKGD out of range, setting 3
+CodecException: Failed to read bKGD due to palette index out of range: 5 (palette size 1)
+= bKGD without PLTE, setting 0
+= bKGD without PLTE, setting 1
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to write the PNG row due to indexed color without PLTE
+= bKGD without PLTE, setting 2
+= bKGD without PLTE, setting 3
+CodecException: Failed to read bKGD due to indexed color without PLTE
+= gamma, setting 0
+= gamma, setting 1
+= gamma, setting 2
+= gamma, setting 3
+2x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+2x1 BGRA 0 ea4c4068
+png.gamma: Double 1.0
+= late gamma, setting 0
+= late gamma, setting 1
+= late gamma, setting 2
+= late gamma, setting 3
+2x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+2x1 BGRA 0 206e24b
+png.gamma: Double 1.0
+= metadata, setting 0
+= metadata, setting 1
+= metadata, setting 2
+= metadata, setting 3
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 46f93c15
+title: "From XMP"
+authors: ["J-RAP", "A", "B"]
+comments: ["compressed", "red"]
+software: "after the pixels"
+source: "camera"
+exif: byte[77, 77, 0, 42, 0, 0, 0, 8]
+icc_profile: byte[1, 2, 3]
+png.ancillary_chunk: {cLLI=[byte[0, 0, 0, 0, 0, 0, 0, 0]], mDCV=[byte[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], prVt=[byte[7], byte[8]]}
+png.chromaticities: double[1.0E-5, 2.0E-5, 3.0E-5, 4.0E-5, 5.0E-5, 6.0E-5, 7.0E-5, 8.0E-5]
+png.cicp: int[1, 13, 0, 1]
+png.compressed_text: {Comment=["compressed"]}
+png.histogram: int[1, 2]
+png.international_text: {Source=["camera"]}
+png.last_modified_time: LocalDateTime 2025-06-30T23:59:59
+png.physical_pixel_dimensions: long[9, 8, 1]
+png.significant_bits: int[5, 6, 5]
+png.srgb: Integer 1
+png.suggested_palettes: {p=int[1, 2, 3, 4, 5]}
+png.text: {Author=["J-RAP"], Software=["after the pixels"], Title=["WaterMedia"]}
+xmp: 606 characters f3991fad
+= metadata budgets, setting 0
+= metadata budgets, setting 1
+= metadata budgets, setting 2
+= metadata budgets, setting 3
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 e51a1896
+comments: 2962 characters 34e52fc4
+png.ancillary_chunk: 637 characters 81fdf90d
+png.text: 2972 characters 1768578c
+= hIST without PLTE, setting 0
+= hIST without PLTE, setting 1
+= hIST without PLTE, setting 2
+= hIST without PLTE, setting 3
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 e51a1896
+= only a signature, setting 0
+= only a signature, setting 1
+= only a signature, setting 2
+= only a signature, setting 3
+= no IHDR, setting 0
+= no IHDR, setting 1
+= no IHDR, setting 2
+= no IHDR, setting 3
+CodecException: Failed to read the PNG stream due to missing IHDR chunk
+= tRNS before IHDR, setting 0
+= tRNS before IHDR, setting 1
+= tRNS before IHDR, setting 2
+= tRNS before IHDR, setting 3
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 e51a1896
+= unknown critical, setting 0
+= unknown critical, setting 1
+= unknown critical, setting 2
+= unknown critical, setting 3
+UnsupportedFormatException: Failed to read the chunk due to unknown critical chunk: ZZZZ
+= unknown critical after the pixels, setting 0
+= unknown critical after the pixels, setting 1
+= unknown critical after the pixels, setting 2
+= unknown critical after the pixels, setting 3
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+UnsupportedFormatException: Failed to read the chunk due to unknown critical chunk: ZZZZ
+= misplaced PLTE, setting 0
+= misplaced PLTE, setting 1
+= misplaced PLTE, setting 2
+= misplaced PLTE, setting 3
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the chunk due to misplaced critical chunk: PLTE
+= chunk type bytes, setting 0
+= chunk type bytes, setting 1
+= chunk type bytes, setting 2
+= chunk type bytes, setting 3
+CodecException: Failed to read the chunk due to invalid type bytes: 0x0A414243
+= IHDR [0, 1, 8, 6, 0, 0, 0], setting 0
+= IHDR [0, 1, 8, 6, 0, 0, 0], setting 1
+= IHDR [0, 1, 8, 6, 0, 0, 0], setting 2
+= IHDR [0, 1, 8, 6, 0, 0, 0], setting 3
+CodecException: Failed to validate IHDR due to invalid image dimensions: 0x1
+= IHDR [16385, 1, 8, 6, 0, 0, 0], setting 0
+= IHDR [16385, 1, 8, 6, 0, 0, 0], setting 1
+= IHDR [16385, 1, 8, 6, 0, 0, 0], setting 2
+= IHDR [16385, 1, 8, 6, 0, 0, 0], setting 3
+CodecException: Failed to validate IHDR due to dimensions too big: 16385x1 (max 16384)
+= IHDR [16384, 16384, 8, 6, 0, 0, 0], setting 0
+= IHDR [16384, 16384, 8, 6, 0, 0, 0], setting 1
+= IHDR [16384, 16384, 8, 6, 0, 0, 0], setting 2
+= IHDR [16384, 16384, 8, 6, 0, 0, 0], setting 3
+CodecException: Failed to validate IHDR due to canvas too big: 16384x16384 (max 67108864 pixels)
+= IHDR [1, 1, 8, 7, 0, 0, 0], setting 0
+= IHDR [1, 1, 8, 7, 0, 0, 0], setting 1
+= IHDR [1, 1, 8, 7, 0, 0, 0], setting 2
+= IHDR [1, 1, 8, 7, 0, 0, 0], setting 3
+CodecException: Failed to validate IHDR due to unknown color type: 7
+= IHDR [1, 1, 3, 0, 0, 0, 0], setting 0
+= IHDR [1, 1, 3, 0, 0, 0, 0], setting 1
+= IHDR [1, 1, 3, 0, 0, 0, 0], setting 2
+= IHDR [1, 1, 3, 0, 0, 0, 0], setting 3
+CodecException: Failed to validate IHDR due to invalid bit depth 3 for greyscale
+= IHDR [1, 1, 4, 2, 0, 0, 0], setting 0
+= IHDR [1, 1, 4, 2, 0, 0, 0], setting 1
+= IHDR [1, 1, 4, 2, 0, 0, 0], setting 2
+= IHDR [1, 1, 4, 2, 0, 0, 0], setting 3
+CodecException: Failed to validate IHDR due to invalid bit depth 4 for color type TRUECOLOR
+= IHDR [1, 1, 16, 3, 0, 0, 0], setting 0
+= IHDR [1, 1, 16, 3, 0, 0, 0], setting 1
+= IHDR [1, 1, 16, 3, 0, 0, 0], setting 2
+= IHDR [1, 1, 16, 3, 0, 0, 0], setting 3
+CodecException: Failed to validate IHDR due to invalid bit depth 16 for indexed-color
+= IHDR [1, 1, 8, 1, 0, 0, 0], setting 0
+= IHDR [1, 1, 8, 1, 0, 0, 0], setting 1
+= IHDR [1, 1, 8, 1, 0, 0, 0], setting 2
+= IHDR [1, 1, 8, 1, 0, 0, 0], setting 3
+CodecException: Failed to validate IHDR due to forbidden color type: 1
+= IHDR [1, 1, 8, 5, 0, 0, 0], setting 0
+= IHDR [1, 1, 8, 5, 0, 0, 0], setting 1
+= IHDR [1, 1, 8, 5, 0, 0, 0], setting 2
+= IHDR [1, 1, 8, 5, 0, 0, 0], setting 3
+CodecException: Failed to validate IHDR due to forbidden color type: 5
+= IHDR [1, 1, 8, 6, 1, 0, 0], setting 0
+= IHDR [1, 1, 8, 6, 1, 0, 0], setting 1
+= IHDR [1, 1, 8, 6, 1, 0, 0], setting 2
+= IHDR [1, 1, 8, 6, 1, 0, 0], setting 3
+CodecException: Failed to validate IHDR due to unknown compression method: 1
+= IHDR [1, 1, 8, 6, 0, 1, 0], setting 0
+= IHDR [1, 1, 8, 6, 0, 1, 0], setting 1
+= IHDR [1, 1, 8, 6, 0, 1, 0], setting 2
+= IHDR [1, 1, 8, 6, 0, 1, 0], setting 3
+CodecException: Failed to validate IHDR due to unknown filter method: 1
+= IHDR [1, 1, 8, 6, 0, 0, 2], setting 0
+= IHDR [1, 1, 8, 6, 0, 0, 2], setting 1
+= IHDR [1, 1, 8, 6, 0, 0, 2], setting 2
+= IHDR [1, 1, 8, 6, 0, 0, 2], setting 3
+CodecException: Failed to validate IHDR due to unknown interlace method: 2
+= invalid block in frame 3, setting 0
+= invalid block in frame 3, setting 1
+= invalid block in frame 3, setting 2
+= invalid block in frame 3, setting 3
+64x64 BGRA frames=5 plays=3 ms=570 fps=8.77193
+64x64 BGRA 100 ee7de6f7
+64x64 BGRA 20 cfdbd22e
+CodecException: Failed to inflate the PNG image data due to invalid compressed data: invalid block type
+= frame 3 out of bounds, setting 0
+= frame 3 out of bounds, setting 1
+= frame 3 out of bounds, setting 2
+= frame 3 out of bounds, setting 3
+64x64 BGRA frames=5 plays=3 ms=570 fps=8.77193
+64x64 BGRA 100 ee7de6f7
+64x64 BGRA 20 cfdbd22e
+CodecException: Failed to read fcTL, the frame extends beyond canvas bounds
+= frame 3 without size, setting 0
+= frame 3 without size, setting 1
+= frame 3 without size, setting 2
+= frame 3 without size, setting 3
+64x64 BGRA frames=5 plays=3 ms=570 fps=8.77193
+64x64 BGRA 100 ee7de6f7
+64x64 BGRA 20 cfdbd22e
+CodecException: Failed to read fcTL due to invalid frame dimensions: 0x64
+= frame 3 without data, setting 0
+= frame 3 without data, setting 1
+= frame 3 without data, setting 2
+= frame 3 without data, setting 3
+64x64 BGRA frames=5 plays=3 ms=570 fps=8.77193
+64x64 BGRA 100 ee7de6f7
+64x64 BGRA 20 cfdbd22e
+CodecException: Failed to decode the PNG frame due to missing compressed data
+= frame 3 with a bad operation, setting 0
+= frame 3 with a bad operation, setting 1
+= frame 3 with a bad operation, setting 2
+= frame 3 with a bad operation, setting 3
+64x64 BGRA frames=5 plays=3 ms=570 fps=8.77193
+64x64 BGRA 100 ee7de6f7
+64x64 BGRA 20 cfdbd22e
+CodecException: Failed to read fcTL due to invalid operations: dispose 3, blend 0
+= frame 3 too short to inflate, setting 0
+= frame 3 too short to inflate, setting 1
+= frame 3 too short to inflate, setting 2
+= frame 3 too short to inflate, setting 3
+64x64 BGRA frames=5 plays=3 ms=570 fps=8.77193
+64x64 BGRA 100 ee7de6f7
+64x64 BGRA 20 cfdbd22e
+CodecException: Failed to decode the PNG frame due to corrupted data: 4 compressed bytes cannot inflate to 16448 bytes
+= frame 3 with a truncated fdAT, setting 0
+= frame 3 with a truncated fdAT, setting 1
+= frame 3 with a truncated fdAT, setting 2
+= frame 3 with a truncated fdAT, setting 3
+64x64 BGRA frames=5 plays=3 ms=570 fps=8.77193
+64x64 BGRA 100 ee7de6f7
+64x64 BGRA 20 cfdbd22e
+CodecException: Failed to read fdAT due to truncated data
+= unknown critical in frame 3, setting 0
+= unknown critical in frame 3, setting 1
+= unknown critical in frame 3, setting 2
+= unknown critical in frame 3, setting 3
+64x64 BGRA frames=5 plays=3 ms=570 fps=8.77193
+64x64 BGRA 100 ee7de6f7
+64x64 BGRA 20 cfdbd22e
+UnsupportedFormatException: Failed to read the chunk due to unknown critical chunk: ZZZZ
+= more frames than declared, setting 0
+= more frames than declared, setting 1
+= more frames than declared, setting 2
+= more frames than declared, setting 3
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 46f93c15
+CodecException: Failed to decode the APNG frame, it declares 1 frames but the stream carries more
+= empty IDATs, setting 0
+= empty IDATs, setting 1
+= empty IDATs, setting 2
+= empty IDATs, setting 3
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to decode the PNG frame due to missing compressed data
+= bad CRC on a later IDAT, setting 0
+8x8 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the chunk due to CRC mismatch, data corrupted: IDAT
+= bad CRC on a later IDAT, setting 1
+8x8 BGRA frames=1 plays=1 ms=0 fps=0.0
+8x8 BGRA 0 9bda6e38
+= bad CRC on a later IDAT, setting 2
+8x8 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the chunk due to CRC mismatch, data corrupted: IDAT
+= bad CRC on a later IDAT, setting 3
+8x8 BGRA frames=1 plays=1 ms=0 fps=0.0
+8x8 BGRA 0 9bda6e38
+= oversized, setting 0
+= oversized, setting 1
+= oversized, setting 2
+= oversized, setting 3
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to inflate the PNG image data due to size over the expected (5 bytes)
+= missing trailer, setting 0
+= missing trailer, setting 1
+= missing trailer, setting 2
+= missing trailer, setting 3
+8x8 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to inflate the PNG image data due to incomplete compressed data
+= missing row, setting 0
+= missing row, setting 1
+= missing row, setting 2
+= missing row, setting 3
+= cut row, setting 0
+= cut row, setting 1
+= cut row, setting 2
+= cut row, setting 3
+1x2 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to unfilter the PNG image due to unexpected end of image data
+= unknown filter, setting 0
+= unknown filter, setting 1
+= unknown filter, setting 2
+= unknown filter, setting 3
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to unfilter the PNG row due to unknown filter type: 9
+= preset dictionary, setting 0
+= preset dictionary, setting 1
+= preset dictionary, setting 2
+= preset dictionary, setting 3
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to inflate the PNG image data due to unsupported compression dictionary
+= indexed without PLTE, setting 0
+= indexed without PLTE, setting 1
+= indexed without PLTE, setting 2
+= indexed without PLTE, setting 3
+= packed indexed without PLTE, setting 0
+= packed indexed without PLTE, setting 1
+= packed indexed without PLTE, setting 2
+= packed indexed without PLTE, setting 3
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to write the PNG row due to indexed color without PLTE
+= color 0 depth 1 interlace 0
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 4a2a15b0
+= color 0 depth 1 interlace 0 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 ededb70
+= color 0 depth 1 interlace 1
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 78056a27
+= color 0 depth 1 interlace 1 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 313dd50d
+= color 0 depth 2 interlace 0
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 7f0559ae
+= color 0 depth 2 interlace 0 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 b7ac264a
+= color 0 depth 2 interlace 1
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 43bdd8e6
+= color 0 depth 2 interlace 1 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 752e85be
+= color 0 depth 4 interlace 0
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 c7ac6631
+= color 0 depth 4 interlace 0 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 73dc1c31
+= color 0 depth 4 interlace 1
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 ed981027
+= color 0 depth 4 interlace 1 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 ed98163c
+= color 0 depth 8 interlace 0
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 65e84aa6
+= color 0 depth 8 interlace 0 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 59c654f3
+= color 0 depth 8 interlace 1
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 d20d4d44
+= color 0 depth 8 interlace 1 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 1a96d20a
+= color 0 depth 16 interlace 0
+= color 0 depth 16 interlace 0 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 1fd3e781
+= color 0 depth 16 interlace 1
+= color 0 depth 16 interlace 1 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 ca5aa50b
+= color 2 depth 8 interlace 0
+= color 2 depth 8 interlace 0 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 e15fdb23
+= color 2 depth 8 interlace 1
+= color 2 depth 8 interlace 1 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 a031e283
+= color 2 depth 16 interlace 0
+= color 2 depth 16 interlace 0 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 7d23b958
+= color 2 depth 16 interlace 1
+= color 2 depth 16 interlace 1 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 7dd74223
+= color 3 depth 1 interlace 0
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 d823d96d
+= color 3 depth 1 interlace 0 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 9326438b
+= color 3 depth 1 interlace 1
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 4aab78a9
+= color 3 depth 1 interlace 1 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 87a24fa
+= color 3 depth 2 interlace 0
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 bda97a8d
+= color 3 depth 2 interlace 0 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 ff089f55
+= color 3 depth 2 interlace 1
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 a9183cfb
+= color 3 depth 2 interlace 1 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 1b6b0e91
+= color 3 depth 4 interlace 0
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 86797fda
+= color 3 depth 4 interlace 0 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 46a4afac
+= color 3 depth 4 interlace 1
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 28a11558
+= color 3 depth 4 interlace 1 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 aa2829b
+= color 3 depth 8 interlace 0
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 82ec0602
+= color 3 depth 8 interlace 0 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 42bb6ce8
+= color 3 depth 8 interlace 1
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 34a51ff6
+= color 3 depth 8 interlace 1 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 c826d7fb
+= color 4 depth 8 interlace 0
+= color 4 depth 8 interlace 0 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 7c96280c
+= color 4 depth 8 interlace 1
+= color 4 depth 8 interlace 1 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 5591be08
+= color 4 depth 16 interlace 0
+= color 4 depth 16 interlace 0 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 f54042e2
+= color 4 depth 16 interlace 1
+= color 4 depth 16 interlace 1 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 578ece53
+= color 6 depth 8 interlace 0
+= color 6 depth 8 interlace 0 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 287e3c6d
+= color 6 depth 8 interlace 1
+= color 6 depth 8 interlace 1 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 6a2104b0
+= color 6 depth 16 interlace 0
+= color 6 depth 16 interlace 0 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 60aa633e
+= color 6 depth 16 interlace 1
+= color 6 depth 16 interlace 1 keyed
+61x37 BGRA frames=1 plays=1 ms=0 fps=0.0
+61x37 BGRA 0 efeb6276
+= 1.png
+480x270 BGRA frames=26 plays=0 ms=2340 fps=11.111111
+480x270 BGRA 140 5467f801
+480x270 BGRA 150 8b94c539
+480x270 BGRA 100 23b5654
+480x270 BGRA 100 77ba7dc6
+480x270 BGRA 300 6041b895
+480x270 BGRA 100 1d6fd0f9
+480x270 BGRA 100 c20ea35e
+480x270 BGRA 150 e5dcd374
+480x270 BGRA 150 c536fc9d
+480x270 BGRA 100 110fd93c
+480x270 BGRA 100 9319741
+480x270 BGRA 50 6332cac1
+480x270 BGRA 50 c5db5b84
+480x270 BGRA 50 6007805c
+480x270 BGRA 50 6f6c8e4d
+480x270 BGRA 100 e6e149d0
+480x270 BGRA 50 f9854dcc
+480x270 BGRA 50 a869d5a7
+480x270 BGRA 50 2ad6d5a4
+480x270 BGRA 50 3a49382a
+480x270 BGRA 50 8fa05158
+480x270 BGRA 50 4607e8a6
+480x270 BGRA 50 7ec24a0b
+480x270 BGRA 50 e61939eb
+480x270 BGRA 100 5afae8b0
+480x270 BGRA 50 6a6bb574
+png.physical_pixel_dimensions: long[3346, 3346, 1]
+png.srgb: Integer 1
+= 2.png
+150x150 BGRA frames=40 plays=0 ms=1600 fps=25.0
+150x150 BGRA 40 6e54bbd0
+150x150 BGRA 40 1f169cf5
+150x150 BGRA 40 d5ea6ad2
+150x150 BGRA 40 45d028b1
+150x150 BGRA 40 7eba7f56
+150x150 BGRA 40 5922a233
+150x150 BGRA 40 a82e1d8d
+150x150 BGRA 40 afe4a1ae
+150x150 BGRA 40 52d0efcf
+150x150 BGRA 40 eae1b2f5
+150x150 BGRA 40 810e9b1a
+150x150 BGRA 40 9eed4be7
+150x150 BGRA 40 bd6da47d
+150x150 BGRA 40 30e351f7
+150x150 BGRA 40 e616e529
+150x150 BGRA 40 d8370440
+150x150 BGRA 40 d7041981
+150x150 BGRA 40 b116204d
+150x150 BGRA 40 5ecd6c3f
+150x150 BGRA 40 75d2babc
+150x150 BGRA 40 29ba4d3
+150x150 BGRA 40 eca584d4
+150x150 BGRA 40 2a2f85a4
+150x150 BGRA 40 e5358a7d
+150x150 BGRA 40 76ef8f5
+150x150 BGRA 40 d93b7169
+150x150 BGRA 40 d44fcf1a
+150x150 BGRA 40 ad091694
+150x150 BGRA 40 7c121e15
+150x150 BGRA 40 c1b1a4e1
+150x150 BGRA 40 6599cbd4
+150x150 BGRA 40 11a05137
+150x150 BGRA 40 2607d03b
+150x150 BGRA 40 139f45e
+150x150 BGRA 40 26225b0c
+150x150 BGRA 40 6cf108f3
+150x150 BGRA 40 5ee21049
+150x150 BGRA 40 cf5a61fa
+150x150 BGRA 40 732a4772
+150x150 BGRA 40 1bff3fd9
+= 3.png
+480x400 BGRA frames=34 plays=0 ms=1394 fps=24.390244
+480x400 BGRA 41 43715a15
+480x400 BGRA 41 48799eb7
+480x400 BGRA 41 9dea6f0a
+480x400 BGRA 41 ca05226
+480x400 BGRA 41 68ec762c
+480x400 BGRA 41 7ffd3e89
+480x400 BGRA 41 36c511b8
+480x400 BGRA 41 5268c4d9
+480x400 BGRA 41 3bcdcf64
+480x400 BGRA 41 217601c6
+480x400 BGRA 41 d45b830
+480x400 BGRA 41 536bfde5
+480x400 BGRA 41 7d098487
+480x400 BGRA 41 66836fce
+480x400 BGRA 41 f59f6936
+480x400 BGRA 41 aa78f9f5
+480x400 BGRA 41 9597a4a8
+480x400 BGRA 41 4701c987
+480x400 BGRA 41 66616ed4
+480x400 BGRA 41 7f5573f
+480x400 BGRA 41 d204a0fd
+480x400 BGRA 41 95c642d4
+480x400 BGRA 41 ddf2c19
+480x400 BGRA 41 488550b6
+480x400 BGRA 41 8b70cad9
+480x400 BGRA 41 4dfe278c
+480x400 BGRA 41 c56cb15b
+480x400 BGRA 41 50611ff9
+480x400 BGRA 41 af10dc84
+480x400 BGRA 41 22778a14
+480x400 BGRA 41 dd0de8b6
+480x400 BGRA 41 76ec26bf
+480x400 BGRA 41 e9bb2f38
+480x400 BGRA 41 6ff3ad45
+software: "APNG Assembler 2.8"
+png.text: {Software=["APNG Assembler 2.8"]}
+= 4.png
+116x135 BGRA frames=6 plays=0 ms=1080 fps=5.5555553
+116x135 BGRA 180 90a8aafd
+116x135 BGRA 180 e555f221
+116x135 BGRA 180 a23f484d
+116x135 BGRA 180 75ae4587
+116x135 BGRA 180 822eefe3
+116x135 BGRA 180 f0f4ade3
+= broken.png
+1439x1440 BGRA frames=1 plays=1 ms=0 fps=0.0
+1439x1440 BGRA 0 b1c673b5
+exif: 984 characters f6f25cdf
+icc_profile: 1856 characters 519fa41f
+png.significant_bits: int[8, 8, 8]
+= static.png
+64x40 BGRA frames=1 plays=1 ms=0 fps=0.0
+64x40 BGRA 0 1b52e1fd
+= actl-negative-loopcount.png
+1x1 BGRA frames=2 plays=0 ms=200 fps=10.0
+* 2 1x1 BGRA 100 e51a1896
+= apng-framecount-underdeclared.png
+2048x2048 BGRA frames=2 plays=0 ms=200 fps=10.0
+* 2 2048x2048 BGRA 100 2b8f71ae
+CodecException: Failed to decode the APNG frame, it declares 2 frames but the stream carries more
+= canvas-pixel-bomb.png
+CodecException: Failed to validate IHDR due to canvas too big: 16384x16384 (max 67108864 pixels)
+= gama-alpha-kill.png
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 48674bc7
+= inflate-preallocation.png
+8192x8192 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to decode the PNG frame due to corrupted data: 8 compressed bytes cannot inflate to 402661376 bytes
+= itxt-fdict-hang.png
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 e51a1896
+= negative-chunk-length.png
+CodecException: Failed to read the chunk due to invalid length: 2147483648
+= no-idat.png
+CodecException: Failed to read the PNG stream due to missing IDAT
+= plte-not-multiple-of-3.png
+CodecException: Failed to read PLTE due to invalid length: 4 bytes (expected a positive multiple of 3)
+= splt-truncated-sampledepth.png
+= text-keyword-overlong.png
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 e51a1896
+= trns-on-rgba.png
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 48674bc7
+= ztxt-fdict-hang.png
+= ztxt-zlib-bomb.png
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 e51a1896
+= rounds up to 49
+f5ea308
+= rounds up to 99
+b57ff913
+= rounds up to 149
+cc5e1307
+= rounds up to 199
+2573364c
+= rounds up to 249
+5aed0930
+= rounds up to 299
+d8e3157c
+= rounds up to 349
+ad7b48b5
+= rounds up to 399
+be17883
+= rounds up to 449
+2b063357
+= rounds up to 499
+4ec2c944
+= rounds up to 549
+efafe4d7
+= rounds up to 599
+ca7a9368
+= rounds up to 649
+ea25ab4
+= rounds up to 699
+c5884143
+= rounds up to 749
+7e95da48
+= rounds up to 799
+2c951eb3
+= rounds up to 849
+61bb6c52
+= rounds up to 899
+d854dc90
+= rounds up to 949
+f2c08771
+= rounds up to 999
+5944fc79
+= rounds up to 1049
+8bbfdeff
+= rounds up to 1099
+3d35720d
+= rounds up to 1149
+91ec72a2
+= rounds up to 1199
+87d8971f
+= rounds up to 1249
+442f64c9
+= rounds up to 1299
+917c3ba6
+= rounds up to 1349
+c12f58e4
+= rounds up to 1399
+b16763d9
+= rounds up to 1449
+accfbeec
+= rounds up to 1499
+f66e1931
+= rounds up to 1549
+d2747178
+= rounds up to 1599
+9856104
+= rounds up to 1649
+146b4b
+= rounds up to 1699
+9e1688cf
+= rounds up to 1749
+d75b951c
+= rounds up to 1799
+50aee727
+= rounds up to 1849
+a854a8f
+= rounds up to 1899
+b922da09
+= rounds up to 1949
+7ae5a5d0
+= rounds up to 1999
+d376e023
+= rounds up to 2049
+f289785b
+= rounds up to 2099
+176b43c8
+= rounds up to 2149
+b59df21
+= rounds up to 2199
+207d4b39
+= rounds up to 2249
+df126707
+= rounds up to 2299
+d7633a9
+= rounds up to 2349
+beb46d0f
+= rounds up to 2399
+79d47619
+= rounds up to 2449
+4725a9f7
+= rounds up to 2499
+541c2d1e
+= rounds up to 2549
+bd8e2847
+= rounds up to 2599
+875b475a
+= rounds up to 2649
+4103e0d3
+= rounds up to 2699
+dbf23f57
+= rounds up to 2749
+ba692d55
+= rounds up to 2799
+28b7420c
+= rounds up to 2849
+59db11db
+= rounds up to 2899
+39f5a701
+= rounds up to 2949
+6444248b
+= rounds up to 2999
+aa861425

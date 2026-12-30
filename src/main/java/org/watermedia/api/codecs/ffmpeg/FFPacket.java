@@ -62,6 +62,14 @@ public final class FFPacket extends Packet {
     /** Returns FFmpeg's packet, which this one keeps owning, or null once closed. */
     public synchronized AVPacket packet() { return this.packet; }
 
+    /** Returns another handle over the same bytes and timestamps, for a packet that is decoded more than once. */
+    public synchronized FFPacket retain() throws IOException {
+        if (this.packet == null) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_FFPACKET_RETAIN_CLOSED) + "Failed to retain the packet, it is closed");
+        final AVPacket copy = avcodec.av_packet_clone(this.packet);
+        if (FFTool.isNull(copy)) throw new IOException(DataTool.errCode(WaterMedia.ERR_FFPACKET_RETAIN) + "Failed to retain the packet due to no memory");
+        return new FFPacket(this.source, copy, this.corrected);
+    }
+
     // HANDS THE NATIVE PACKET OF ANY PACKET OVER TO THE CALLER, WHO FREES IT, AND CLOSES packet ALSO WHEN IT FAILS. ONE THAT IS NOT OF
     // FFMPEG IS COPIED ONCE, WITH THE ZEROES ITS DECODERS READ PAST THE END
     static AVPacket take(final Packet packet, final FFTrack track) throws IOException {

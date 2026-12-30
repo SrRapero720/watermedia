@@ -7,39 +7,33 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.watermedia.WaterMedia;
-import org.watermedia.WaterMediaConfig;
-import org.watermedia.api.codecs.AudioCodec;
 import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.Container;
 import org.watermedia.api.codecs.Decoder;
 import org.watermedia.api.codecs.Frame;
 import org.watermedia.api.codecs.IFrame;
 import org.watermedia.api.codecs.MediaInfo;
+import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.codecs.Packet;
 import org.watermedia.api.codecs.Samples;
-import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.codecs.VirtualFrame;
-import org.watermedia.api.codecs.decoders.FFDecoder.AudioChoice;
-import org.watermedia.api.codecs.decoders.FrameQueue;
 import org.watermedia.api.util.Colorimetry;
-import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.SampleType;
 import org.watermedia.natives.ffmpeg.avutil.AVBufferRef;
-import org.watermedia.natives.ffmpeg.avutil.AVFrame;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.PlayerWait;
-import org.watermedia.tools.FFTool;
+import org.watermedia.test.support.Recorded;
 import org.watermedia.tools.Warnings;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -62,7 +56,7 @@ import static org.watermedia.natives.ffmpeg.global.avutil.AV_HWDEVICE_TYPE_VULKA
 import static org.watermedia.natives.ffmpeg.global.avutil.av_hwdevice_ctx_create;
 
 /**
- * Verifies {@link FFDecoder}: the pixels and the samples of the decoder the players use today, every delayed frame after a drain,
+ * Verifies {@link FFDecoder}: the recorded pixels and samples of every codec, every delayed frame after a drain,
  * packets fed at once, damaged ones that cost only their frames and leave a warning, the floor of a seek, layouts of more than 8
  * bits, gray and without a PixelFormat, tracks made by hand, the channel order of four channels, and pictures kept where they were
  * decoded, by a GPU or not.
@@ -71,6 +65,7 @@ import static org.watermedia.natives.ffmpeg.global.avutil.av_hwdevice_ctx_create
 public class FFDecoderTest {
     private static final long TIMEOUT_MS = 15_000L;
     private static final int FPS = 30;
+    private static final Path RECORDINGS = Fixtures.RESOURCES.resolve("recorded");
 
     @BeforeEach
     void natives() { assumeTrue(MediaBootstrap.ffmpegAvailable(), "FFmpeg natives unavailable"); }
@@ -110,85 +105,67 @@ public class FFDecoderTest {
         return Files.write(file, out.toByteArray());
     }
 
-    // THE DECODER OF TODAY'S PLAYERS IN SOFTWARE: ITS PLANES PACKED, OR ITS SOUND AS THE FLOATS OR SHORTS IT CAME IN
-    private static List<byte[]> today(final Path file, final boolean sound, final SampleType type, final int channels) throws Exception {
-        final boolean hardware = WaterMediaConfig.codecs.ffmpeg.hardwareAccel;
-        WaterMediaConfig.codecs.ffmpeg.hardwareAccel = false;
-        final Recorder host = new Recorder(type, channels);
-        final var decoder = new org.watermedia.api.codecs.decoders.FFDecoder("FFThread-Today", file.toUri(), new HttpHeaders(), !sound,
-                sound ? new AudioChoice(List.of(), AudioChoice.AUTO, -1, null) : null, host);
-        final List<byte[]> blocks = new ArrayList<>();
-        try {
-            decoder.start();
-            assertTrue(host.opened.await(TIMEOUT_MS, TimeUnit.MILLISECONDS), "today's decoder must open");
-            final FrameQueue queue = sound ? decoder.audioFrames() : decoder.videoFrames();
-            while (PlayerWait.awaitCondition(() -> queue.peek() != null || decoder.ended(), TIMEOUT_MS) && queue.peek() != null) {
-                final AVFrame frame = queue.peek().frame;
-                if (sound) {
-                    final byte[] pcm = new byte[frame.nb_samples() * channels * type.bytes()];
-                    frame.data(0).get(pcm);
-                    blocks.add(pcm);
-                } else {
-                    final FFTool.Pixels pixels = FFTool.pixels(frame.format());
-                    final ByteBuffer packed = ByteBuffer.allocate((int) pixels.format().frameBytes(frame.width(), frame.height(), pixels.bits()));
-                    FFFrame.pack(frame, pixels.format(), pixels.bits(), packed);
-                    blocks.add(packed.array());
-                }
-                queue.next();
+    // READS EVERY SAMPLE OF THE MAIN SOUND, WHOSE BLOCKS MUST FOLLOW EACH OTHER
+    private static ByteBuffer sound(final Path file, final SampleType type) throws IOException {
+        final ByteArrayOutputStream found = new ByteArrayOutputStream();
+        long nextMs = Frame.NO_TIME;
+        try (final FFDemuxer demuxer = open(file)) {
+            for (Samples block; (block = demuxer.samples()) != null;) {
+                assertEquals(type, block.type());
+                assertEquals(2, block.channels());
+                assertEquals(48_000, block.sampleRate());
+                if (nextMs != Frame.NO_TIME) assertEquals(nextMs, block.timeMs(), 2L, "blocks follow each other");
+                nextMs = block.timeMs() + block.count() * 1_000L / 48_000;
+                found.write(bytes(block.pcm()));
             }
-        } finally {
-            decoder.close();
-            WaterMediaConfig.codecs.ffmpeg.hardwareAccel = hardware;
         }
-        return blocks;
+        return ByteBuffer.wrap(found.toByteArray()).order(ByteOrder.nativeOrder());
     }
 
     // NESTED TYPES
     @Nested
-    @DisplayName("Same as today")
-    class Today {
+    @DisplayName("Same as recorded")
+    class Same {
+        private static final Recorded RECORDED = new Recorded("ffmpeg.txt");
+
         @ParameterizedTest(name = "{displayName}: {0}")
-        @DisplayName("Every picture has the pixels the players' decoder gives, one frame after another")
-        @CsvSource({ "MP4, H264, YUV420P, 8", "WEBM, VP9, YUV420P, 8", "WEBM, VP8, YUV420P, 8", "MKV, AV1, YUV420P, 8", "MOV, PRORES, YUV422P, 10" })
-        void pictures(final Container container, final VideoCodec codec, final PixelFormat format, final int bits, @TempDir final Path directory) throws Exception {
-            final Path file = directory.resolve("clip.bin");
-            // AN ODD SIZE WHERE THE CODEC TAKES IT, SO A WRONG STRIDE SHOWS
-            Fixtures.clip(file, container, codec, null, 178, 130, FPS, 1);
-            final List<byte[]> expected = today(file, false, SampleType.S16, 2);
-            final List<Frame> frames = frames(file);
-            assertEquals(FPS, frames.size(), "every frame, the delayed ones included");
-            assertEquals(expected.size(), frames.size());
+        @DisplayName("Every picture has the recorded pixels, one frame after another")
+        @CsvSource({ "picture-h264.m4v, YUV420P, 8", "picture-vp9.webm, YUV420P, 8", "picture-vp8.webm, YUV420P, 8", "picture-av1.mkv, YUV420P, 8", "picture-prores.mov, YUV422P, 10" })
+        void pictures(final String name, final PixelFormat format, final int bits) throws IOException {
+            // 178x130, A SIZE THAT IS NO MULTIPLE OF A STRIDE, SO A WRONG ONE SHOWS
+            final List<Frame> frames = frames(RECORDINGS.resolve(name));
+            final List<String> found = new ArrayList<>();
             for (int i = 0; i < frames.size(); i++) {
                 final Frame frame = frames.get(i);
                 assertEquals(format, frame.format());
                 assertEquals(bits, frame.bits());
-                assertEquals(i * 1_000L / FPS, frame.timeMs(), 1L, "frame " + i);
-                assertEquals(33L, frame.durationMs(), 1L);
-                assertArrayEquals(expected.get(i), bytes(frame.pixels()), "the pixels of frame " + i);
+                assertEquals(i * 100L, frame.timeMs(), 1L, "frame " + i);
+                assertEquals(100L, frame.durationMs(), 1L);
+                found.add(frame.pixels().remaining() + " bytes " + Recorded.hash(frame.pixels()));
             }
+            RECORDED.same(name, found);
         }
 
-        @ParameterizedTest(name = "{displayName}: {1}")
-        @DisplayName("Every block of sound has the samples the players' decoder gives")
-        @CsvSource({ "MP4, AAC, FLT", "WEBM, OPUS, FLT", "MP3, MP3, FLT", "OGG, FLAC, S16", "MOV, PCM, S16" })
-        void sound(final Container container, final AudioCodec codec, final SampleType type, @TempDir final Path directory) throws Exception {
+        @ParameterizedTest(name = "{displayName}: {0}")
+        @DisplayName("Lossy sound has the recorded samples, within the rounding of another processor")
+        @ValueSource(strings = { "sound-aac.m4a", "sound-opus.webm", "sound-mp3.mp3" })
+        void lossy(final String name) throws IOException {
+            final List<String> recorded = RECORDED.of(name);
+            final FloatBuffer samples = sound(RECORDINGS.resolve(name), SampleType.FLT).asFloatBuffer();
+            assertEquals(recorded.get(0), samples.remaining() / 2 + " samples");
+            // BOTH CHANNELS OF ONE SAMPLE IN 96, IN TEN THOUSANDTHS
+            final String[] kept = recorded.get(1).split(" ");
+            for (int i = 0; i < kept.length; i++)
+                assertEquals(Integer.parseInt(kept[i]), samples.get(i / 2 * 192 + i % 2) * 10_000f, 3f, "sample " + i / 2 * 96 + " of channel " + i % 2);
+        }
+
+        @ParameterizedTest(name = "{displayName}: {0}")
+        @DisplayName("Lossless sound gives back the samples that went in")
+        @ValueSource(strings = { Codec.FLAC, Codec.PCM })
+        void lossless(final String codec, @TempDir final Path directory) throws IOException {
             final Path file = directory.resolve("song.bin");
-            Fixtures.clip(file, container, null, codec, 0, 0, FPS, 2);
-            final ByteArrayOutputStream expected = new ByteArrayOutputStream();
-            for (final byte[] block: today(file, true, type, 2)) expected.write(block);
-            final ByteArrayOutputStream found = new ByteArrayOutputStream();
-            long nextMs = Frame.NO_TIME;
-            try (final FFDemuxer demuxer = open(file)) {
-                for (Samples block; (block = demuxer.samples()) != null;) {
-                    assertEquals(type, block.type());
-                    assertEquals(2, block.channels());
-                    assertEquals(48_000, block.sampleRate());
-                    if (nextMs != Frame.NO_TIME) assertEquals(nextMs, block.timeMs(), 2L, "blocks follow each other");
-                    nextMs = block.timeMs() + block.count() * 1_000L / 48_000;
-                    found.write(bytes(block.pcm()));
-                }
-            }
-            assertArrayEquals(expected.toByteArray(), found.toByteArray());
+            Fixtures.clip(file, codec.equals(Codec.FLAC) ? Muldex.OGG : Muldex.MOV, null, codec, 0, 0, FPS, 2);
+            assertEquals(Fixtures.sine(0, 96_000), sound(file, SampleType.S16));
         }
     }
 
@@ -283,7 +260,7 @@ public class FFDecoderTest {
         @DisplayName("Packets without timestamps get theirs from the rate, and a closed decoder refuses to work")
         void untimed(@TempDir final Path directory) throws IOException {
             final Path file = directory.resolve("clip.mp4");
-            Fixtures.clip(file, Container.MOV, VideoCodec.PRORES, null, 64, 64, 25, 1);
+            Fixtures.clip(file, Muldex.MOV, Codec.PRORES, null, 64, 64, 25, 1);
             final List<Packet> packets = packets(file, false);
             final FFDecoder decoder = FFDecoder.open(packets.get(0).track());
             for (final Packet packet: packets) {
@@ -304,7 +281,7 @@ public class FFDecoderTest {
         @DisplayName("A track made by hand decodes from its config, and one that lacks something says what")
         void byHand(@TempDir final Path directory) throws IOException {
             final Path file = directory.resolve("song.m4a");
-            Fixtures.clip(file, Container.M4A, null, AudioCodec.AAC, 0, 0, FPS, 1);
+            Fixtures.clip(file, Muldex.M4A, null, Codec.AAC, 0, 0, FPS, 1);
             final List<Packet> packets = packets(file, true);
             final MediaInfo.Track own = packets.get(0).track();
             final MediaInfo.Track plain = new MediaInfo.Track(0, Codec.AAC, own.kind(), 0, 0, null, 0, null, false, false, 0f, 0, 0, 48_000, 2, 0L, null, own.config());
@@ -471,12 +448,17 @@ public class FFDecoderTest {
             assertThrows(IllegalStateException.class, closed::images);
             assertThrows(IllegalStateException.class, closed::poolId);
             assertThrows(IllegalStateException.class, closed::fetch);
+            assertThrows(IllegalStateException.class, closed::lock);
+            assertThrows(IllegalStateException.class, closed::unlock);
             try (final VkFrame kept = last) {
                 final Frame ram = kept.download();
                 final int luma = ram.width() * ram.height();
                 if (kept.format() == PixelFormat.NV12) assertEquals(expected.get(29).pixels().slice(0, luma), ram.pixels().slice(0, luma), "the luma of the last frame, after the decoder closed");
                 else assertEquals(255, ram.pixels().get(3) & 0xFF, "opaque RGBA");
             }
+            // THE LAST REFERENCE TOOK THE POOL WITH IT
+            assertThrows(IllegalStateException.class, last::lock);
+            assertThrows(IllegalStateException.class, last::unlock);
         }
 
         @Test
@@ -530,22 +512,4 @@ public class FFDecoderTest {
         }
     }
 
-    // OPENS TODAY'S DECODER WITHOUT A GPU OR A CACHE
-    private static final class Recorder implements org.watermedia.api.codecs.decoders.FFDecoder.Host {
-        private final CountDownLatch opened = new CountDownLatch(1);
-        private final SampleType type;
-        private final int channels;
-
-        private Recorder(final SampleType type, final int channels) {
-            this.type = type;
-            this.channels = channels;
-        }
-
-        @Override public Path cached(final URI uri) { return null; }
-        @Override public org.watermedia.api.codecs.decoders.FFDecoder.Device vulkan(final int codecId) { return null; }
-        @Override public org.watermedia.api.codecs.decoders.FFDecoder.Pcm audio(final SampleType type, final int channels, final int rate) { return new org.watermedia.api.codecs.decoders.FFDecoder.Pcm(this.type, this.channels); }
-        @Override public void duration(final long ms) {}
-        @Override public void opened(final org.watermedia.api.codecs.decoders.FFDecoder decoder) { this.opened.countDown(); }
-        @Override public void failed(final Throwable cause) { this.opened.countDown(); }
-    }
 }

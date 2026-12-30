@@ -301,6 +301,7 @@ public final class WaterMedia {
     public static final int ERR_TXPLAYER_FRAME_REFUSED_LOG = 1251;
     public static final int ERR_TXPLAYER_BUFFER_LIMIT = 1252;
     public static final int ERR_TXPLAYER_NO_PICTURE = 1253;
+    public static final int ERR_TXPLAYER_BACK_NO_FRAMES = 1254;
     // VKEngine 1270-1289
     public static final int ERR_VK_NULL_CONTEXT = 1270;
     public static final int ERR_VK_NO_UPLOAD_PATH = 1271;
@@ -317,7 +318,7 @@ public final class WaterMedia {
     public static final int ERR_VK_NO_SPIRV = 1282;
     public static final int ERR_VK_SHADER_READ = 1283;
     public static final int ERR_VK_CALL_RESULT = 1284;
-    // Thumbnails 1290-1309
+    // Thumbnails 1290-1299
     public static final int ERR_THUMBNAIL_ADDRESS = 1290;
     public static final int ERR_THUMBNAIL_LIMIT = 1291;
     public static final int ERR_THUMBNAIL_ABORTED = 1292;
@@ -326,6 +327,12 @@ public final class WaterMedia {
     public static final int ERR_THUMBNAIL_SOURCE = 1295;
     public static final int ERR_THUMBNAIL_INTERRUPTED = 1296;
     public static final int ERR_THUMBNAIL_GONE = 1297;
+    // TextureCache 1300-1309
+    public static final int ERR_TEXTURECACHE_SIZE = 1300;
+    public static final int ERR_TEXTURECACHE_TRAILER = 1301;
+    public static final int ERR_TEXTURECACHE_READ = 1302;
+    public static final int ERR_TEXTURECACHE_DELAYS = 1303;
+    public static final int ERR_TEXTURECACHE_TIMELESS = 1304;
     // SimpleClock 1310-1314
     public static final int ERR_SIMPLECLOCK_NULL = 1310;
     // Pipeline 1320-1339
@@ -339,6 +346,8 @@ public final class WaterMedia {
     public static final int ERR_PIPELINE_NO_URI = 1327;
     public static final int ERR_PIPELINE_ABORTED = 1328;
     public static final int ERR_PIPELINE_NO_SEEK = 1329;
+    public static final int ERR_PIPELINE_BACK_LOG = 1330;
+    public static final int ERR_PIPELINE_BACK = 1331;
 
     // PLATFORM 2000-3999
     // Platform 2000-2009
@@ -1141,12 +1150,15 @@ public final class WaterMedia {
     public static final int ERR_IMAGE_MIXED = 5361;
     public static final int ERR_IMAGE_TIMING = 5362;
     public static final int ERR_IMAGE_OF_EMPTY = 5363;
+    public static final int ERR_IMAGE_NULL_FRAME = 5364;
+    public static final int ERR_IMAGE_OF_NULL_FRAME = 5365;
     // MediaInfo 5370-5379
     public static final int ERR_MEDIAINFO_NULL = 5370;
     public static final int ERR_TRACK_CODEC = 5371;
     public static final int ERR_TRACK_KIND = 5372;
     public static final int ERR_TRACK_NOT_PICTURE = 5373;
     public static final int ERR_TRACK_NOT_SOUND = 5374;
+    public static final int ERR_MEDIAINFO_NULL_TRACK = 5375;
     // MediaMetadata 5380-5389
     public static final int ERR_MEDIAMETADATA_READ_ONLY = 5380;
     // Encoding 5390-5399
@@ -1181,9 +1193,11 @@ public final class WaterMedia {
     public static final int ERR_REGISTRY_DDS = 5428;
     public static final int ERR_REGISTRY_NO_DEMUXER = 5429;
     public static final int ERR_REGISTRY_NO_MUXER = 5430;
+    public static final int ERR_REGISTRY_FORMAT_CODECS = 5431;
     // CanvasDecoder 5440-5449
     public static final int ERR_CANVAS_SHORT = 5440;
     public static final int ERR_PARTFILE_CLOSED = 5441;
+    public static final int ERR_PARTFILE_NAME = 5442;
     // Resampler 5450-5469
     public static final int ERR_RESAMPLER_LAYOUT = 5450;
     public static final int ERR_RESAMPLER_FORMAT = 5451;
@@ -1238,6 +1252,8 @@ public final class WaterMedia {
     // Transmuxer 5540-5549
     public static final int ERR_TRANSMUXER_RERUN = 5540;
     public static final int ERR_TRANSMUXER_NO_TRACK = 5541;
+    public static final int ERR_TRANSMUXER_EMPTY = 5542;
+    public static final int ERR_TRANSMUXER_CODEC = 5543;
     // DdsReader 5550-5569
     public static final int ERR_DDSREADER_SIZE = 5550;
     public static final int ERR_DDSREADER_TRUNCATED = 5551;
@@ -1447,18 +1463,18 @@ public final class WaterMedia {
     public static final int ERR_PNG_MUXER_NO_FRAMES = 6202;
     public static final int ERR_PNG_ENCODER_DIMENSIONS = 6203;
     public static final int ERR_PNG_ENCODER_ENDED = 6204;
-    public static final int ERR_PNG_ENCODER_BUFFER = 6205;
     public static final int ERR_PNG_ENCODER_LAYOUT = 6206;
+    public static final int ERR_PNG_MUXER_FRAMES = 6207;
+    public static final int ERR_PNG_MUXER_BYTES = 6208;
     // GIF MUXER AND ENCODER 6240-6279
     public static final int ERR_GIF_MUXER_NULL_OUT = 6240;
     public static final int ERR_GIF_MUXER_PACKET = 6241;
     public static final int ERR_GIF_MUXER_NO_FRAMES = 6242;
     public static final int ERR_GIF_ENCODER_DIMENSIONS = 6243;
-    public static final int ERR_GIF_ENCODER_SIDE = 6244;
-    public static final int ERR_GIF_ENCODER_BUFFER = 6245;
     public static final int ERR_GIF_ENCODER_PLAYS = 6246;
     public static final int ERR_GIF_ENCODER_LOSSLESS = 6247;
     public static final int ERR_GIF_ENCODER_ENDED = 6248;
+    public static final int ERR_GIF_MUXER_FRAMES = 6249;
     // FFSource 6000-6029
     public static final int ERR_FFSOURCE_NO_FFMPEG = 6000;
     public static final int ERR_FFSOURCE_LOST = 6001;
@@ -1518,6 +1534,8 @@ public final class WaterMedia {
     public static final int ERR_FFPACKET_TAKEN = 6175;
     public static final int ERR_FFPACKET_ALLOC = 6176;
     public static final int ERR_FFTRACK_SIDE_DATA = 6177;
+    public static final int ERR_FFPACKET_RETAIN_CLOSED = 6178;
+    public static final int ERR_FFPACKET_RETAIN = 6179;
 
     // BcEncoder, DdsMuxer AND Ispc 6410-6459
     public static final int ERR_BCENCODER_CODEC = 6410;
@@ -1531,6 +1549,7 @@ public final class WaterMedia {
     public static final int ERR_DDSMUXER_FRAMES = 6418;
     public static final int ERR_DDSMUXER_BYTES = 6419;
     public static final int ERR_DDSMUXER_NO_FRAMES = 6420;
+    public static final int ERR_DDSMUXER_NULL_FILE = 6425;
     public static final int ERR_ISPC_FOREIGN = 6421;
     public static final int ERR_ISPC_MISSING = 6422;
     public static final int ERR_ISPC_PROFILE = 6423;
@@ -1551,6 +1570,7 @@ public final class WaterMedia {
     public static final int ERR_FFENC_PACKET = 6292;
     public static final int ERR_FFENC_CLOSED = 6293;
     public static final int ERR_FFENC_DRAINED = 6294;
+    public static final int ERR_FFENC_SIZE = 6295;
     // FFMuxer 6330-6369
     public static final int ERR_FFMUX_TARGET = 6330;
     public static final int ERR_FFMUX_FORMAT = 6331;
@@ -1559,6 +1579,7 @@ public final class WaterMedia {
     public static final int ERR_FFMUX_HEADER = 6334;
     public static final int ERR_FFMUX_ABORTED = 6335;
     public static final int ERR_FFMUX_STREAM = 6336;
+    public static final int ERR_FFMUX_ROOT = 6337;
     // FFTransmuxer 6370-6409
     public static final int ERR_FFTRANS_NULL = 6370;
     public static final int ERR_FFTRANS_FORMAT = 6371;
@@ -1570,6 +1591,7 @@ public final class WaterMedia {
     public static final int ERR_FFTRANS_MISSING = 6377;
     public static final int ERR_FFTRANS_NO_TRACKS = 6378;
     public static final int ERR_FFTRANS_NO_ENCODER = 6379;
+    public static final int ERR_FFTRANS_ROOT = 6380;
 
     // BOOTSTRAP AND APP 8000-8999
     // AppBootstrap 8000-8019
@@ -1654,6 +1676,7 @@ public final class WaterMedia {
     // (wm_warn:0000). THEY ARE NUMBERED APART FROM THE ERRORS, BY THE SAME RANGES
     // PLAYER 1000-1999
     public static final int WARN_PLAYER_CLOCK = 1130;
+    public static final int WARN_PLAYER_REVERSE = 1131;
     // CODECS 4000-7999
     public static final int WARN_MUXER_ODD_SIZE = 4000;
     public static final int WARN_MUXER_DEPTH = 4001;

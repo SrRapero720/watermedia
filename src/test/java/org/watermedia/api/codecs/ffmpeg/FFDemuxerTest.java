@@ -7,9 +7,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.watermedia.api.codecs.AudioCodec;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.watermedia.api.codecs.Codec;
-import org.watermedia.api.codecs.Container;
 import org.watermedia.api.codecs.Decoder;
 import org.watermedia.api.codecs.Frame;
 import org.watermedia.api.codecs.IFrame;
@@ -17,8 +16,6 @@ import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.codecs.Packet;
 import org.watermedia.api.codecs.Samples;
-import org.watermedia.api.codecs.VideoCodec;
-import org.watermedia.api.codecs.encoders.FFTranscoder;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.MediaType;
@@ -27,6 +24,7 @@ import org.watermedia.natives.ffmpeg.global.avcodec;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.LocalHttp;
 import org.watermedia.test.support.MediaBootstrap;
+import org.watermedia.test.support.Recorded;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -40,6 +38,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -119,7 +118,8 @@ public class FFDemuxerTest {
         @CsvSource({ "MP4, H264, AAC", "MOV, H264, AAC", "MKV, VP9, OPUS", "WEBM, VP9, OPUS", "M4A, , AAC", "OGG, , OPUS", "MP3, , MP3" })
         void formats(final String name, final String video, final String audio, @TempDir final Path directory) throws IOException {
             final Path file = directory.resolve("clip.bin");
-            Fixtures.clip(file, Container.valueOf(name), video == null ? null : VideoCodec.valueOf(video), AudioCodec.valueOf(audio), 160, 120, 30, 2);
+            final Muldex muldex = Stream.of(Muldex.MP4, Muldex.MOV, Muldex.MKV, Muldex.WEBM, Muldex.M4A, Muldex.OGG, Muldex.MP3).filter(known -> known.name().equals(name)).findFirst().orElseThrow();
+            Fixtures.clip(file, muldex, video, audio, 160, 120, 30, 2);
             try (final FFDemuxer demuxer = open(file)) {
                 final MediaInfo info = demuxer.info();
                 assertEquals(name, info.muldex().name());
@@ -290,7 +290,7 @@ public class FFDemuxerTest {
         @DisplayName("Packets land on the keyframe before the target and pictures exactly on it")
         void lands(@TempDir final Path directory) throws IOException {
             final Path file = directory.resolve("clip.mp4");
-            Fixtures.clip(file, Container.MP4, VideoCodec.H264, AudioCodec.AAC, 160, 120, FPS, 6);
+            Fixtures.clip(file, Muldex.MP4, Codec.H264, Codec.AAC, 160, 120, FPS, 6);
             try (final FFDemuxer demuxer = open(file)) {
                 demuxer.select(demuxer.info().video());
                 assertTrue(demuxer.seek(3_500));
@@ -335,10 +335,23 @@ public class FFDemuxerTest {
         }
 
         @Test
+        @DisplayName("A seek of an MPEG-TS nobody reads a picture of does not read it to look for one")
+        void nobodyWatching(@TempDir final Path directory) throws IOException {
+            final Path file = Fixtures.transportSegments(directory, 320, 240, FPS, 20, 1, 2).get(0);
+            final FFSource source = FFSource.open(file, null);
+            try (final FFDemuxer demuxer = new FFDemuxer(source)) {
+                demuxer.select();
+                assertTrue(demuxer.seek(2_000));
+                assertNull(demuxer.packet());
+                assertTrue(source.context().pb().pos() < Files.size(file) / 2, "it read up to " + source.context().pb().pos() + " of " + Files.size(file));
+            }
+        }
+
+        @Test
         @DisplayName("Sound alone lands on the target instead of on the cue before it")
         void soundAlone(@TempDir final Path directory) throws IOException {
             final Path file = directory.resolve("song.webm");
-            Fixtures.clip(file, Container.WEBM, null, AudioCodec.OPUS, 0, 0, FPS, 20);
+            Fixtures.clip(file, Muldex.WEBM, null, Codec.OPUS, 0, 0, FPS, 20);
             try (final FFDemuxer demuxer = open(file)) {
                 assertTrue(demuxer.seek(12_500));
                 try (final Packet packet = demuxer.packet()) { assertTrue(Math.abs(packet.timeMs() - 12_500L) <= 60L, "landed on " + packet.timeMs() + " ms"); }
@@ -360,33 +373,28 @@ public class FFDemuxerTest {
         }
 
         @Test
-        @DisplayName("A source that only seeks once it opened again lands on the keyframe before the target too")
-        void seeksAfterReopening() throws Exception {
-            final byte[] webm = Fixtures.webm(640, 360, 180, 30); // A KEYFRAME EVERY TWO SECONDS, AND MORE THAN FFMPEG BUFFERS
+        @DisplayName("A source that only seeks once it opened again lands on the picture of the target too")
+        void seeksAfterReopening(@TempDir final Path directory) throws Exception {
+            final byte[] media = Files.readAllBytes(Fixtures.transportSegments(directory, 320, 240, FPS, 6, 1, 4).get(0));
             final AtomicBoolean ranges = new AtomicBoolean(), opened = new AtomicBoolean();
             final ExecutorService workers = Executors.newCachedThreadPool();
             try (final LocalHttp origin = LocalHttp.start("/", exchange -> {
-                // AFTER THE FIRST PASS THE OPEN CONNECTION CANNOT GO BACK: ONLY A NEW ONE, FROM THE FIRST BYTE, MAKES THE FILE SEEKABLE
-                if (ranges.get()) {
-                    if (String.valueOf(exchange.getRequestHeaders().getFirst("Range")).equals("bytes=0-")) opened.set(true);
-                    if (opened.get()) LocalHttp.respondRange(exchange, "video/webm", webm);
-                    else {
-                        exchange.sendResponseHeaders(404, -1);
-                        exchange.close();
-                    }
+                // AFTER THE FIRST PASS THE LINK EXPIRES: EVERY RANGE IS REFUSED UNTIL THE FILE IS ASKED FOR FROM ITS FIRST BYTE AGAIN
+                if (ranges.get() && String.valueOf(exchange.getRequestHeaders().getFirst("Range")).equals("bytes=0-")) opened.set(true);
+                if (!ranges.get() || opened.get()) {
+                    LocalHttp.respondRange(exchange, "video/mp2t", media);
                     return;
                 }
-                exchange.getResponseHeaders().set("Content-Type", "video/webm");
-                exchange.sendResponseHeaders(200, 0);
-                try (exchange) { exchange.getResponseBody().write(webm); }
-            }, workers); final FFDemuxer demuxer = new FFDemuxer(FFSource.open(origin.uri("/clip.webm"), new HttpHeaders(), null))) {
+                exchange.sendResponseHeaders(404, -1);
+                exchange.close();
+            }, workers); final FFDemuxer demuxer = new FFDemuxer(FFSource.open(origin.uri("/clip.ts"), new HttpHeaders(), null))) {
                 while (true) try (final Packet packet = demuxer.packet()) { if (packet == null) break; }
                 ranges.set(true);
                 assertTrue(demuxer.seek(3_000));
                 assertTrue(opened.get(), "the seek opened it again");
                 try (final Packet packet = demuxer.packet()) {
                     assertTrue(packet.key());
-                    assertEquals(2_000L, packet.timeMs(), 1L);
+                    assertTrue(packet.timeMs() <= 3_000L && packet.timeMs() > 2_000L, "landed on " + packet.timeMs() + " ms");
                 }
             } finally {
                 workers.shutdownNow();
@@ -394,12 +402,12 @@ public class FFDemuxerTest {
         }
 
         @ParameterizedTest(name = "{displayName}: {0}")
-        @DisplayName("A connection that cannot go back opens again and gives the picture of the target anyway")
-        @CsvSource({ "WEBM, VP9", "MP4, H264" })
-        void reopens(final Container container, final VideoCodec codec, @TempDir final Path directory) throws Exception {
+        @DisplayName("A connection that cannot go back refuses every target but its start, and goes on where it was")
+        @ValueSource(strings = { Codec.VP9, Codec.H264 })
+        void reopens(final String codec, @TempDir final Path directory) throws Exception {
             // MORE THAN FFMPEG BUFFERS: WHAT IT STILL HOLDS IT CAN GO BACK IN
             final Path clip = directory.resolve("clip.bin");
-            Fixtures.clip(clip, container, codec, null, 640, 360, 30, 6);
+            Fixtures.clip(clip, codec.equals(Codec.VP9) ? Muldex.WEBM : Muldex.MP4, codec, null, 640, 360, 30, 6);
             final byte[] webm = Files.readAllBytes(clip);
             final ExecutorService workers = Executors.newCachedThreadPool();
             // NO LENGTH AND NO RANGES: FFMPEG CANNOT GO BACK
@@ -410,10 +418,13 @@ public class FFDemuxerTest {
             }, workers); final FFDemuxer demuxer = new FFDemuxer(FFSource.open(origin.uri("/clip.webm"), new HttpHeaders(), null))) {
                 final MediaInfo.Track track = demuxer.info().video();
                 int count = 0;
-                while (demuxer.frame() != null) count++;
+                for (; count < 90; count++) assertNotNull(demuxer.frame());
+                assertFalse(demuxer.seek(1_000));
+                assertEquals(3_000L, demuxer.frame().timeMs(), 1L, "it never moved");
+                for (count++; demuxer.frame() != null; count++);
                 assertEquals(180, count);
-                assertTrue(demuxer.seek(1_000));
-                assertEquals(1_000L, demuxer.frame().timeMs());
+                assertTrue(demuxer.seek(0));
+                assertEquals(0L, demuxer.frame().timeMs());
                 assertSame(track, demuxer.info().video(), "the tracks stay");
             } finally {
                 workers.shutdownNow();
@@ -543,18 +554,22 @@ public class FFDemuxerTest {
     @DisplayName("Probe")
     class Probes {
         @Test
-        @DisplayName("A probe of an address measures the bitrate a playlist does not state, as the transcoder's does, and a plain one states only what is written")
+        @DisplayName("A probe of an address measures the bitrate a playlist does not state, and a plain one states only what is written")
         void measured(@TempDir final Path directory) throws IOException {
             final int seconds = 2, count = 6;
             final StringBuilder playlist = new StringBuilder("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:" + seconds + "\n#EXT-X-MEDIA-SEQUENCE:0\n");
             for (final Path segment: Fixtures.transportSegments(directory, 320, 240, FPS, seconds, count, 4)) playlist.append("#EXTINF:").append(seconds).append(".0,\n").append(segment.getFileName()).append('\n');
             final Path media = Files.writeString(directory.resolve("media.m3u8"), playlist.append("#EXT-X-ENDLIST\n"));
 
-            final FFTranscoder.Info old = FFTranscoder.probe(media.toUri(), new HttpHeaders());
+            final String[] recorded = new Recorded("ffmpeg.txt").of("measured playlist").get(0).split(" ");
             final MediaInfo info = FFProbe.probe(media.toUri(), new HttpHeaders(), null);
-            assertEquals(old.durationMs(), info.durationMs());
-            assertEquals(old.video().bitrate(), info.video().bitrate());
-            assertTrue(info.video().bitrate() > 0);
+            assertEquals(Long.parseLong(recorded[0]), info.durationMs());
+            assertEquals(Long.parseLong(recorded[1]), info.video().bitrate(), Long.parseLong(recorded[1]) / 100L, "the segments may code a little differently elsewhere");
+            // NOISE AT A FIXED QUANTIZER WEIGHS THE SAME EVERYWHERE, SO THE WINDOWS MUST LAND NEAR THE WHOLE
+            long bytes = 0L;
+            for (int i = 0; i < count; i++) bytes += Files.size(directory.resolve("segment" + i + ".ts"));
+            final long real = bytes * 8L / (seconds * count);
+            assertEquals(real, info.video().bitrate(), real / 4.0);
             assertEquals("MPEG2VIDEO", info.video().codec());
             assertEquals(0L, FFProbe.probe(FFSource.open(media, null)).video().bitrate(), "a plain probe invents nothing");
         }
@@ -580,10 +595,25 @@ public class FFDemuxerTest {
         }
 
         @Test
+        @DisplayName("The bitrates of both tracks account for the file, and a lone track takes the one of the file")
+        void accounts(@TempDir final Path directory) throws IOException {
+            final Path both = directory.resolve("both.mp4"), picture = directory.resolve("picture.webm");
+            Fixtures.clip(both, Muldex.MP4, Codec.H264, Codec.AAC, 160, 120, 30, 3);
+            Fixtures.clip(picture, Muldex.WEBM, Codec.VP9, null, 160, 120, 30, 3);
+            final MediaInfo info = FFProbe.probe(both.toUri(), new HttpHeaders(), null);
+            assertTrue(info.video().bitrate() > 0L && info.audio().bitrate() > 0L, "both state one");
+            final long file = Files.size(both) * 8_000L / info.durationMs(), tracks = info.video().bitrate() + info.audio().bitrate();
+            assertTrue(tracks <= file * 11 / 10 && tracks >= file / 2, "the tracks add " + tracks + " bps of the file's " + file);
+            final MediaInfo silent = FFProbe.probe(picture.toUri(), new HttpHeaders(), null);
+            assertNull(silent.audio());
+            assertTrue(silent.video().bitrate() > 0L);
+        }
+
+        @Test
         @DisplayName("The brand of an M4A counts in either case")
         void brand(@TempDir final Path directory) throws IOException {
             final Path file = directory.resolve("song.m4a");
-            Fixtures.clip(file, Container.M4A, null, AudioCodec.AAC, 0, 0, FPS, 1);
+            Fixtures.clip(file, Muldex.M4A, null, Codec.AAC, 0, 0, FPS, 1);
             final byte[] bytes = Files.readAllBytes(file);
             assertEquals("M4A ", new String(bytes, 8, 4, StandardCharsets.US_ASCII));
             bytes[8] = 'm';
@@ -592,14 +622,10 @@ public class FFDemuxerTest {
         }
 
         @Test
-        @DisplayName("A probe of a file gives the bitrates the transcoder's does")
-        void stated(@TempDir final Path directory) throws IOException {
-            final Path file = directory.resolve("clip.mkv");
-            Fixtures.clip(file, Container.MKV, VideoCodec.VP9, AudioCodec.OPUS, 160, 120, 30, 3);
-            final FFTranscoder.Info old = FFTranscoder.probe(file.toUri(), new HttpHeaders());
-            final MediaInfo info = FFProbe.probe(file.toUri(), new HttpHeaders(), null);
-            assertEquals(old.video().bitrate(), info.video().bitrate());
-            assertEquals(old.audio().bitrate(), info.audio().bitrate());
+        @DisplayName("A probe of a file gives the recorded bitrates")
+        void stated() throws IOException {
+            final MediaInfo info = FFProbe.probe(Fixtures.RESOURCES.resolve("recorded/probe.mkv").toUri(), new HttpHeaders(), null);
+            assertEquals(new Recorded("ffmpeg.txt").of("probe.mkv"), List.of(info.video().bitrate() + " " + info.audio().bitrate()));
         }
     }
 }

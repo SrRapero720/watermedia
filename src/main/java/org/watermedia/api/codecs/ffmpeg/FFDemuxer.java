@@ -215,6 +215,8 @@ public final class FFDemuxer extends Demuxer {
         }
         if (this.source.streamed()) return false;
         this.source.rearm();
+        // A CONNECTION THAT CANNOT GO BACK STAYS WHERE IT IS, AND ONLY ITS START IS WORTH OPENING IT AGAIN
+        if (timeMs > 0L && this.source.fixed()) return false;
         final AVFormatContext context = this.source.context();
         final long target = this.restarts && !this.hls ? this.early(timeMs, LAND_LEAD_MS) : Math.min(timeMs, MAX_SEEK_MS) * 1_000L + this.startUs;
         // EVERY PACKET OF SOUND IS AN ENTRY POINT, SO ALONE IT LANDS ON THE TARGET: OTHERWISE A WEBM LANDS ON THE CUE BEFORE IT (UP TO 10 s)
@@ -225,18 +227,18 @@ public final class FFDemuxer extends Demuxer {
         if (result < 0) {
             LOGGER.debug(IT, "The source does not seek to {} ms ({}), opening it again", timeMs, FFTool.error(result));
             this.reopen();
-            final long again = Math.min(timeMs, MAX_SEEK_MS) * 1_000L + this.startUs;
+            final long again = this.restarts && !this.hls ? this.early(timeMs, LAND_LEAD_MS) : Math.min(timeMs, MAX_SEEK_MS) * 1_000L + this.startUs;
             // THE KEYFRAME BEFORE THE TARGET, AS ON THE FIRST TRY, OR ANY OTHER
             if (timeMs > 0 && (this.source.fixed() || avformat.av_seek_frame(this.source.context(), -1, again, avformat.AVSEEK_FLAG_BACKWARD | (this.soundOnly ? avformat.AVSEEK_FLAG_ANY : 0)) < 0
                     && avformat.av_seek_frame(this.source.context(), -1, again, 0) < 0)) {
                 this.source.rearm();
                 this.warnings.add(IT, WaterMedia.WARN_DEMUXER_REWOUND, "The source does not seek, it goes on from its start");
+                this.settle();
+                return true;
             }
-            this.settle();
-            return true;
         }
         this.settle();
-        if (this.restarts && !this.soundOnly) this.land(timeMs);
+        if (this.restarts && this.selected.stream().anyMatch(track -> track.kind() == MediaType.VIDEO)) this.land(timeMs);
         return true;
     }
 
@@ -330,7 +332,8 @@ public final class FFDemuxer extends Demuxer {
         return this.startUs + (fromMs <= 0L ? -1_000_000L : fromMs * 1_000L);
     }
 
-    private boolean coversOnly() { return this.selected != null && !this.selected.isEmpty() && this.selected.stream().allMatch(MediaInfo.Track::cover); }
+    // WHETHER NOBODY READS ANYTHING THAT PLAYS. FFMPEG WOULD LOOK THROUGH THE WHOLE FILE FOR IT
+    private boolean coversOnly() { return this.selected != null && this.selected.stream().allMatch(MediaInfo.Track::cover); }
 
     // MPEG-TS SEEKS BY POSITION, WITHOUT KNOWING ITS KEYFRAMES, SO IT MAY LAND PAST THE TARGET OR IN THE MIDDLE OF A GROUP. READS UP TO THE FIRST
     // KEYFRAME AND TRIES FROM FURTHER BACK UNTIL IT IS NOT LATE. WHAT WAS READ IS GIVEN LATER, LESS THE PICTURES NOBODY CAN DECODE

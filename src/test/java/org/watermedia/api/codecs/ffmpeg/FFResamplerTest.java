@@ -9,12 +9,12 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.watermedia.api.codecs.Container;
+import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.Frame;
 import org.watermedia.api.codecs.IFrame;
+import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.codecs.Samples;
 import org.watermedia.api.codecs.UnsupportedFormatException;
-import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.SampleType;
@@ -70,7 +70,7 @@ public class FFResamplerTest {
     private static Samples tone(final int rate, final int channels, final int count, final short value, final long timeMs) {
         final ByteBuffer pcm = ByteBuffer.allocate(count * channels * 2).order(ByteOrder.LITTLE_ENDIAN);
         while (pcm.hasRemaining()) pcm.putShort(value);
-        return new Samples(pcm.flip(), SampleType.S16, channels, rate, timeMs);
+        return new Samples(pcm.flip(), SampleType.S16, rate, channels, timeMs);
     }
 
     // NESTED TYPES
@@ -179,7 +179,7 @@ public class FFResamplerTest {
         @DisplayName("A picture still in FFmpeg's memory converts into the pixels of its packed copy")
         void inPlace(@TempDir final Path directory) throws IOException {
             final Path file = directory.resolve("clip.mp4");
-            Fixtures.clip(file, Container.MP4, VideoCodec.H264, null, 178, 130, 25, 1);
+            Fixtures.clip(file, Muldex.MP4, Codec.H264, null, 178, 130, 25, 1);
             try (final FFDemuxer demuxer = new FFDemuxer(FFSource.open(file, null)); final FFResampler resampler = new FFResampler();
                  final FFDecoder decoder = FFDecoder.open(demuxer.info().video(), new FFDecoder.Target(true, false, 1, null), new Warnings())) {
                 IFrame frame;
@@ -242,7 +242,7 @@ public class FFResamplerTest {
                 // QUAD: THE BACK PAIR OF THE INPUT NEVER TURNS INTO A CENTER
                 final ByteBuffer back = ByteBuffer.allocateDirect(4 * 2 * 480).order(ByteOrder.LITTLE_ENDIAN);
                 while (back.hasRemaining()) back.putShort((short) 0).putShort((short) 0).putShort((short) 9_000).putShort((short) 0);
-                final Samples quad = resampler.samples(new Samples(back.flip(), SampleType.S16, 4, 48_000, 0L), SampleType.S32, 48_000, 4);
+                final Samples quad = resampler.samples(new Samples(back.flip(), SampleType.S16, 48_000, 4, 0L), SampleType.S32, 48_000, 4);
                 assertEquals(0, quad.pcm().getInt(0));
                 assertEquals(9_000 << 16, quad.pcm().getInt(8), 1 << 16);
             }
@@ -264,7 +264,7 @@ public class FFResamplerTest {
                 resampler.samples(tone(44_100, 2, 4_410, (short) 5_000, 0L), SampleType.S16, 48_000, 2);
                 resampler.flush();
                 assertEquals(0, resampler.samples(null, SampleType.S16, 48_000, 2).count());
-                assertEquals(Frame.NO_TIME, resampler.samples(Samples.of(tone(44_100, 2, 4_410, (short) 1, 0L).pcm(), SampleType.S16, 2, 44_100), SampleType.S16, 48_000, 2).timeMs(), "untimed sound stays untimed");
+                assertEquals(Frame.NO_TIME, resampler.samples(Samples.of(tone(44_100, 2, 4_410, (short) 1, 0L).pcm(), SampleType.S16, 44_100, 2), SampleType.S16, 48_000, 2).timeMs(), "untimed sound stays untimed");
             }
         }
     }

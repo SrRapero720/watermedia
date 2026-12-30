@@ -13,6 +13,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -102,12 +103,12 @@ public class CarriersTest {
         @Test
         @DisplayName("Samples count per channel from the position of the buffer")
         void samplesCount() {
-            final Samples samples = Samples.of(ByteBuffer.allocate(4 + 40).position(4), SampleType.S16, 2, 48_000);
+            final Samples samples = Samples.of(ByteBuffer.allocate(4 + 40).position(4), SampleType.S16, 48_000, 2);
             assertEquals(Frame.NO_TIME, samples.timeMs());
             assertEquals(10, samples.count());
-            assertEquals(5, new Samples(ByteBuffer.allocate(40), SampleType.FLT, 2, 48_000, 7L).count());
-            assertEquals(40, Samples.of(ByteBuffer.allocate(40), SampleType.U8, 1, 8_000).count());
-            assertEquals(0, Samples.of(ByteBuffer.allocate(0), SampleType.DBL, 8, 8_000).count());
+            assertEquals(5, new Samples(ByteBuffer.allocate(40), SampleType.FLT, 48_000, 2, 7L).count());
+            assertEquals(40, Samples.of(ByteBuffer.allocate(40), SampleType.U8, 8_000, 1).count());
+            assertEquals(0, Samples.of(ByteBuffer.allocate(0), SampleType.DBL, 8_000, 8).count());
         }
     }
 
@@ -134,6 +135,15 @@ public class CarriersTest {
             final Frame first = frame(2, 1, PixelFormat.RGBA, 0L, 40L);
             assertThrows(IllegalArgumentException.class, () -> ImageData.of(List.of(first, frame(1, 2, PixelFormat.RGBA, 40L, 40L)), 1));
             assertThrows(IllegalArgumentException.class, () -> ImageData.of(List.of(first, frame(2, 1, PixelFormat.BGRA, 40L, 40L)), 1));
+        }
+
+        @Test
+        @DisplayName("Null format, negative duration and negative play count are refused")
+        void refusedValues() {
+            final List<Frame> frames = List.of(frame(1, 1, PixelFormat.BGRA, 0L, 0L));
+            assertThrows(IllegalArgumentException.class, () -> new ImageData(frames, 1, 1, null, 0L, 1));
+            assertThrows(IllegalArgumentException.class, () -> new ImageData(frames, 1, 1, PixelFormat.BGRA, -1L, 1));
+            assertThrows(IllegalArgumentException.class, () -> new ImageData(frames, 1, 1, PixelFormat.BGRA, 0L, -1));
         }
 
         @Test
@@ -249,7 +259,7 @@ public class CarriersTest {
             assertFalse(Encoding.DEFAULT.hardware());
             assertFalse(Encoding.DEFAULT.lossless());
             assertFalse(Encoding.DEFAULT.alpha());
-            assertEquals(0, Encoding.DEFAULT.repeat());
+            assertEquals(-1, Encoding.DEFAULT.repeat());
             assertEquals(10, Encoding.Effort.values().length);
         }
 
@@ -321,6 +331,48 @@ public class CarriersTest {
             assertNull(metadata.genre());
             assertNull(metadata.language());
             assertTrue(metadata.empty());
+        }
+
+        @Test
+        @DisplayName("Its lists and its map start empty, never null, and EMPTY refuses every change")
+        void startsEmpty() {
+            final MediaMetadata metadata = new MediaMetadata();
+            assertEquals(List.of(), metadata.authors());
+            assertEquals(List.of(), metadata.comments());
+            assertEquals(Map.of(), metadata.values());
+            assertThrows(UnsupportedOperationException.class, () -> MediaMetadata.EMPTY.title("x"));
+            assertThrows(UnsupportedOperationException.class, () -> MediaMetadata.EMPTY.author("x"));
+            assertThrows(UnsupportedOperationException.class, () -> MediaMetadata.EMPTY.put("k", "v"));
+        }
+
+        @Test
+        @DisplayName("Blank and empty values are dropped and the ones kept are trimmed")
+        void dropsBlanks() {
+            final MediaMetadata metadata = new MediaMetadata().title("  ").author("  ").put("blank", "  ").put("bytes", new byte[0]).put("list", List.of());
+            assertNull(metadata.title());
+            assertEquals(List.of(), metadata.authors());
+            assertEquals(Map.of(), metadata.values());
+            assertTrue(metadata.empty());
+            metadata.title(" Hello ").author("Jane").put("k", "v");
+            assertEquals("Hello", metadata.title());
+            assertEquals(List.of("Jane"), metadata.authors());
+            assertEquals("v", metadata.value("k"));
+            assertFalse(metadata.empty());
+        }
+
+        @Test
+        @DisplayName("Control characters and direction overrides are dropped from the texts, tabs and line feeds stay")
+        void dropsControls() {
+            // BUILT FROM CODE POINTS SO THE SOURCE FILE ITSELF CARRIES NO DIRECTION OVERRIDE
+            final char override = (char) 0x202E, pop = (char) 0x202C;
+            final MediaMetadata metadata = new MediaMetadata().title("\u001B[31mRed\u001B[0m title\r").author(override + "evil" + pop + " name").comment("line one\nline\ttwo\u0085");
+            assertEquals("[31mRed[0m title", metadata.title());
+            assertEquals(List.of("evil name"), metadata.authors());
+            assertEquals(List.of("line one\nline\ttwo"), metadata.comments());
+            assertNull(new MediaMetadata().title("\u0000\u001B" + override).title());
+            // DIRECTION MARKS (ARABIC LETTER MARK, LRM, RLM) AND THE LINE AND PARAGRAPH SEPARATORS A LOG WOULD BREAK ON
+            final String marks = "" + (char) 0x061C + (char) 0x200E + (char) 0x200F + (char) 0x2028 + (char) 0x2029;
+            assertEquals("ab", new MediaMetadata().description("a" + marks + "b").description());
         }
 
         @Test

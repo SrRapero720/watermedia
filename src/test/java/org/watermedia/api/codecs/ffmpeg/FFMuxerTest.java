@@ -7,21 +7,19 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.watermedia.WaterMedia;
 import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.Container;
 import org.watermedia.api.codecs.Encoder;
 import org.watermedia.api.codecs.Encoding;
 import org.watermedia.api.codecs.Frame;
-import org.watermedia.api.codecs.LegacyEncoder;
 import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.MediaMetadata;
 import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.codecs.Muxer;
 import org.watermedia.api.codecs.Packet;
 import org.watermedia.api.codecs.Samples;
-import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.PixelFormat;
@@ -31,9 +29,11 @@ import org.watermedia.natives.ffmpeg.global.avutil;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.MediaProbe;
+import org.watermedia.test.support.Recorded;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -41,9 +41,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -53,13 +55,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * Verifies {@link FFMuxer}: every format with its codecs, size, frames and length read back, the same packets the encoder of today
- * writes, a file that only appears finished, stream targets, tags and side data, encoders on their own threads, tracks copied packet
+ * Verifies {@link FFMuxer}: every format with its codecs, size, frames and length read back, the recorded packets of every encoder, a file that only appears finished, stream targets, tags and side data, encoders on their own threads, tracks copied packet
  * by packet across formats, and packets made by hand whose pictures come out of order.
  */
 @DisplayName("FFMuxer")
 public class FFMuxerTest {
     private static final int WIDTH = 128, HEIGHT = 96, FPS = 30, RATE_HZ = 48_000, SECONDS = 1;
+    private static final AtomicBoolean CONFIGLESS = new AtomicBoolean(); // THE REGISTRY LIVES AS LONG AS THE JVM
 
     @TempDir Path directory;
 
@@ -79,7 +81,7 @@ public class FFMuxerTest {
             final double value = 0.25 * Math.sin(2 * Math.PI * 440 * (start + s) / rate);
             for (int c = 0; c < channels; c++) if (type == SampleType.FLT) pcm.putFloat((float) value); else pcm.putShort((short) (value * Short.MAX_VALUE));
         }
-        return Samples.of(pcm.flip(), type, channels, rate);
+        return Samples.of(pcm.flip(), type, rate, channels);
     }
 
     // FEEDS SECONDS OF A MOVING GRADIENT AND A 440 HZ TONE, INTERLEAVING THE SOUND AFTER EVERY FRAME LIKE A CAPTURE WOULD
@@ -160,22 +162,32 @@ public class FFMuxerTest {
         }
 
         @ParameterizedTest(name = "{displayName}: {0} in {1}")
-        @DisplayName("The packets are the ones the encoder of today writes, byte by byte")
-        @CsvSource({ "VP9, WEBM", "H264, MP4", "HEVC, MP4", "AV1, MP4" })
-        void sameAsToday(final VideoCodec codec, final Container container) throws IOException {
-            assumeTrue(FFCodecs.encodes(codec.name()), "No " + codec + " encoder");
-            final Path old = directory.resolve("old.bin"), file = directory.resolve("new.bin");
-            try (final LegacyEncoder encoder = CodecsAPI.encoder(container, old, new LegacyEncoder.Video(codec, WIDTH, HEIGHT, PixelFormat.BGRA, FPS), null);
-                 final FFMuxer muxer = new FFMuxer(new Muldex(container.name(), codec.name()), file, null)) {
-                muxer.video(WIDTH, HEIGHT, FPS);
-                for (int f = 0; f < FPS; f++) {
-                    encoder.video(gradient(WIDTH, HEIGHT, 4, f), f * 1_000_000L / FPS);
-                    muxer.frame(Frame.of(gradient(WIDTH, HEIGHT, 4, f), WIDTH, HEIGHT, PixelFormat.BGRA));
+        @DisplayName("The defaults of every encoder give the recorded packets, keyframes and size")
+        @ValueSource(strings = { Codec.VP9, Codec.H264, Codec.HEVC, Codec.AV1 })
+        void sameAsRecorded(final String codec) throws IOException {
+            assumeTrue(FFCodecs.encodes(codec), "No " + codec + " encoder");
+            final Path file = directory.resolve("new.bin");
+            try (final FFMuxer muxer = new FFMuxer(codec.equals(Codec.VP9) ? Muldex.WEBM : Muldex.MP4, file, null)) {
+                muxer.video(WIDTH, HEIGHT, FPS, codec);
+                for (int f = 0; f < FPS; f++) muxer.frame(Frame.of(gradient(WIDTH, HEIGHT, 4, f), WIDTH, HEIGHT, PixelFormat.BGRA));
+            }
+            final List<Integer> keys = new ArrayList<>();
+            int count = 0, bytes = 0;
+            String options = null; // SOME ENCODERS WRITE THEIR SETTINGS IN THE FIRST PACKET
+            try (final FFDemuxer demuxer = new FFDemuxer(FFSource.open(file, null))) {
+                for (Packet packet; (packet = demuxer.packet()) != null; packet.close(), count++) {
+                    final String data = StandardCharsets.ISO_8859_1.decode(packet.data()).toString();
+                    if (packet.key()) keys.add(count);
+                    bytes += data.length();
+                    if (count == 0 && data.contains("options: ")) options = data.substring(data.indexOf("options: "), data.indexOf('\0', data.indexOf("options: ")));
                 }
             }
-            final List<byte[]> expected = payloads(old, MediaType.VIDEO), found = payloads(file, MediaType.VIDEO);
-            assertEquals(expected.size(), found.size());
-            for (int i = 0; i < found.size(); i++) assertArrayEquals(expected.get(i), found.get(i), "packet " + i);
+            final List<String> recorded = new Recorded("ffmpeg.txt").of("encoded " + codec);
+            assertEquals(recorded.get(0), count + " packets, keys " + keys);
+            // AN ENCODER SPLITS ITS WORK BY THE CORES IT FINDS, SO THE BYTES THEMSELVES ARE NOT THE SAME EVERYWHERE
+            final int size = Integer.parseInt(recorded.get(1).split(" ")[0]);
+            assertEquals(size, bytes, size / 20.0, "bytes");
+            if (recorded.size() > 2) assertEquals(recorded.get(2), options);
         }
 
         @Test
@@ -283,6 +295,23 @@ public class FFMuxerTest {
         }
 
         @Test
+        @DisplayName("A root is no target, and a header that fails on its second track leaves no file")
+        void broken() throws IOException {
+            assumeTrue(FFCodecs.encodes(Codec.VP9));
+            assertThrows(IllegalArgumentException.class, () -> new FFMuxer(Muldex.MKV, directory.getRoot(), null));
+            if (CONFIGLESS.compareAndSet(false, true)) CodecsAPI.register(Codec.VORBIS, MediaType.AUDIO, null, ConfigLess.class);
+            final FFMuxer muxer = new FFMuxer(Muldex.MKV, directory.resolve("broken.mkv"), null);
+            muxer.video(WIDTH, HEIGHT, FPS, Codec.VP9);
+            muxer.audio(RATE_HZ, 2, Codec.VORBIS); // NO CONFIG, WHICH ONLY THE HEADER FINDS OUT
+            assertThrows(IllegalArgumentException.class, () -> { for (int f = 0; f < 90; f++) muxer.frame(Frame.of(gradient(WIDTH, HEIGHT, 4, f), WIDTH, HEIGHT, PixelFormat.BGRA)); });
+            muxer.abort();
+            final Field context = assertDoesNotThrow(() -> FFMuxer.class.getDeclaredField("context"));
+            context.setAccessible(true);
+            assertNull(assertDoesNotThrow(() -> context.get(muxer)), "the native context is freed");
+            assertOnly();
+        }
+
+        @Test
         @DisplayName("A stream gets the whole file at the end and is closed, also after an abort or a refused muxer")
         void stream() throws IOException {
             assumeTrue(FFCodecs.encodes(Codec.VP9));
@@ -378,6 +407,28 @@ public class FFMuxerTest {
             }
         }
 
+        @Test
+        @DisplayName("Pictures that only start to come out of order later, or one without a time between them, keep every time and their order")
+        void lateReorder() throws IOException {
+            assumeTrue(FFCodecs.encodes(Codec.VP9));
+            // THE PAYLOAD IS THE NUMBER OF THE PACKET. FIFTY IN ORDER, THEN GROUPS OF I B B, AND NUMBER 60 STATES NO TIME
+            final MediaInfo.Track plain = MediaInfo.Track.video(0, Codec.VP9, 64, 64, 30f);
+            final Path file = directory.resolve("late.mkv");
+            final List<Long> times = new ArrayList<>();
+            for (int i = 0; i < 95; i++) times.add(i < 50 ? i * 40L : ((i - 50) / 3 * 3 + 50 + (i % 3 == 2 ? 2 : i % 3 == 0 ? 0 : 1)) * 40L);
+            try (final FFMuxer muxer = new FFMuxer(Muldex.MKV, file, null)) {
+                muxer.track(plain);
+                for (int i = 0; i < 95; i++) muxer.packet(new Packet(plain, ByteBuffer.wrap(new byte[] { (byte) 0x82, 0x49, (byte) 0x83, 0x42, (byte) i }), i == 60 ? Frame.NO_TIME : times.get(i), 40L, i % 10 == 0));
+            }
+            try (final FFDemuxer demuxer = new FFDemuxer(FFSource.open(file, null))) {
+                for (int i = 0; i < 95; i++) try (final Packet packet = demuxer.packet()) {
+                    assertNotNull(packet, "packet " + i);
+                    assertEquals(i, packet.data().get(4), "the order they were given in");
+                    if (i != 60) assertEquals(times.get(i), packet.timeMs(), "packet " + i + " shows when it said");
+                }
+            }
+        }
+
         @ParameterizedTest(name = "{displayName}: decode times stated {0}")
         @DisplayName("Packets made by hand whose pictures show out of order keep every time under a decode order that grows")
         @CsvSource({ "true", "false" })
@@ -413,6 +464,15 @@ public class FFMuxerTest {
                 assertNull(demuxer.packet());
             }
         }
+    }
+
+    /** An encoder that forgets the config of its codec. */
+    public static final class ConfigLess extends Encoder {
+        public ConfigLess(final MediaInfo.Track track, final Encoding encoding) { super(track, encoding); }
+
+        @Override public Packet packet() { return null; }
+        @Override public void samples(final Samples samples) {}
+        @Override public void close() {}
     }
 
     private static final class Sink extends ByteArrayOutputStream {

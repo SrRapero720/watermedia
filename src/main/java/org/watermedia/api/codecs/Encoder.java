@@ -17,7 +17,7 @@ public abstract class Encoder extends Codec {
 
     protected Encoder(final MediaInfo.Track track, final Encoding encoding) {
         super(track);
-        this.encoding = encoding == null ? Encoding.DEFAULT : encoding;
+        this.encoding = encoding == null ? Encoding.DEFAULT.repeat(0) : encoding.repeat() < 0 ? encoding.repeat(0) : encoding;
     }
 
     // PUBLIC API

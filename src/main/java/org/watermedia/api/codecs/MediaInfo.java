@@ -22,6 +22,7 @@ public record MediaInfo(Muldex muldex, long durationMs, List<Track> tracks, Medi
     public MediaInfo {
         if (muldex == null || tracks == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_MEDIAINFO_NULL) + "Failed to create the media info due to null format or tracks");
         durationMs = Math.max(0L, durationMs);
+        for (final Track track: tracks) if (track == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_MEDIAINFO_NULL_TRACK) + "Failed to create the media info due to a null track");
         tracks = List.copyOf(tracks);
         metadata = metadata == null ? MediaMetadata.EMPTY : metadata.frozen();
     }

@@ -6,22 +6,18 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.Codec;
+import org.watermedia.api.codecs.CodecException;
+import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.Encoding;
 import org.watermedia.api.codecs.Frame;
 import org.watermedia.api.codecs.IFrame;
+import org.watermedia.api.codecs.ImageData;
 import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.MediaMetadata;
 import org.watermedia.api.codecs.Packet;
 import org.watermedia.api.codecs.Resampler;
-import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.UnsupportedFormatException;
-import org.watermedia.api.util.Colorimetry;
-import org.watermedia.api.codecs.Container;
-import org.watermedia.api.codecs.LegacyEncoder;
-import org.watermedia.api.codecs.LegacyImageData;
-import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.codecs.common.png.ACTL;
 import org.watermedia.api.codecs.common.png.FCTL;
 import org.watermedia.api.codecs.common.png.FDAT;
@@ -30,19 +26,26 @@ import org.watermedia.api.codecs.common.png.IEND;
 import org.watermedia.api.codecs.common.png.IHDR;
 import org.watermedia.api.codecs.common.png.ITXT;
 import org.watermedia.api.codecs.common.png.PngChunk;
+import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.test.support.ImageBytes;
+import org.watermedia.test.support.PictureReader;
+import org.watermedia.test.support.Recorded;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.lang.reflect.Constructor;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.zip.Deflater;
+import java.util.zip.DeflaterOutputStream;
 import java.util.zip.InflaterInputStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -57,29 +60,39 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Verifies the house-made PNG writer by decoding what it writes: still pictures in every accepted layout,
  * adaptive filtering, APNG animations with cropped frames, sequenced chunks, exact timing, play counts and the default
- * image a decoder without APNG support shows, the same bytes as the encoder it replaces, metadata, conversions and the
+ * image a decoder without APNG support shows, the same file as recorded, metadata, conversions and the
  * contract of {@link PngEncoder} and {@link PngMuxer}.
  */
 @DisplayName("PNG writer")
 public class PngWriterTest {
+    private static final Recorded RECORDED = new Recorded("png-writer.txt");
     private static final int FPS = 30;
 
     // UTILITY
-    // ENCODES THE FRAMES AT THEIR TIMES, OR ONE AFTER ANOTHER WITHOUT THEM, AND MATCHES THE FILE BYTE FOR BYTE WITH THE OLD ENCODER
+    // ENCODES THE FRAMES AT THEIR TIMES, OR ONE AFTER ANOTHER WITHOUT THEM, AND COMPARES THE FILE WITH THE RECORDED ONE
     private static byte[] encode(final int width, final int height, final PixelFormat format, final int repeat, final long[] timesMs, final byte[]... frames) throws IOException {
         return encode(width, height, FPS, format, repeat, timesMs, frames);
     }
 
     private static byte[] encode(final int width, final int height, final int fps, final PixelFormat format, final int repeat, final long[] timesMs, final byte[]... frames) throws IOException {
-        final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        final LegacyEncoder.Video video = new LegacyEncoder.Video(VideoCodec.PNG, width, height, format, fps, LegacyEncoder.DEFAULT_QUALITY, repeat);
-        try (final LegacyEncoder encoder = CodecsAPI.encoder(Container.PNG, out, video, null)) {
-            for (int f = 0; f < frames.length; f++) encoder.video(ByteBuffer.wrap(frames[f]), timesMs == null ? Math.round(f * 1_000_000.0 / fps) : timesMs[f] * 1_000L);
-        }
         final Frame[] pictures = new Frame[frames.length];
         for (int f = 0; f < frames.length; f++) pictures[f] = timesMs == null ? Frame.of(ByteBuffer.wrap(frames[f]), width, height, format) : at(frames[f], width, height, format, timesMs[f], 0L);
         final byte[] png = write(width, height, fps, Encoding.DEFAULT.repeat(repeat), pictures);
-        assertArrayEquals(out.toByteArray(), png, "both routes write the same file");
+        // THE PICTURES INFLATED, SINCE ANOTHER ZLIB COMPRESSES THE SAME ROWS INTO OTHER BYTES
+        final List<String> chunks = new ArrayList<>();
+        final ByteArrayOutputStream data = new ByteArrayOutputStream();
+        for (final PngChunk chunk: chunks(png)) {
+            final boolean later = chunk.type() == FDAT.SIGNATURE;
+            if (later || chunk.type() == IDAT.SIGNATURE) {
+                data.write(chunk.data(), later ? 4 : 0, chunk.data().length - (later ? 4 : 0));
+                continue;
+            }
+            if (data.size() > 0) chunks.add("pixels " + Recorded.hash(ByteBuffer.wrap(new InflaterInputStream(new ByteArrayInputStream(data.toByteArray())).readAllBytes())));
+            data.reset();
+            chunks.add(chunk.typeName() + " " + Recorded.hash(ByteBuffer.wrap(chunk.data())));
+        }
+        RECORDED.same(width + "x" + height + " " + fps + " fps " + format + " plays " + repeat + " times " + Arrays.toString(timesMs) + " pixels " + Recorded.hash(Arrays.stream(frames).map(ByteBuffer::wrap).map(Recorded::hash).toList()),
+                List.of(chunks.size() + " parts " + Recorded.hash(chunks)));
         return png;
     }
 
@@ -102,17 +115,17 @@ public class PngWriterTest {
     }
 
     // DECODES IN THE LAYOUT CLOSEST TO format AND MATCHES EVERY FRAME BYTE FOR BYTE; RGB COMES BACK AS OPAQUE RGBA
-    private static LegacyImageData assertFrames(final byte[] png, final PixelFormat format, final byte[]... frames) throws IOException {
-        final LegacyImageData image = LegacyImageData.decode(png, format == PixelFormat.RGB ? PixelFormat.RGBA : format);
-        assertEquals(frames.length, image.frames().length, "frame count");
+    private static ImageData assertFrames(final byte[] png, final PixelFormat format, final byte[]... frames) throws IOException {
+        final ImageData image = CodecsAPI.decode(png, format == PixelFormat.RGB ? PixelFormat.RGBA : format);
+        assertEquals(frames.length, image.frames().size(), "frame count");
         for (int f = 0; f < frames.length; f++) {
             final byte[] expected = format == PixelFormat.RGB ? new byte[frames[f].length / 3 * 4] : frames[f];
             if (format == PixelFormat.RGB) for (int i = 0, o = 0; i < frames[f].length; i += 3, o += 4) {
                 System.arraycopy(frames[f], i, expected, o, 3);
                 expected[o + 3] = (byte) 0xFF;
             }
-            final byte[] actual = new byte[image.frames()[f].remaining()];
-            image.frames()[f].duplicate().get(actual);
+            final byte[] actual = new byte[image.frames().get(f).pixels().remaining()];
+            image.frames().get(f).pixels().duplicate().get(actual);
             assertArrayEquals(expected, actual, "frame " + f);
         }
         return image;
@@ -211,8 +224,8 @@ public class PngWriterTest {
                 assertTrue(chunk.type() == IHDR.SIGNATURE || chunk.type() == IDAT.SIGNATURE || chunk.type() == IEND.SIGNATURE, "a still picture has no " + chunk.typeName());
             assertEquals(IEND.SIGNATURE, chunks.get(chunks.size() - 1).type(), "IEND comes last");
 
-            final LegacyImageData image = assertFrames(png, format, frame);
-            assertArrayEquals(new long[] { 0L }, image.delays(), "a still picture has no delay");
+            final ImageData image = assertFrames(png, format, frame);
+            assertArrayEquals(new long[] { 0L }, PictureReader.delays(image), "a still picture has no delay");
             assertEquals(1, image.repeat(), "a still picture plays once");
         }
 
@@ -276,14 +289,14 @@ public class PngWriterTest {
             assertRegion(controls.get(4), 47, 31, 1, 1);
             assertRegion(controls.get(5), 0, 0, 48, 32);
 
-            final LegacyImageData image = assertFrames(png, format, first, moved, moved, fresh, corner, spread);
+            final ImageData image = assertFrames(png, format, first, moved, moved, fresh, corner, spread);
             final long totalUs = timesMs[5] * 1_000L + 1_000_000L / FPS;
             for (int f = 0; f < timesMs.length; f++) {
                 final long durationUs = (f + 1 < timesMs.length ? timesMs[f + 1] * 1_000L : totalUs) - timesMs[f] * 1_000L;
-                assertTrue(Math.abs(image.delays()[f] * 1_000L - durationUs) < 1_000L, "frame " + f + " lasts " + image.delays()[f] + " ms for " + durationUs + " us");
+                assertTrue(Math.abs(PictureReader.delays(image)[f] * 1_000L - durationUs) < 1_000L, "frame " + f + " lasts " + PictureReader.delays(image)[f] + " ms for " + durationUs + " us");
             }
-            assertEquals(Math.floorDiv(totalUs + 500L, 1_000L), image.duration(), "the rounding never drifts the animation length");
-            assertEquals(LegacyImageData.REPEAT_FOREVER, image.repeat(), "repeat 0 plays forever");
+            assertEquals(Math.floorDiv(totalUs + 500L, 1_000L), image.durationMs(), "the rounding never drifts the animation length");
+            assertEquals(ImageData.REPEAT_FOREVER, image.repeat(), "repeat 0 plays forever");
         }
 
         @ParameterizedTest(name = "{0} plays")
@@ -292,7 +305,7 @@ public class PngWriterTest {
         void repeat(final int plays) throws IOException {
             final byte[] png = encode(8, 8, PixelFormat.RGBA, plays, new long[] { 0L, 100L }, picture(8, 8, 4, 1), picture(8, 8, 4, 2));
             assertEquals(plays, ACTL.convert(chunks(png).get(1)).repeat(), "acTL counts the plays");
-            assertEquals(plays, LegacyImageData.decode(png).repeat(), "the decoder reads the plays back, 0 for forever");
+            assertEquals(plays, CodecsAPI.decode(png).repeat(), "the decoder reads the plays back, 0 for forever");
         }
 
         @Test
@@ -338,7 +351,7 @@ public class PngWriterTest {
             for (final FCTL control: controls) delays.add(List.of(control.delayNum() & 0xFFFF, control.delayDen() & 0xFFFF));
             // 70 s IN HUNDREDTHS AND 2000 s IN TENTHS FIT 16 BITS, WHERE MILLISECONDS WOULD NOT; THE LAST LASTS 1 / fps
             assertEquals(List.of(List.of(7_000, 100), List.of(20_000, 10), List.of(33, 1_000)), delays, "fcTL delays as numerator and denominator");
-            assertArrayEquals(new long[] { 70_000L, 2_000_000L, 33L }, LegacyImageData.decode(png).delays(), "delays in ms");
+            assertArrayEquals(new long[] { 70_000L, 2_000_000L, 33L }, PictureReader.delays(CodecsAPI.decode(png)), "delays in ms");
         }
 
         @ParameterizedTest(name = "{displayName}: {0}")
@@ -366,18 +379,18 @@ public class PngWriterTest {
         void untimed(final int fps) throws IOException {
             final byte[][] frames = new byte[fps * 2][];
             for (int f = 0; f < frames.length; f++) frames[f] = picture(4, 4, 4, f);
-            final LegacyImageData image = LegacyImageData.decode(encode(4, 4, fps, PixelFormat.RGBA, 0, null, frames));
+            final ImageData image = CodecsAPI.decode(encode(4, 4, fps, PixelFormat.RGBA, 0, null, frames));
             long sum = 0L;
             for (final FCTL control: controls(encode(4, 4, fps, PixelFormat.RGBA, 0, null, frames))) sum += control.delayNum() & 0xFFFF;
             assertEquals(2_000L, sum, 1L, "two seconds of pictures");
-            assertEquals(frames.length, image.frames().length, "frame count");
+            assertEquals(frames.length, image.frames().size(), "frame count");
         }
 
         @Test
         @DisplayName("The last picture lasts its own duration, and the others until the next one")
         void lastDuration() throws IOException {
             final byte[] png = write(4, 4, FPS, Encoding.DEFAULT, at(picture(4, 4, 4, 1), 4, 4, PixelFormat.RGBA, 0L, 900L), at(picture(4, 4, 4, 2), 4, 4, PixelFormat.RGBA, 40L, 250L));
-            assertArrayEquals(new long[] { 40L, 250L }, LegacyImageData.decode(png).delays(), "delays in ms");
+            assertArrayEquals(new long[] { 40L, 250L }, PictureReader.delays(CodecsAPI.decode(png)), "delays in ms");
         }
 
         @Test
@@ -438,7 +451,16 @@ public class PngWriterTest {
             try (final Resampler resampler = Resampler.frames(PixelFormat.GRAY)) { resampler.frame(color).pixels().get(reduced); }
             assertFrames(write(8, 8, FPS, Encoding.DEFAULT, gray, color), PixelFormat.GRAY, picture(8, 8, 1, 1), reduced);
             assertThrows(UnsupportedFormatException.class, () -> write(8, 8, FPS, Encoding.DEFAULT.lossless(true), gray, color), "lossless");
-            assertThrows(UnsupportedFormatException.class, () -> write(8, 8, FPS, Encoding.DEFAULT.alpha(true), gray, color), "alpha");
+        }
+
+        @ParameterizedTest(name = "{displayName}: {0}")
+        @EnumSource(value = PixelFormat.class, names = { "RGB", "GRAY" })
+        @DisplayName("Asking for transparency settles RGBA even when the first picture has none")
+        void alphaSettlesRgba(final PixelFormat format) throws IOException {
+            final Frame opaque = Frame.of(ByteBuffer.wrap(picture(8, 8, format.texelBytes(0, 8), 1)), 8, 8, format);
+            final byte[] first = new byte[256], second = picture(8, 8, 4, 2);
+            try (final Resampler resampler = Resampler.frames(PixelFormat.RGBA)) { resampler.frame(opaque).pixels().get(first); }
+            assertFrames(write(8, 8, FPS, Encoding.DEFAULT.lossless(true).alpha(true), opaque, Frame.of(ByteBuffer.wrap(second), 8, 8, PixelFormat.RGBA)), PixelFormat.RGBA, first, second);
         }
 
         @Test
@@ -478,7 +500,7 @@ public class PngWriterTest {
                 for (int f = 0; f < count; f++) pictures[f] = Frame.of(ByteBuffer.wrap(picture(8, 8, 4, f)), 8, 8, PixelFormat.RGBA);
                 final byte[] png = write(8, 8, FPS, Encoding.DEFAULT.metadata(metadata), pictures);
                 assertEquals(1L, chunks(png).stream().filter(chunk -> chunk.type() == ITXT.SIGNATURE).count(), "only one text is not Latin-1");
-                try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(png))) {
+                try (final PictureReader reader = PictureReader.open(ByteBuffer.wrap(png))) {
                     assertEquals(count, reader.frameCount(), "the pictures survive");
                     assertEquals("Canción", reader.metadata().title());
                     assertEquals(List.of("Ana", "水"), reader.metadata().authors());
@@ -538,12 +560,70 @@ public class PngWriterTest {
 
         @Test
         @DisplayName("A null stream and empty or oversized pictures are refused")
-        void refusedArguments() throws IOException {
+        void refusedArguments() {
             assertThrows(IllegalArgumentException.class, () -> new PngMuxer(null, null), "null stream");
             assertThrows(IllegalArgumentException.class, () -> new PngEncoder(MediaInfo.Track.video(0, Codec.PNG, 0, 4, FPS), null), "no width");
             assertThrows(IllegalArgumentException.class, () -> new PngEncoder(MediaInfo.Track.video(0, Codec.PNG, 4, -1, FPS), null), "negative height");
-            try (final PngEncoder encoder = new PngEncoder(MediaInfo.Track.video(0, Codec.PNG, 40_000, 40_000, FPS), null)) {
-                assertThrows(IllegalArgumentException.class, () -> encoder.frame(Frame.of(ByteBuffer.allocate(4), 1, 1, PixelFormat.RGBA)), "6 GB of pixels");
+            // THE READER REFUSES THEM TOO
+            assertThrows(IllegalArgumentException.class, () -> new PngEncoder(MediaInfo.Track.video(0, Codec.PNG, 16_385, 1, FPS), null), "a side over 16384");
+            assertThrows(IllegalArgumentException.class, () -> new PngEncoder(MediaInfo.Track.video(0, Codec.PNG, 8_193, 8_192, FPS), null), "over 64 megapixels");
+            assertDoesNotThrow(() -> new PngEncoder(MediaInfo.Track.video(0, Codec.PNG, 16_384, 1, FPS), null).close(), "a side of 16384");
+        }
+
+        @Test
+        @DisplayName("An animation takes the 4096 pictures its reader does and refuses the next one")
+        void frameLimit() throws IOException {
+            final IFrame[] pictures = new IFrame[4_097];
+            for (int i = 0; i < pictures.length; i++) pictures[i] = Frame.of(ByteBuffer.wrap(new byte[] { (byte) i }), 1, 1, PixelFormat.GRAY);
+            assertThrows(CodecException.class, () -> write(1, 1, FPS, Encoding.DEFAULT, pictures), "4097 pictures");
+            assertEquals(4_096, CodecsAPI.decode(ByteBuffer.wrap(write(1, 1, FPS, Encoding.DEFAULT, Arrays.copyOf(pictures, 4_096)))).frames().size());
+        }
+
+        @Test
+        @DisplayName("At most 512 MiB of compressed pictures are held")
+        void byteLimit() throws Exception {
+            // ONE ARRAY SHARED BY EVERY PICTURE, SO THE TEST ONLY TAKES ITS 64 MiB
+            final PngEncoder.Held large = new PngEncoder.Held(new byte[64 << 20], 0, 0, 1, 1, 0L, 0L), tiny = new PngEncoder.Held(new byte[1], 0, 0, 1, 1, 0L, 0L);
+            final Constructor<PngEncoder.Picture> packet = PngEncoder.Picture.class.getDeclaredConstructor(MediaInfo.Track.class, PngEncoder.Held.class, long.class, long.class, boolean.class, IHDR.class, short.class, short.class);
+            packet.setAccessible(true);
+            final MediaInfo.Track track = MediaInfo.Track.video(0, Codec.PNG, 1, 1, FPS);
+            final PngMuxer muxer = new PngMuxer(new ByteArrayOutputStream(), null);
+            for (int i = 0; i < 8; i++) muxer.write(0, packet.newInstance(track, large, i, 1L, i == 0, null, (short) 1, (short) 1_000));
+            final Packet over = packet.newInstance(track, tiny, 8L, 1L, false, null, (short) 1, (short) 1_000);
+            assertThrows(CodecException.class, () -> muxer.write(0, over), "one byte over");
+            muxer.abort();
+        }
+
+        @Test
+        @DisplayName("The effort picks the deflate level, and the default one keeps the bytes of the deflate default")
+        void effort() throws IOException {
+            final byte[] pixels = new byte[64 * 64 * 4];
+            final Random random = new Random(5L);
+            for (int i = 0; i < pixels.length; i++) pixels[i] = (byte) (i / 256 * 3 + random.nextInt(3));
+            final Frame frame = Frame.of(ByteBuffer.wrap(pixels), 64, 64, PixelFormat.RGBA);
+            for (final Encoding.Effort effort: Encoding.Effort.values()) {
+                final byte[] png = write(64, 64, FPS, Encoding.DEFAULT.effort(effort), frame);
+                assertFrames(png, PixelFormat.RGBA, pixels);
+                byte[] stream = null;
+                for (final PngChunk chunk: chunks(png)) if (chunk.type() == IDAT.SIGNATURE) stream = chunk.data();
+                final byte[] rows = new InflaterInputStream(new ByteArrayInputStream(stream)).readAllBytes();
+                final int level = switch (effort) {
+                    case ULTRAFAST -> 1;
+                    case SUPERFAST -> 3;
+                    case VERYFAST -> -1;
+                    case FASTER, FAST -> 7;
+                    case MEDIUM, SLOW -> 8;
+                    case SLOWER, VERYSLOW, PLACEBO -> 9;
+                };
+                final ByteArrayOutputStream expected = new ByteArrayOutputStream();
+                final Deflater deflater = new Deflater(level);
+                // ROW BY ROW, AS THE ENCODER FEEDS IT
+                try (final DeflaterOutputStream out = new DeflaterOutputStream(expected, deflater)) {
+                    for (int y = 0; y < 64; y++) out.write(rows, y * 257, 257);
+                } finally {
+                    deflater.end();
+                }
+                assertArrayEquals(expected.toByteArray(), stream, effort + " deflates at level " + level);
             }
         }
 
@@ -575,7 +655,7 @@ public class PngWriterTest {
             encoder.close();
             assertDoesNotThrow(encoder::close, "a second close does nothing");
             assertThrows(IllegalStateException.class, () -> encoder.frame(at(second, 8, 8, PixelFormat.RGBA, 300L, 0L)), "after closing");
-            assertArrayEquals(new long[] { 50L, 33L }, assertFrames(out.toByteArray(), PixelFormat.RGBA, first, second).delays(), "delays in ms");
+            assertArrayEquals(new long[] { 50L, 33L }, PictureReader.delays(assertFrames(out.toByteArray(), PixelFormat.RGBA, first, second)), "delays in ms");
         }
 
         @Test

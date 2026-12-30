@@ -6,28 +6,26 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.CodecException;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.Encoding;
 import org.watermedia.api.codecs.Frame;
 import org.watermedia.api.codecs.IFrame;
+import org.watermedia.api.codecs.ImageData;
 import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.MediaMetadata;
 import org.watermedia.api.codecs.Packet;
 import org.watermedia.api.codecs.Resampler;
-import org.watermedia.api.codecs.ImageReader;
 import org.watermedia.api.codecs.UnsupportedFormatException;
-import org.watermedia.api.util.Colorimetry;
-import org.watermedia.api.codecs.Container;
-import org.watermedia.api.codecs.LegacyEncoder;
-import org.watermedia.api.codecs.LegacyImageData;
-import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.codecs.common.gif.ColorTable;
 import org.watermedia.api.codecs.common.gif.GraphicExtension;
 import org.watermedia.api.codecs.common.gif.ImageDescriptor;
 import org.watermedia.api.codecs.common.gif.ScreenDescriptor;
+import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.PixelFormat;
+import org.watermedia.test.support.PictureReader;
+import org.watermedia.test.support.Recorded;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -53,30 +51,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Verifies the house-made GIF writer by decoding what it writes: exact palettes in every accepted layout, one-bit
  * transparency including pixels that turn transparent, quantized gradients with and without dithering, delays, loop
- * counts, cropped frames, the same bytes as the encoder it replaces, metadata, conversions and the contract of
+ * counts, cropped frames, the same file as recorded, metadata, conversions and the contract of
  * {@link GifEncoder} and {@link GifMuxer}.
  */
 @DisplayName("GIF writer")
 public class GifWriterTest {
+    private static final Recorded RECORDED = new Recorded("gif-writer.txt");
     private static final int FPS = 25;
     private static final long FRAME_MS = 1_000L / FPS;
 
     // UTILITY
-    // ENCODES THE FRAMES AT THEIR TIMES, OR ONE AFTER ANOTHER WITHOUT THEM, AND MATCHES THE FILE BYTE FOR BYTE WITH THE OLD ENCODER
+    // ENCODES THE FRAMES AT THEIR TIMES, OR ONE AFTER ANOTHER WITHOUT THEM, AND COMPARES THE FILE WITH THE RECORDED ONE
     private static byte[] encode(final int width, final int height, final PixelFormat format, final int quality, final int repeat, final long[] timesMs, final byte[]... frames) throws IOException {
         return encode(width, height, FPS, format, quality, repeat, timesMs, frames);
     }
 
     private static byte[] encode(final int width, final int height, final int fps, final PixelFormat format, final int quality, final int repeat, final long[] timesMs, final byte[]... frames) throws IOException {
-        final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        final LegacyEncoder.Video video = new LegacyEncoder.Video(VideoCodec.GIF, width, height, format, fps, quality, repeat);
-        try (final LegacyEncoder encoder = CodecsAPI.encoder(Container.GIF, out, video, null)) {
-            for (int f = 0; f < frames.length; f++) encoder.video(ByteBuffer.wrap(frames[f]), timesMs == null ? Math.round(f * 1_000_000.0 / fps) : timesMs[f] * 1_000L);
-        }
         final Frame[] pictures = new Frame[frames.length];
         for (int f = 0; f < frames.length; f++) pictures[f] = timesMs == null ? Frame.of(ByteBuffer.wrap(frames[f]), width, height, format) : at(frames[f], width, height, format, timesMs[f], 0L);
         final byte[] gif = write(width, height, fps, Encoding.DEFAULT.quality(quality).repeat(repeat), pictures);
-        assertArrayEquals(out.toByteArray(), gif, "both routes write the same file");
+        RECORDED.same(width + "x" + height + " " + fps + " fps " + format + " quality " + quality + " plays " + repeat + " times " + Arrays.toString(timesMs) + " pixels " + Recorded.hash(Arrays.stream(frames).map(ByteBuffer::wrap).map(Recorded::hash).toList()),
+                List.of(gif.length + " bytes " + Recorded.hash(ByteBuffer.wrap(gif))));
         return gif;
     }
 
@@ -100,9 +95,9 @@ public class GifWriterTest {
     }
 
     // DECODES THE GIF AND MATCHES EVERY COMPOSED FRAME AGAINST ITS SOURCE, THRESHOLDED TO ONE-BIT ALPHA
-    private static LegacyImageData assertComposition(final byte[] gif, final PixelFormat format, final byte[]... frames) throws IOException {
-        final LegacyImageData image = LegacyImageData.decode(gif);
-        assertEquals(frames.length, image.frames().length, "frame count");
+    private static ImageData assertComposition(final byte[] gif, final PixelFormat format, final byte[]... frames) throws IOException {
+        final ImageData image = CodecsAPI.decode(gif);
+        assertEquals(frames.length, image.frames().size(), "frame count");
         for (int f = 0; f < frames.length; f++) assertArrayEquals(argb(frames[f], format), pixels(image, f), "frame " + f);
         return image;
     }
@@ -173,9 +168,9 @@ public class GifWriterTest {
     }
 
     // DECODED BGRA READ AS LITTLE-ENDIAN INTS, WHICH IS ARGB
-    private static int[] pixels(final LegacyImageData image, final int frame) {
+    private static int[] pixels(final ImageData image, final int frame) {
         final int[] pixels = new int[image.width() * image.height()];
-        image.frames()[frame].duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(pixels);
+        image.frames().get(frame).pixels().duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(pixels);
         return pixels;
     }
 
@@ -296,7 +291,7 @@ public class GifWriterTest {
                 frame[i * 4 + 2] = (byte) (i * 7);
                 frame[i * 4 + 3] = (byte) alphas[i % alphas.length];
             }
-            final int[] decoded = pixels(LegacyImageData.decode(encode(4, 4, PixelFormat.RGBA, Encoding.DEFAULT_QUALITY, 0, steps(1), frame)), 0);
+            final int[] decoded = pixels(CodecsAPI.decode(encode(4, 4, PixelFormat.RGBA, Encoding.DEFAULT_QUALITY, 0, steps(1), frame)), 0);
             for (int i = 0; i < 16; i++) {
                 final int expected = alphas[i % alphas.length] < 128 ? 0 : 0xFF000000 | (i * 16) << 16 | (255 - i * 16) << 8 | i * 7;
                 assertEquals(expected, decoded[i], "pixel " + i);
@@ -371,8 +366,8 @@ public class GifWriterTest {
             final ImageDescriptor window = images.get(1).descriptor();
             assertArrayEquals(new int[] { 48, 56, 40, 30 }, new int[] { window.left(), window.top(), window.width(), window.height() }, "only the shifted window is quantized again");
 
-            final LegacyImageData flatImage = LegacyImageData.decode(plain);
-            final LegacyImageData noisyImage = LegacyImageData.decode(dithered);
+            final ImageData flatImage = CodecsAPI.decode(plain);
+            final ImageData noisyImage = CodecsAPI.decode(dithered);
             for (int f = 0; f < frames.length; f++) {
                 final int[] expected = argb(frames[f], PixelFormat.RGB);
                 final double[] flat = error(expected, pixels(flatImage, f), 128);
@@ -397,7 +392,7 @@ public class GifWriterTest {
                 frame[i * 4 + 2] = (byte) (i % 256);
                 frame[i * 4 + 3] = (byte) (i < 256 ? 255 : 0);
             }
-            final int[] decoded = pixels(LegacyImageData.decode(encode(32, 16, PixelFormat.RGBA, 0, 0, steps(1), frame)), 0);
+            final int[] decoded = pixels(CodecsAPI.decode(encode(32, 16, PixelFormat.RGBA, 0, 0, steps(1), frame)), 0);
             for (int i = 0; i < 32 * 16; i++) {
                 if (i >= 256) {
                     assertEquals(0, decoded[i], "pixel " + i + " stays transparent");
@@ -418,18 +413,18 @@ public class GifWriterTest {
         void carriedRemainder() throws IOException {
             final byte[][] frames = new byte[31][];
             for (int f = 0; f < frames.length; f++) frames[f] = picture(8, 8, PixelFormat.RGB, f);
-            final LegacyImageData image = LegacyImageData.decode(encode(8, 8, 30, PixelFormat.RGB, Encoding.DEFAULT_QUALITY, 0, null, frames));
-            for (final long delay: image.delays()) assertTrue(delay == 30L || delay == 40L, "delay " + delay);
+            final ImageData image = CodecsAPI.decode(encode(8, 8, 30, PixelFormat.RGB, Encoding.DEFAULT_QUALITY, 0, null, frames));
+            for (final long delay: PictureReader.delays(image)) assertTrue(delay == 30L || delay == 40L, "delay " + delay);
             // 31 FRAMES OF 1/30 S, THE LAST ONE LASTING 1 / fps AS WELL
-            assertTrue(Math.abs(image.duration() - 31_000L / 30) <= 5L, "duration " + image.duration());
+            assertTrue(Math.abs(image.durationMs() - 31_000L / 30) <= 5L, "duration " + image.durationMs());
         }
 
         @Test
         @DisplayName("Frames shorter than 20 ms play 20 ms, not the 100 ms readers give to 0 and 1 cs, and the last lasts 1 / fps")
         void shortFrames() throws IOException {
             final byte[][] frames = { picture(8, 8, PixelFormat.RGB, 0), picture(8, 8, PixelFormat.RGB, 1), picture(8, 8, PixelFormat.RGB, 2) };
-            final LegacyImageData image = LegacyImageData.decode(encode(8, 8, PixelFormat.RGB, Encoding.DEFAULT_QUALITY, 0, new long[] { 0L, 4L, 8L }, frames));
-            assertArrayEquals(new long[] { 20L, 20L, 1_000L / FPS }, image.delays(), "delays in ms");
+            final ImageData image = CodecsAPI.decode(encode(8, 8, PixelFormat.RGB, Encoding.DEFAULT_QUALITY, 0, new long[] { 0L, 4L, 8L }, frames));
+            assertArrayEquals(new long[] { 20L, 20L, 1_000L / FPS }, PictureReader.delays(image), "delays in ms");
         }
 
         @ParameterizedTest(name = "repeat {0}")
@@ -438,11 +433,11 @@ public class GifWriterTest {
         void repeat(final int repeat) throws IOException {
             final byte[][] frames = { picture(8, 8, PixelFormat.GRAY, 0), picture(8, 8, PixelFormat.GRAY, 1) };
             final byte[] gif = encode(8, 8, PixelFormat.GRAY, Encoding.DEFAULT_QUALITY, repeat, steps(2), frames);
-            try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(gif))) {
+            try (final PictureReader reader = PictureReader.open(ByteBuffer.wrap(gif))) {
                 assertEquals(repeat, reader.repeat(), "the play count reads back");
                 // NETSCAPE STORES THE LOOPS AFTER THE FIRST PLAY, 0 STILL MEANING FOREVER
-                if (repeat == 1) assertNull(reader.metadata().value(CodecsAPI.METAKEY_LOOP_COUNT), "a single play writes no NETSCAPE loop");
-                else assertEquals(Math.max(0, repeat - 1), reader.metadata().value(CodecsAPI.METAKEY_LOOP_COUNT), "the NETSCAPE loop counts the plays after the first");
+                if (repeat == 1) assertNull(reader.metadata().value(MediaMetadata.METAKEY_LOOP_COUNT), "a single play writes no NETSCAPE loop");
+                else assertEquals(Math.max(0, repeat - 1), reader.metadata().value(MediaMetadata.METAKEY_LOOP_COUNT), "the NETSCAPE loop counts the plays after the first");
             }
         }
 
@@ -450,9 +445,9 @@ public class GifWriterTest {
         @DisplayName("A single frame is a still image without a loop or a delay")
         void still() throws IOException {
             final byte[] gif = encode(8, 8, PixelFormat.GRAY, Encoding.DEFAULT_QUALITY, 0, steps(1), picture(8, 8, PixelFormat.GRAY, 0));
-            try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(gif))) {
+            try (final PictureReader reader = PictureReader.open(ByteBuffer.wrap(gif))) {
                 assertEquals(1, reader.repeat(), "a still image plays once");
-                assertNull(reader.metadata().value(CodecsAPI.METAKEY_LOOP_COUNT), "a still image writes no NETSCAPE loop");
+                assertNull(reader.metadata().value(MediaMetadata.METAKEY_LOOP_COUNT), "a still image writes no NETSCAPE loop");
             }
             assertEquals(0, images(gif).get(0).control().delayTime(), "a still image has no delay");
         }
@@ -535,7 +530,7 @@ public class GifWriterTest {
         @DisplayName("The last picture lasts its own duration, and the others until the next one")
         void lastDuration() throws IOException {
             final byte[] gif = write(8, 8, FPS, Encoding.DEFAULT, at(picture(8, 8, PixelFormat.RGB, 0), 8, 8, PixelFormat.RGB, 0L, 900L), at(picture(8, 8, PixelFormat.RGB, 1), 8, 8, PixelFormat.RGB, 60L, 250L));
-            assertArrayEquals(new long[] { 60L, 250L }, LegacyImageData.decode(gif).delays(), "delays in ms");
+            assertArrayEquals(new long[] { 60L, 250L }, PictureReader.delays(CodecsAPI.decode(gif)), "delays in ms");
         }
 
         @Test
@@ -561,7 +556,7 @@ public class GifWriterTest {
             }
             muxer.finish();
             assertEquals(5, shared.position(), "the buffer stays where it was");
-            final LegacyImageData image = LegacyImageData.decode(out.toByteArray());
+            final ImageData image = CodecsAPI.decode(out.toByteArray());
             assertArrayEquals(argb(rgba, PixelFormat.RGBA), pixels(image, 0), "RGBA outside RAM");
             assertArrayEquals(argb(rgb, PixelFormat.RGB), pixels(image, 1), "RGB");
             assertArrayEquals(argb(gray, PixelFormat.GRAY), pixels(image, 2), "GRAY");
@@ -583,7 +578,7 @@ public class GifWriterTest {
                 final Frame[] pictures = new Frame[count];
                 for (int f = 0; f < count; f++) pictures[f] = Frame.of(ByteBuffer.wrap(picture(8, 8, PixelFormat.RGB, f)), 8, 8, PixelFormat.RGB);
                 final byte[] gif = write(8, 8, FPS, Encoding.DEFAULT.metadata(metadata).repeat(3), pictures);
-                try (final ImageReader reader = CodecsAPI.reader(ByteBuffer.wrap(gif))) {
+                try (final PictureReader reader = PictureReader.open(ByteBuffer.wrap(gif))) {
                     assertEquals(count, reader.frameCount(), "the pictures survive");
                     assertEquals(count == 1 ? 1 : 3, reader.repeat(), "and the plays");
                     assertEquals(List.of("Title: Canción", "Author: Ana", "Author: Luis", "Description: Two\nlines", "Copyright: © 2026", "Creation Time: 2026-12-30", "Software: WaterMedia", comment, "second"), reader.metadata().comments());
@@ -604,15 +599,24 @@ public class GifWriterTest {
     class Contract {
 
         @Test
-        @DisplayName("Sides above 65535 pixels, empty ones and more than 65536 plays are refused")
+        @DisplayName("Sizes over the limits of the reader, empty ones and more than 65536 plays are refused")
         void refusedSize() {
-            assertThrows(IllegalArgumentException.class, () -> encoder(65_536, 1, Encoding.DEFAULT), "a width of 65536 is refused");
-            assertThrows(IllegalArgumentException.class, () -> encoder(1, 65_536, Encoding.DEFAULT), "a height of 65536 is refused");
-            assertThrows(IllegalArgumentException.class, () -> encoder(65_535, 65_535, Encoding.DEFAULT), "4 Gpixels are refused");
+            assertThrows(IllegalArgumentException.class, () -> encoder(16_385, 1, Encoding.DEFAULT), "a width of 16385 is refused");
+            assertThrows(IllegalArgumentException.class, () -> encoder(1, 16_385, Encoding.DEFAULT), "a height of 16385 is refused");
+            assertThrows(IllegalArgumentException.class, () -> encoder(8_193, 8_192, Encoding.DEFAULT), "over 64 megapixels is refused");
             assertThrows(IllegalArgumentException.class, () -> encoder(0, 8, Encoding.DEFAULT), "no width is refused");
             assertThrows(IllegalArgumentException.class, () -> encoder(8, 8, Encoding.DEFAULT.repeat(65_537)), "65537 plays are refused");
             assertThrows(IllegalArgumentException.class, () -> new GifMuxer(null, null), "a null stream is refused");
-            assertDoesNotThrow(() -> encoder(65_535, 1, Encoding.DEFAULT.repeat(65_536)), "a side of 65535 is taken");
+            assertDoesNotThrow(() -> encoder(16_384, 1, Encoding.DEFAULT.repeat(65_536)), "a side of 16384 is taken");
+        }
+
+        @Test
+        @DisplayName("An animation takes the 4096 pictures its reader does and refuses the next one")
+        void frameLimit() throws IOException {
+            final IFrame[] pictures = new IFrame[4_097];
+            for (int i = 0; i < pictures.length; i++) pictures[i] = Frame.of(ByteBuffer.wrap(new byte[] { (byte) i }), 1, 1, PixelFormat.GRAY);
+            assertThrows(CodecException.class, () -> write(1, 1, FPS, Encoding.DEFAULT, pictures), "4097 pictures");
+            assertEquals(4_096, CodecsAPI.decode(ByteBuffer.wrap(write(1, 1, FPS, Encoding.DEFAULT, Arrays.copyOf(pictures, 4_096)))).frames().size());
         }
 
         @Test
@@ -671,7 +675,7 @@ public class GifWriterTest {
             encoder.close();
             assertDoesNotThrow(encoder::close, "a second close does nothing");
             assertThrows(IllegalStateException.class, () -> encoder.frame(at(second, 8, 8, PixelFormat.RGB, 300L, 0L)), "after closing");
-            assertArrayEquals(new long[] { 50L, 40L }, assertComposition(out.toByteArray(), PixelFormat.RGB, first, second).delays(), "delays in ms");
+            assertArrayEquals(new long[] { 50L, 40L }, PictureReader.delays(assertComposition(out.toByteArray(), PixelFormat.RGB, first, second)), "delays in ms");
         }
 
         private static GifEncoder encoder(final int width, final int height, final Encoding encoding) throws IOException {

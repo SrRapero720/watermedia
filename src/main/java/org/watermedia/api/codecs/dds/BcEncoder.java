@@ -132,7 +132,8 @@ public final class BcEncoder extends Encoder {
             for (int i = 0; i < colors.limit() && !alpha; i++) alpha = colors.get(i) >>> 24 != 0xFF;
         }
         final int rows = this.height / 4;
-        if (this.slices == null) this.compress(new Slice(0, rows, alpha));
+        // WORK OF THE LOWEST PRIORITY STAYS ON ITS OWN THREAD, AS THE SHARED ONES DECODE WHAT PLAYS
+        if (this.slices == null || Thread.currentThread().getPriority() == Thread.MIN_PRIORITY) this.compress(new Slice(0, rows, alpha));
         else {
             for (int i = 0; i < SLICES; i++) this.slices.offer(new Slice(rows * i / SLICES, rows * (i + 1) / SLICES, alpha));
             while (this.slices.pending()) this.slices.take();

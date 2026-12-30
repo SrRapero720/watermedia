@@ -57,6 +57,9 @@ public final class FFEncoder extends Encoder {
     private static final int VIDEO_CLOCK_HZ = 90_000;   // MPEG CLOCK: EXACT FOR EVERY COMMON FRAME RATE
     private static final int GOP_SECONDS = 2;           // A KEYFRAME EVERY TWO SECONDS KEEPS SEEKING CHEAP
     private static final int PCM_CHUNK_SAMPLES = 1_024; // FRAME SIZE OF CODECS THAT TAKE ANY, SUCH AS PCM
+    private static final int MAX_SIDE = 65_535;         // THE LONGEST SIDE ANY OF THESE CODECS WRITES
+    private static final int MAX_SILENCE_SECONDS = 600; // A LONGER HOLE IN THE SOUND STAYS ONE: A CRAFTED TIME WOULD FILL THE DISK
+    private static final long MAX_TIME_MS = 1_000L * 3_600 * 24 * 365 * 100; // A CENTURY: IN SAMPLES OF ANY RATE IT FITS A long
 
     // GPU ENCODERS THAT TAKE FRAMES FROM SYSTEM MEMORY: NVIDIA, INTEL, AMD, APPLE AND WINDOWS MEDIA FOUNDATION
     private static final String[] HARDWARE = { "_nvenc", "_qsv", "_amf", "_videotoolbox", "_mf" };
@@ -66,6 +69,7 @@ public final class FFEncoder extends Encoder {
     private AVCodecContext context;
     private final ArrayDeque<AVPacket> ready = new ArrayDeque<>();
     private boolean drained, closed;
+    FFAbort abort; // STOPS THE SILENCE OF A LONG HOLE. null OUTSIDE A TRANSMUX
 
     // PICTURES
     private final FFResampler resampler = new FFResampler();
@@ -85,6 +89,7 @@ public final class FFEncoder extends Encoder {
     private boolean shortLast;                    // THE CODEC TAKES A SHORTER LAST FRAME, ELSE IT IS PADDED WITH SILENCE
     private boolean started;
     private long position;                        // SAMPLES SENT, COUNTED FROM ZERO
+    private boolean holeWarned;
 
     /** Opens the first encoder of the codec of {@code track} that takes it; {@code muldex} is the format its packets go into. */
     public FFEncoder(final MediaInfo.Track track, final Encoding encoding, final Muldex muldex) throws IOException { this(track, encoding, muldex, null); }
@@ -142,7 +147,7 @@ public final class FFEncoder extends Encoder {
         if (this.converter == null) this.openConverter(format, samples.sampleRate(), samples.channels());
 
         final int rate = this.context.sample_rate();
-        final long wanted = samples.timeMs() == Frame.NO_TIME ? -1L : Math.max(0L, samples.timeMs()) * rate / 1_000L;
+        final long wanted = samples.timeMs() == Frame.NO_TIME ? -1L : Math.min(MAX_TIME_MS, Math.max(0L, samples.timeMs())) * rate / 1_000L;
         if (!this.started) {
             // THE FIRST BLOCK SAYS WHERE THE SOUND STARTS: FROM THERE ON IT IS TIMED BY COUNTING SAMPLES
             this.started = true;
@@ -152,7 +157,15 @@ public final class FFEncoder extends Encoder {
             // EARLY. TWO FRAMES OF SLACK ABSORB THE ROUNDING OF TIMESTAMPS
             long hole = wanted - this.position - avutil.av_audio_fifo_size(this.fifo) - swresample.swr_get_delay(this.converter, rate);
             if (hole <= this.chunkSamples * 2L) hole = 0L;
+            if (hole > (long) rate * MAX_SILENCE_SECONDS) {
+                // THE SOUND GOES ON AT ITS TIME WITH NOTHING BEFORE IT
+                if (!this.holeWarned) LOGGER.warn(IT, "A hole of {} s in the sound is left without silence", hole / rate);
+                this.holeWarned = true;
+                this.position += hole;
+                hole = 0L;
+            }
             while (hole > 0L) {
+                if (this.abort != null && this.abort.aborted()) return;
                 final int piece = (int) Math.min(hole, this.converted.nb_samples());
                 avutil.av_samples_set_silence(this.converted.data(), 0, piece, this.context.ch_layout().nb_channels(), this.context.sample_fmt());
                 this.queue(piece);
@@ -177,7 +190,7 @@ public final class FFEncoder extends Encoder {
         // A FRAME LASTS UNTIL THE NEXT ONE, SO THE NEWEST PACKET WAITS FOR IT OR FOR THE END
         if (!this.sound && next.pts() != avutil.AV_NOPTS_VALUE) {
             final Long length = this.lengths.remove(next.pts());
-            if (length == null && next.pts() == this.lastTicks) return null;
+            if (length == null && !this.drained && next.pts() == this.lastTicks) return null;
             if (length != null) next.duration(length);
         }
         return new FFPacket(this.output, this.ready.poll(), false);
@@ -234,18 +247,23 @@ public final class FFEncoder extends Encoder {
         finally { avutil.av_frame_unref(this.shared); }
     }
 
+    // WHETHER TRANSPARENCY IN A CODEC SURVIVES IN A FORMAT. MP4 HAS NO PLACE FOR THE ONE OF VP8 AND VP9, WHICH TRAVELS NEXT TO THEIR PACKETS
+    static boolean transparent(final String codec, final Muldex muldex) {
+        return codec.equals(Codec.PRORES) || !muldex.equals(Muldex.MP4) && (codec.equals(Codec.VP8) || codec.equals(Codec.VP9));
+    }
+
     // SETUP
     // THE GPU ENCODERS WHEN ASKED FOR, THEN THE SOFTWARE ONES, AND THE FIRST THAT OPENS WINS
     private FFTrack openPicture(final boolean global, final Muldex muldex, final FFTrack source) throws IOException {
         final MediaInfo.Track wanted = this.track;
         final String codec = wanted.codec();
+        if (wanted.width() > MAX_SIDE || wanted.height() > MAX_SIDE)
+            throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_FFENC_SIZE) + "Failed to open the encoder, no side may pass " + MAX_SIDE + " pixels: " + wanted.width() + "x" + wanted.height());
         final List<String> tried = new ArrayList<>();
         if (this.encoding.hardware() && !this.encoding.lossless() && !this.encoding.alpha()) for (final String vendor: HARDWARE) tried.add(codec.toLowerCase(Locale.ROOT) + vendor);
         tried.addAll(List.of(FFCodecs.names(codec)));
 
-        // TRANSPARENCY NEEDS A FORMAT THAT CARRIES IT NEXT TO THE CODEC. MP4 HAS NO PLACE FOR THE ONE OF VP8 AND VP9
-        final boolean carried = codec.equals(Codec.PRORES) || !muldex.equals(Muldex.MP4) && (codec.equals(Codec.VP8) || codec.equals(Codec.VP9));
-        if (this.encoding.alpha() && !carried)
+        if (this.encoding.alpha() && !transparent(codec, muldex))
             throw new UnsupportedFormatException(DataTool.errCode(WaterMedia.ERR_FFENC_ALPHA) + "Failed to open the encoder, " + codec + " in " + muldex + " keeps no transparency, use VP9 in WEBM or PRORES in MOV");
         final double fps = rate(wanted.fps());
         final Colorimetry declared = wanted.color() == null ? Colorimetry.BT709 : wanted.color();
@@ -383,8 +401,8 @@ public final class FFEncoder extends Encoder {
         if (bitrate > 0L && !lossless) {
             this.context.bit_rate(bitrate);
             // A BOUNDED PEAK KEEPS THE SIZE NEAR ITS ESTIMATE. SVT-AV1 ONLY TAKES ONE IN ITS CONSTANT QUALITY MODE
-            if (!name.equals("libsvtav1")) this.context.rc_max_rate(bitrate + bitrate / 2L);
-            this.context.rc_buffer_size((int) Math.min(Integer.MAX_VALUE, bitrate * 2L));
+            if (!name.equals("libsvtav1")) this.context.rc_max_rate(bitrate + Math.min(Long.MAX_VALUE - bitrate, bitrate / 2L));
+            this.context.rc_buffer_size((int) Math.min(Integer.MAX_VALUE, Math.min(Integer.MAX_VALUE, bitrate) * 2L));
         }
         final String preset = this.encoding.effort().name().toLowerCase(Locale.ROOT); // THE ONES OF X264, X265 AND KVAZAAR
         switch (name) {
@@ -442,6 +460,7 @@ public final class FFEncoder extends Encoder {
                     option(options, "preset", "p" + this.effort(1, 1, 2, 3, 3, 4, 6, 6, 7, 7));
                     option(options, "rc", "vbr");
                     if (constant) option(options, "cq", scale(q, 45, 15));
+                    if (constant) this.context.bit_rate(0L); // THE 200 KBPS EVERY CONTEXT STARTS WITH WOULD CAP THE QUALITY
                 } else if (name.endsWith("_qsv")) {
                     option(options, "preset", switch (this.encoding.effort()) { case ULTRAFAST, SUPERFAST -> "veryfast"; case PLACEBO -> "veryslow"; default -> preset; });
                     if (constant) this.context.global_quality(scale(q, 45, 15));
@@ -495,19 +514,24 @@ public final class FFEncoder extends Encoder {
             final int found = avcodec.avcodec_get_supported_config(this.context, codec, avcodec.AV_CODEC_CONFIG_CHANNEL_LAYOUT, 0, list, count);
             final Pointer entries = list.get(0);
             if (found < 0 || FFTool.isNull(entries) || count.get() <= 0) {
-                avutil.av_channel_layout_default(this.context.ch_layout(), wanted.channels());
+                FFTool.layout(this.context.ch_layout(), wanted.channels());
             } else {
                 final AVChannelLayout layouts = new AVChannelLayout(entries);
+                final AVChannelLayout own = new AVChannelLayout();
+                FFTool.layout(own, wanted.channels());
                 final StringBuilder offered = new StringBuilder();
                 int pick = -1;
                 int best = 0;
                 for (int i = 0; i < count.get(); i++) {
                     final int channels = layouts.position(i).nb_channels();
                     offered.append(offered.isEmpty() ? "" : ", ").append(channels);
-                    if (channels > wanted.channels() || channels <= best || !downmix && channels != wanted.channels()) continue;
+                    // OF SEVERAL WITH THESE CHANNELS, THE ONE THE SOUND COMES IN LOSES NONE: FOUR ARE QUAD HERE, NOT A CENTER AND ONE BACK
+                    final boolean same = channels == wanted.channels() && avutil.av_channel_layout_compare(layouts, own) == 0;
+                    if (channels > wanted.channels() || channels <= best && !same || !downmix && channels != wanted.channels()) continue;
                     best = channels;
                     pick = i;
                 }
+                avutil.av_channel_layout_uninit(own);
                 if (pick < 0 && !downmix)
                     throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_FFENC_CHANNELS) + "Failed to open the encoder due to unsupported channels, " + wanted.codec() + " encodes " + offered + " channels, not " + wanted.channels());
                 avutil.av_channel_layout_copy(this.context.ch_layout(), layouts.position(Math.max(0, pick)));

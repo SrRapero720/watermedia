@@ -1,0 +1,1031 @@
+= lossless/1.webp
+400x301 BGRA frames=1 plays=1 ms=0 fps=0.0
+400x301 BGRA 0 37abdab5
+= lossless/2.webp
+= lossless/2r.webp
+386x395 BGRA frames=1 plays=1 ms=0 fps=0.0
+386x395 BGRA 0 ceb038d7
+= lossless/3.webp
+800x600 BGRA frames=1 plays=1 ms=0 fps=0.0
+800x600 BGRA 0 a0d4f19b
+= lossless/4.webp
+421x163 BGRA frames=1 plays=1 ms=0 fps=0.0
+421x163 BGRA 0 fc7c19a6
+= lossless/5.webp
+300x300 BGRA frames=1 plays=1 ms=0 fps=0.0
+300x300 BGRA 0 50dd6b26
+= lossless/6.webp
+660x360 BGRA frames=1 plays=1 ms=0 fps=0.0
+660x360 BGRA 0 61c78e12
+icc_profile: 1615 characters 6fa46639
+= lossy/0.webp
+48x16 BGRA frames=1 plays=1 ms=0 fps=0.0
+48x16 BGRA 0 b9831f19
+= lossy/1.webp
+400x301 BGRA frames=1 plays=1 ms=0 fps=0.0
+400x301 BGRA 0 13d4dbc0
+= lossy/2.webp
+386x395 BGRA frames=1 plays=1 ms=0 fps=0.0
+386x395 BGRA 0 d3e60aa1
+= lossy/3.webp
+800x600 BGRA frames=1 plays=1 ms=0 fps=0.0
+800x600 BGRA 0 33699991
+= lossy/4.webp
+421x163 BGRA frames=1 plays=1 ms=0 fps=0.0
+421x163 BGRA 0 c4d1704b
+= lossy/5.webp
+300x300 BGRA frames=1 plays=1 ms=0 fps=0.0
+300x300 BGRA 0 bb2f0e69
+= lossy/6.webp
+660x360 BGRA frames=1 plays=1 ms=0 fps=0.0
+660x360 BGRA 0 713b53cd
+= lossy/7.webp
+2500x1500 BGRA frames=1 plays=1 ms=0 fps=0.0
+2500x1500 BGRA 0 305f33fc
+= animated/1.webp
+400x400 BGRA frames=12 plays=0 ms=840 fps=14.285714
+400x400 BGRA 70 360799c9
+400x400 BGRA 70 82e6ae34
+400x400 BGRA 70 cfddd1be
+400x400 BGRA 70 88b9f7ef
+400x400 BGRA 70 474ddbbb
+400x400 BGRA 70 e807e956
+400x400 BGRA 70 2069c1b2
+400x400 BGRA 70 c7637ecf
+400x400 BGRA 70 6af14496
+400x400 BGRA 70 713bba51
+400x400 BGRA 70 9419da4
+400x400 BGRA 70 abb0754c
+loop_count: Integer 0
+= webp/anmf-size-past-eof.webp
+16x16 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 65535 bytes, 2 available
+loop_count: Integer 0
+= webp/canvas-at-cap-bomb.webp
+8192x8192 BGRA frames=1 plays=1 ms=0 fps=0.0
+= webp/chunk-size-past-eof.webp
+CodecException: Failed to read the WEBP chunk due to truncated data: VP8L declared 65535 bytes, 5 available
+= webp/exif-short-prefix.webp
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 48674bc7
+exif: byte[69, 120, 105, 102, 0]
+orientation: Integer 1
+= webp/negative-chunk-size.webp
+CodecException: Failed to read the WEBP chunk due to truncated data: JUNK declared 4294967288 bytes, 0 available
+= webp/trailing-partial-chunk.webp
+CodecException: Failed to read the WEBP chunk header due to truncated data: 4 of 8 bytes
+= webp/truncated-preamble.webp
+CodecException: Failed to read the WEBP chunk header due to truncated data: 0 of 8 bytes
+= webp/vp8-booldecoder-eof.webp
+8192x8192 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to decode the VP8 frame due to partition 0 too small for its macroblocks: 2 bytes for 512x512 macroblocks
+= webp/vp8l-huffman-group-bomb.webp
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to decode the VP8L image due to too many huffman groups: declared 4096, max 1
+= webp/vp8l-palette-fill.webp
+8192x8192 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to decode the VP8L image due to too many pixels: declared 8388608, bitstream can encode at most 2098382
+= webp/vp8l-zero-bit-fill.webp
+8192x8192 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to decode the VP8L image due to too many pixels: declared 67108864, bitstream can encode at most 16778036
+= webp/xmp-quadratic-bomb.webp
+1x1 BGRA frames=1 plays=1 ms=0 fps=0.0
+1x1 BGRA 0 48674bc7
+authors: 4004 characters 1e66fb20
+xmp: 98194 characters 8a834b09
+= still turned 1
+421x163 BGRA frames=1 plays=1 ms=0 fps=0.0
+421x163 BGRA 0 fc7c19a6
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 1
+= animation turned 1
+200x100 BGRA frames=21 plays=0 ms=840 fps=25.0
+200x100 BGRA 40 acfb8f74
+200x100 BGRA 40 4fd46e9f
+200x100 BGRA 40 543170f4
+200x100 BGRA 40 202c2cd5
+200x100 BGRA 40 ba6af442
+200x100 BGRA 40 be301631
+200x100 BGRA 40 8640d583
+200x100 BGRA 40 dacd5b7c
+200x100 BGRA 40 5a56cf09
+200x100 BGRA 40 6346d593
+200x100 BGRA 40 be339226
+200x100 BGRA 40 60184760
+200x100 BGRA 40 eb725126
+200x100 BGRA 40 864e7af0
+200x100 BGRA 40 139d6e2
+200x100 BGRA 40 c18b7336
+200x100 BGRA 40 33b7965c
+200x100 BGRA 40 402ad765
+200x100 BGRA 40 e3df7141
+200x100 BGRA 40 af29c484
+200x100 BGRA 40 c6ba7407
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+loop_count: Integer 0
+orientation: Integer 1
+= still turned 2
+421x163 BGRA frames=1 plays=1 ms=0 fps=0.0
+421x163 BGRA 0 9e194d81
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 2
+= animation turned 2
+200x100 BGRA frames=21 plays=0 ms=840 fps=25.0
+200x100 BGRA 40 acfb8f74
+200x100 BGRA 40 d7e4fd64
+200x100 BGRA 40 93affde9
+200x100 BGRA 40 5bd237ac
+200x100 BGRA 40 7b87e809
+200x100 BGRA 40 4539117f
+200x100 BGRA 40 63591bf3
+200x100 BGRA 40 a59bdd57
+200x100 BGRA 40 23d5ba62
+200x100 BGRA 40 9ec35d87
+200x100 BGRA 40 5fae7569
+200x100 BGRA 40 b7b48a26
+200x100 BGRA 40 1e73df39
+200x100 BGRA 40 66b50008
+200x100 BGRA 40 5b30fad3
+200x100 BGRA 40 c0eedaf2
+200x100 BGRA 40 379f951
+200x100 BGRA 40 a8230efe
+200x100 BGRA 40 3b3735ee
+200x100 BGRA 40 a6e3058a
+200x100 BGRA 40 b5e27b70
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]
+loop_count: Integer 0
+orientation: Integer 2
+= still turned 3
+421x163 BGRA frames=1 plays=1 ms=0 fps=0.0
+421x163 BGRA 0 be89209
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 3
+= animation turned 3
+200x100 BGRA frames=21 plays=0 ms=840 fps=25.0
+200x100 BGRA 40 acfb8f74
+200x100 BGRA 40 87a3ad4f
+200x100 BGRA 40 98031a00
+200x100 BGRA 40 3029ef6a
+200x100 BGRA 40 95b71354
+200x100 BGRA 40 ae7b2fa0
+200x100 BGRA 40 ec48090b
+200x100 BGRA 40 67f145d
+200x100 BGRA 40 ebb8ce37
+200x100 BGRA 40 56cfddb7
+200x100 BGRA 40 a6d7a6af
+200x100 BGRA 40 24abb911
+200x100 BGRA 40 e930d4d0
+200x100 BGRA 40 e6543fbe
+200x100 BGRA 40 1b578d58
+200x100 BGRA 40 4b16dd7
+200x100 BGRA 40 54a34898
+200x100 BGRA 40 231baf57
+200x100 BGRA 40 6aa9e73c
+200x100 BGRA 40 6653738
+200x100 BGRA 40 ca033ff6
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0]
+loop_count: Integer 0
+orientation: Integer 3
+= still turned 4
+421x163 BGRA frames=1 plays=1 ms=0 fps=0.0
+421x163 BGRA 0 f8733bbc
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 4
+= animation turned 4
+200x100 BGRA frames=21 plays=0 ms=840 fps=25.0
+200x100 BGRA 40 acfb8f74
+200x100 BGRA 40 8d4cdefb
+200x100 BGRA 40 326647df
+200x100 BGRA 40 4dbea900
+200x100 BGRA 40 40f71b66
+200x100 BGRA 40 c39c7332
+200x100 BGRA 40 d805050
+200x100 BGRA 40 b9adfb58
+200x100 BGRA 40 36bdbf4
+200x100 BGRA 40 bbb29a4e
+200x100 BGRA 40 2331215c
+200x100 BGRA 40 3d499d86
+200x100 BGRA 40 e4a17bb6
+200x100 BGRA 40 1553fd8b
+200x100 BGRA 40 2d073f7
+200x100 BGRA 40 4bb4d95e
+200x100 BGRA 40 851e999d
+200x100 BGRA 40 b46d788c
+200x100 BGRA 40 a329b318
+200x100 BGRA 40 a4f220d0
+200x100 BGRA 40 f0c390f0
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0]
+loop_count: Integer 0
+orientation: Integer 4
+= still turned 5
+163x421 BGRA frames=1 plays=1 ms=0 fps=0.0
+163x421 BGRA 0 800d67dc
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 5
+= animation turned 5
+100x200 BGRA frames=21 plays=0 ms=840 fps=25.0
+100x200 BGRA 40 acfb8f74
+100x200 BGRA 40 1ede4287
+100x200 BGRA 40 14e09962
+100x200 BGRA 40 1cf9aa0e
+100x200 BGRA 40 76c1f969
+100x200 BGRA 40 e56e39
+100x200 BGRA 40 fb2f7b09
+100x200 BGRA 40 18730557
+100x200 BGRA 40 b5e62bb7
+100x200 BGRA 40 b68a9298
+100x200 BGRA 40 ea8f428b
+100x200 BGRA 40 5fc0b40a
+100x200 BGRA 40 2d23aa2a
+100x200 BGRA 40 f6b51dfd
+100x200 BGRA 40 4a730e89
+100x200 BGRA 40 6a44a885
+100x200 BGRA 40 cee83195
+100x200 BGRA 40 d5209a
+100x200 BGRA 40 9e67557e
+100x200 BGRA 40 9c435aab
+100x200 BGRA 40 6afb4e98
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0]
+loop_count: Integer 0
+orientation: Integer 5
+= still turned 6
+163x421 BGRA frames=1 plays=1 ms=0 fps=0.0
+163x421 BGRA 0 dd76cabc
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 6
+= animation turned 6
+100x200 BGRA frames=21 plays=0 ms=840 fps=25.0
+100x200 BGRA 40 acfb8f74
+100x200 BGRA 40 94a5abf5
+100x200 BGRA 40 401eaf49
+100x200 BGRA 40 4a50b6e2
+100x200 BGRA 40 4ac3b31b
+100x200 BGRA 40 66a73233
+100x200 BGRA 40 3cfdc083
+100x200 BGRA 40 5e23a5fa
+100x200 BGRA 40 fe8063b7
+100x200 BGRA 40 26fd8562
+100x200 BGRA 40 f9a80cab
+100x200 BGRA 40 10fdc10e
+100x200 BGRA 40 c731b2d1
+100x200 BGRA 40 3393533
+100x200 BGRA 40 2f4df564
+100x200 BGRA 40 c52585f3
+100x200 BGRA 40 a1c8b847
+100x200 BGRA 40 c87019c1
+100x200 BGRA 40 f6562ae5
+100x200 BGRA 40 2e707779
+100x200 BGRA 40 664e6e58
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]
+loop_count: Integer 0
+orientation: Integer 6
+= still turned 7
+163x421 BGRA frames=1 plays=1 ms=0 fps=0.0
+163x421 BGRA 0 a843dbb1
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 7
+= animation turned 7
+100x200 BGRA frames=21 plays=0 ms=840 fps=25.0
+100x200 BGRA 40 acfb8f74
+100x200 BGRA 40 f6070fea
+100x200 BGRA 40 c1c3bbf1
+100x200 BGRA 40 95323ace
+100x200 BGRA 40 67f36b8e
+100x200 BGRA 40 a1f495
+100x200 BGRA 40 23482145
+100x200 BGRA 40 75c8720a
+100x200 BGRA 40 5c7b066c
+100x200 BGRA 40 930be36c
+100x200 BGRA 40 b3b2960b
+100x200 BGRA 40 40400876
+100x200 BGRA 40 458663e7
+100x200 BGRA 40 506c9a09
+100x200 BGRA 40 b2bb2ad3
+100x200 BGRA 40 21f9ad45
+100x200 BGRA 40 b1398510
+100x200 BGRA 40 1ba87ed0
+100x200 BGRA 40 30cd460f
+100x200 BGRA 40 dc826fa2
+100x200 BGRA 40 cc7915e2
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0]
+loop_count: Integer 0
+orientation: Integer 7
+= still turned 8
+163x421 BGRA frames=1 plays=1 ms=0 fps=0.0
+163x421 BGRA 0 7248f845
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 8
+= animation turned 8
+100x200 BGRA frames=21 plays=0 ms=840 fps=25.0
+100x200 BGRA 40 acfb8f74
+100x200 BGRA 40 4dacde48
+100x200 BGRA 40 c74ba10a
+100x200 BGRA 40 fde586fe
+100x200 BGRA 40 4d1b36f0
+100x200 BGRA 40 db6a984f
+100x200 BGRA 40 eea51fa8
+100x200 BGRA 40 fbc5ae1b
+100x200 BGRA 40 b40a56bb
+100x200 BGRA 40 d452e45d
+100x200 BGRA 40 654e058e
+100x200 BGRA 40 1b662629
+100x200 BGRA 40 45131406
+100x200 BGRA 40 236df215
+100x200 BGRA 40 2b0f92c7
+100x200 BGRA 40 1516b2e2
+100x200 BGRA 40 68e25ba5
+100x200 BGRA 40 bba605ee
+100x200 BGRA 40 b06c668c
+100x200 BGRA 40 33104c0a
+100x200 BGRA 40 e8481e84
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0]
+loop_count: Integer 0
+orientation: Integer 8
+= fixture turned 6
+400x400 BGRA frames=12 plays=0 ms=840 fps=14.285714
+400x400 BGRA 70 312d0f30
+400x400 BGRA 70 19cbe9cf
+400x400 BGRA 70 249b32c
+400x400 BGRA 70 4d6b3738
+400x400 BGRA 70 442e9ec1
+400x400 BGRA 70 343db482
+400x400 BGRA 70 c3b44508
+400x400 BGRA 70 3be1681f
+400x400 BGRA 70 38d33f8f
+400x400 BGRA 70 51c818ab
+400x400 BGRA 70 7221b899
+400x400 BGRA 70 b5184c5
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]
+loop_count: Integer 0
+orientation: Integer 6
+= mixed codecs
+800x600 BGRA frames=12 plays=0 ms=480 fps=25.0
+800x600 BGRA 40 33699991
+800x600 BGRA 40 5fca5fb2
+800x600 BGRA 40 8c6a2868
+800x600 BGRA 40 9f1cf898
+800x600 BGRA 40 65548315
+800x600 BGRA 40 7fe75c04
+800x600 BGRA 40 cab7fce
+800x600 BGRA 40 33699991
+800x600 BGRA 40 3bc9e28b
+800x600 BGRA 40 10cac355
+800x600 BGRA 40 fbfbefd9
+800x600 BGRA 40 33699991
+loop_count: Integer 0
+= metadata behind the frames
+200x100 BGRA frames=21 plays=0 ms=840 fps=25.0
+200x100 BGRA 40 acfb8f74
+200x100 BGRA 40 4fd46e9f
+200x100 BGRA 40 543170f4
+200x100 BGRA 40 202c2cd5
+200x100 BGRA 40 ba6af442
+200x100 BGRA 40 be301631
+200x100 BGRA 40 8640d583
+200x100 BGRA 40 dacd5b7c
+200x100 BGRA 40 5a56cf09
+200x100 BGRA 40 6346d593
+200x100 BGRA 40 be339226
+200x100 BGRA 40 60184760
+200x100 BGRA 40 eb725126
+200x100 BGRA 40 864e7af0
+200x100 BGRA 40 139d6e2
+200x100 BGRA 40 c18b7336
+200x100 BGRA 40 33b7965c
+200x100 BGRA 40 402ad765
+200x100 BGRA 40 e3df7141
+200x100 BGRA 40 af29c484
+200x100 BGRA 40 c6ba7407
+title: "T"
+authors: ["WaterMedia"]
+comments: ["animated"]
+icc_profile: byte[1, 2, 3]
+loop_count: Integer 0
+xmp: 1082 characters 37c21706
+= final chunk without padding
+200x100 BGRA frames=21 plays=0 ms=840 fps=25.0
+200x100 BGRA 40 acfb8f74
+200x100 BGRA 40 4fd46e9f
+200x100 BGRA 40 543170f4
+200x100 BGRA 40 202c2cd5
+200x100 BGRA 40 ba6af442
+200x100 BGRA 40 be301631
+200x100 BGRA 40 8640d583
+200x100 BGRA 40 dacd5b7c
+200x100 BGRA 40 5a56cf09
+200x100 BGRA 40 6346d593
+200x100 BGRA 40 be339226
+200x100 BGRA 40 60184760
+200x100 BGRA 40 eb725126
+200x100 BGRA 40 864e7af0
+200x100 BGRA 40 139d6e2
+200x100 BGRA 40 c18b7336
+200x100 BGRA 40 33b7965c
+200x100 BGRA 40 402ad765
+200x100 BGRA 40 e3df7141
+200x100 BGRA 40 af29c484
+200x100 BGRA 40 c6ba7407
+loop_count: Integer 0
+xmp: byte[60, 120, 58, 120, 109, 112, 109, 101, 116, 97, 47, 62, 32]
+= bytes past the RIFF size
+200x100 BGRA frames=21 plays=0 ms=840 fps=25.0
+200x100 BGRA 40 acfb8f74
+200x100 BGRA 40 4fd46e9f
+200x100 BGRA 40 543170f4
+200x100 BGRA 40 202c2cd5
+200x100 BGRA 40 ba6af442
+200x100 BGRA 40 be301631
+200x100 BGRA 40 8640d583
+200x100 BGRA 40 dacd5b7c
+200x100 BGRA 40 5a56cf09
+200x100 BGRA 40 6346d593
+200x100 BGRA 40 be339226
+200x100 BGRA 40 60184760
+200x100 BGRA 40 eb725126
+200x100 BGRA 40 864e7af0
+200x100 BGRA 40 139d6e2
+200x100 BGRA 40 c18b7336
+200x100 BGRA 40 33b7965c
+200x100 BGRA 40 402ad765
+200x100 BGRA 40 e3df7141
+200x100 BGRA 40 af29c484
+200x100 BGRA 40 c6ba7407
+loop_count: Integer 0
+= three loops
+200x100 BGRA frames=21 plays=3 ms=840 fps=25.0
+200x100 BGRA 40 acfb8f74
+200x100 BGRA 40 4fd46e9f
+200x100 BGRA 40 543170f4
+200x100 BGRA 40 202c2cd5
+200x100 BGRA 40 ba6af442
+200x100 BGRA 40 be301631
+200x100 BGRA 40 8640d583
+200x100 BGRA 40 dacd5b7c
+200x100 BGRA 40 5a56cf09
+200x100 BGRA 40 6346d593
+200x100 BGRA 40 be339226
+200x100 BGRA 40 60184760
+200x100 BGRA 40 eb725126
+200x100 BGRA 40 864e7af0
+200x100 BGRA 40 139d6e2
+200x100 BGRA 40 c18b7336
+200x100 BGRA 40 33b7965c
+200x100 BGRA 40 402ad765
+200x100 BGRA 40 e3df7141
+200x100 BGRA 40 af29c484
+200x100 BGRA 40 c6ba7407
+loop_count: Integer 3
+= no ANIM chunk
+4x4 BGRA frames=2 plays=1 ms=80 fps=25.0
+4x4 BGRA 40 e1154297
+4x4 BGRA 40 13067648
+= animation of one frame
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+loop_count: Integer 0
+= ALPH behind its bitstream
+400x301 BGRA frames=1 plays=1 ms=0 fps=0.0
+400x301 BGRA 0 13d4dbc0
+= translucent still
+5x3 BGRA frames=1 plays=1 ms=0 fps=0.0
+5x3 BGRA 0 54d996ad
+= VP8 smaller than its canvas
+49x17 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to decode the VP8 frame due to size mismatch with the container: frame is 48x16, container declares 49x17
+= VP8L smaller than its canvas
+6x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the VP8L bitstream due to size mismatch with the container: bitstream is 5x3, container declares 6x4
+= ANMF outside the canvas
+16x16 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read ANMF due to frame outside canvas: 32x32 at (0,0) on 16x16
+loop_count: Integer 0
+= canvas past the pixel cap
+CodecException: Failed to read the WEBP header due to invalid dimensions: 16384x16384 (max 16384 per axis, 67108864 pixels)
+= negative sub-chunk size
+16x16 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read ANMF due to missing VP8/VP8L sub-chunk
+loop_count: Integer 0
+= ANMF without its header
+4x4 BGRA frames=3 plays=0 ms=180 fps=16.666666
+4x4 BGRA 40 e1154297
+CodecException: Failed to read ANMF due to truncated data
+loop_count: Integer 0
+= no bitstream
+CodecException: Failed to read the extended WEBP due to truncated data, no bitstream chunk
+= short VP8X
+CodecException: Failed to read the VP8X chunk due to small size: 4
+= unknown first chunk
+CodecException: Failed to read the WebP header due to unknown first chunk: AB?D
+= frames past the cap
+1x1 BGRA frames=4097 plays=0 ms=163880 fps=25.0
+* 4096 1x1 BGRA 40 ffffffff
+CodecException: Failed to read the WEBP animation due to frame count over the limit: 4097 (max 4096)
+loop_count: Integer 0
+= broken bitstream in place
+4x4 BGRA frames=5 plays=0 ms=200 fps=25.0
+4x4 BGRA 40 e1154297
+4x4 BGRA 40 13067648
+CodecException: Failed to read the VP8L header due to invalid signature
+loop_count: Integer 0
+= broken header in place
+4x4 BGRA frames=5 plays=0 ms=200 fps=25.0
+4x4 BGRA 40 e1154297
+4x4 BGRA 40 13067648
+CodecException: Failed to read ANMF due to frame outside canvas: 8x8 at (0,0) on 4x4
+loop_count: Integer 0
+= truncated chunk in place
+4x4 BGRA frames=2 plays=0 ms=80 fps=25.0
+4x4 BGRA 40 e1154297
+4x4 BGRA 40 13067648
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 1000 bytes, 20 available
+loop_count: Integer 0
+= fills past the budget
+1024x1024 BGRA frames=65 plays=0 ms=2600 fps=25.0
+* 64 1024x1024 BGRA 40 bc29e3a2
+CodecException: Failed to decode the WEBP animation due to solid frames over the per-pass budget: 68104140 pixels (max 67108864), lower the resolution of the animation
+loop_count: Integer 0
+= VP8 interframe
+UnsupportedFormatException: Failed to read the VP8 chunk due to unsupported interframes, only key frames are supported
+= VP8 start code
+CodecException: Failed to read the VP8 chunk due to invalid start code
+= short VP8
+CodecException: Failed to read the VP8 chunk due to small size: 6
+= VP8 without size
+CodecException: Failed to read the WEBP header due to invalid dimensions: 0x0 (max 16384 per axis, 67108864 pixels)
+= VP8L version
+UnsupportedFormatException: Failed to read the VP8L header due to unsupported version: 1
+= VP8L signature
+CodecException: Failed to read the VP8L header due to invalid signature
+= short VP8L
+CodecException: Failed to read the VP8L header due to small bitstream: 2
+= cut at 12
+CodecException: Failed to read the WEBP chunk header due to truncated data: 0 of 8 bytes
+= cut at 13
+CodecException: Failed to read the WEBP chunk header due to truncated data: 1 of 8 bytes
+= cut at 14
+CodecException: Failed to read the WEBP chunk header due to truncated data: 2 of 8 bytes
+= cut at 15
+CodecException: Failed to read the WEBP chunk header due to truncated data: 3 of 8 bytes
+= cut at 16
+CodecException: Failed to read the WEBP chunk header due to truncated data: 4 of 8 bytes
+= cut at 17
+CodecException: Failed to read the WEBP chunk header due to truncated data: 5 of 8 bytes
+= cut at 18
+CodecException: Failed to read the WEBP chunk header due to truncated data: 6 of 8 bytes
+= cut at 19
+CodecException: Failed to read the WEBP chunk header due to truncated data: 7 of 8 bytes
+= cut at 20
+CodecException: Failed to read the WEBP chunk due to truncated data: VP8X declared 10 bytes, 0 available
+= cut at 21
+CodecException: Failed to read the WEBP chunk due to truncated data: VP8X declared 10 bytes, 1 available
+= cut at 22
+CodecException: Failed to read the WEBP chunk due to truncated data: VP8X declared 10 bytes, 2 available
+= cut at 23
+CodecException: Failed to read the WEBP chunk due to truncated data: VP8X declared 10 bytes, 3 available
+= cut at 24
+CodecException: Failed to read the WEBP chunk due to truncated data: VP8X declared 10 bytes, 4 available
+= cut at 25
+CodecException: Failed to read the WEBP chunk due to truncated data: VP8X declared 10 bytes, 5 available
+= cut at 26
+CodecException: Failed to read the WEBP chunk due to truncated data: VP8X declared 10 bytes, 6 available
+= cut at 27
+CodecException: Failed to read the WEBP chunk due to truncated data: VP8X declared 10 bytes, 7 available
+= cut at 28
+CodecException: Failed to read the WEBP chunk due to truncated data: VP8X declared 10 bytes, 8 available
+= cut at 29
+CodecException: Failed to read the WEBP chunk due to truncated data: VP8X declared 10 bytes, 9 available
+= cut at 30
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+= cut at 31
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk header due to truncated data: 1 of 8 bytes
+= cut at 32
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk header due to truncated data: 2 of 8 bytes
+= cut at 33
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk header due to truncated data: 3 of 8 bytes
+= cut at 34
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk header due to truncated data: 4 of 8 bytes
+= cut at 35
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk header due to truncated data: 5 of 8 bytes
+= cut at 36
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk header due to truncated data: 6 of 8 bytes
+= cut at 37
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk header due to truncated data: 7 of 8 bytes
+= cut at 38
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANIM declared 6 bytes, 0 available
+= cut at 39
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANIM declared 6 bytes, 1 available
+= cut at 40
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANIM declared 6 bytes, 2 available
+= cut at 41
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANIM declared 6 bytes, 3 available
+= cut at 42
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANIM declared 6 bytes, 4 available
+= cut at 43
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANIM declared 6 bytes, 5 available
+= cut at 44
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+loop_count: Integer 0
+= cut at 45
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk header due to truncated data: 1 of 8 bytes
+loop_count: Integer 0
+= cut at 46
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk header due to truncated data: 2 of 8 bytes
+loop_count: Integer 0
+= cut at 47
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk header due to truncated data: 3 of 8 bytes
+loop_count: Integer 0
+= cut at 48
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk header due to truncated data: 4 of 8 bytes
+loop_count: Integer 0
+= cut at 49
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk header due to truncated data: 5 of 8 bytes
+loop_count: Integer 0
+= cut at 50
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk header due to truncated data: 6 of 8 bytes
+loop_count: Integer 0
+= cut at 51
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk header due to truncated data: 7 of 8 bytes
+loop_count: Integer 0
+= cut at 52
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 0 available
+loop_count: Integer 0
+= cut at 53
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 1 available
+loop_count: Integer 0
+= cut at 54
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 2 available
+loop_count: Integer 0
+= cut at 55
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 3 available
+loop_count: Integer 0
+= cut at 56
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 4 available
+loop_count: Integer 0
+= cut at 57
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 5 available
+loop_count: Integer 0
+= cut at 58
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 6 available
+loop_count: Integer 0
+= cut at 59
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 7 available
+loop_count: Integer 0
+= cut at 60
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 8 available
+loop_count: Integer 0
+= cut at 61
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 9 available
+loop_count: Integer 0
+= cut at 62
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 10 available
+loop_count: Integer 0
+= cut at 63
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 11 available
+loop_count: Integer 0
+= cut at 64
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 12 available
+loop_count: Integer 0
+= cut at 65
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 13 available
+loop_count: Integer 0
+= cut at 66
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 14 available
+loop_count: Integer 0
+= cut at 67
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 15 available
+loop_count: Integer 0
+= cut at 68
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 16 available
+loop_count: Integer 0
+= cut at 69
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 17 available
+loop_count: Integer 0
+= cut at 70
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 18 available
+loop_count: Integer 0
+= cut at 71
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 19 available
+loop_count: Integer 0
+= cut at 72
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 20 available
+loop_count: Integer 0
+= cut at 73
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 21 available
+loop_count: Integer 0
+= cut at 74
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 22 available
+loop_count: Integer 0
+= cut at 75
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 23 available
+loop_count: Integer 0
+= cut at 76
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 24 available
+loop_count: Integer 0
+= cut at 77
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 25 available
+loop_count: Integer 0
+= cut at 78
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 26 available
+loop_count: Integer 0
+= cut at 79
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 27 available
+loop_count: Integer 0
+= cut at 80
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 28 available
+loop_count: Integer 0
+= cut at 81
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 29 available
+loop_count: Integer 0
+= cut at 82
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 30 available
+loop_count: Integer 0
+= cut at 83
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 31 available
+loop_count: Integer 0
+= cut at 84
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 32 available
+loop_count: Integer 0
+= cut at 85
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 33 available
+loop_count: Integer 0
+= cut at 86
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 34 available
+loop_count: Integer 0
+= cut at 87
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 35 available
+loop_count: Integer 0
+= cut at 88
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+loop_count: Integer 0
+= cut at 89
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk header due to truncated data: 1 of 8 bytes
+loop_count: Integer 0
+= cut at 90
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk header due to truncated data: 2 of 8 bytes
+loop_count: Integer 0
+= cut at 91
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk header due to truncated data: 3 of 8 bytes
+loop_count: Integer 0
+= cut at 92
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk header due to truncated data: 4 of 8 bytes
+loop_count: Integer 0
+= cut at 93
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk header due to truncated data: 5 of 8 bytes
+loop_count: Integer 0
+= cut at 94
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk header due to truncated data: 6 of 8 bytes
+loop_count: Integer 0
+= cut at 95
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk header due to truncated data: 7 of 8 bytes
+loop_count: Integer 0
+= cut at 96
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 0 available
+loop_count: Integer 0
+= cut at 97
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 1 available
+loop_count: Integer 0
+= cut at 98
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 2 available
+loop_count: Integer 0
+= cut at 99
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 3 available
+loop_count: Integer 0
+= cut at 100
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 4 available
+loop_count: Integer 0
+= cut at 101
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 5 available
+loop_count: Integer 0
+= cut at 102
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 6 available
+loop_count: Integer 0
+= cut at 103
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 7 available
+loop_count: Integer 0
+= cut at 104
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 8 available
+loop_count: Integer 0
+= cut at 105
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 9 available
+loop_count: Integer 0
+= cut at 106
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 10 available
+loop_count: Integer 0
+= cut at 107
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 11 available
+loop_count: Integer 0
+= cut at 108
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 12 available
+loop_count: Integer 0
+= cut at 109
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 13 available
+loop_count: Integer 0
+= cut at 110
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 14 available
+loop_count: Integer 0
+= cut at 111
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 15 available
+loop_count: Integer 0
+= cut at 112
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 16 available
+loop_count: Integer 0
+= cut at 113
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 17 available
+loop_count: Integer 0
+= cut at 114
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 18 available
+loop_count: Integer 0
+= cut at 115
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 19 available
+loop_count: Integer 0
+= cut at 116
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 20 available
+loop_count: Integer 0
+= cut at 117
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 21 available
+loop_count: Integer 0
+= cut at 118
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 22 available
+loop_count: Integer 0
+= cut at 119
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 23 available
+loop_count: Integer 0
+= cut at 120
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 24 available
+loop_count: Integer 0
+= cut at 121
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 25 available
+loop_count: Integer 0
+= cut at 122
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 26 available
+loop_count: Integer 0
+= cut at 123
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 27 available
+loop_count: Integer 0
+= cut at 124
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 28 available
+loop_count: Integer 0
+= cut at 125
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 29 available
+loop_count: Integer 0
+= cut at 126
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 30 available
+loop_count: Integer 0
+= cut at 127
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 31 available
+loop_count: Integer 0
+= cut at 128
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 32 available
+loop_count: Integer 0
+= cut at 129
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 33 available
+loop_count: Integer 0
+= cut at 130
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 34 available
+loop_count: Integer 0
+= cut at 131
+4x4 BGRA frames=1 plays=1 ms=0 fps=0.0
+4x4 BGRA 0 e1154297
+CodecException: Failed to read the WEBP chunk due to truncated data: ANMF declared 36 bytes, 35 available
+loop_count: Integer 0

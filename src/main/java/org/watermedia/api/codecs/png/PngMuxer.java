@@ -1,13 +1,14 @@
 package org.watermedia.api.codecs.png;
 
 import org.watermedia.WaterMedia;
+import org.watermedia.api.codecs.CodecException;
 import org.watermedia.api.codecs.Encoding;
 import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.MediaMetadata;
 import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.codecs.Muxer;
 import org.watermedia.api.codecs.Packet;
-import org.watermedia.api.codecs.common.PartFile;
+import org.watermedia.api.codecs.common.Limits;
 import org.watermedia.api.codecs.common.png.ACTL;
 import org.watermedia.api.codecs.common.png.FCTL;
 import org.watermedia.api.codecs.common.png.FDAT;
@@ -27,15 +28,17 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/** Writes the pictures of {@link PngEncoder} as a PNG, or as an APNG when there is more than one. */
+/** Writes the pictures of {@link PngEncoder} as a PNG, or as an APNG when there is more than one, up to 4096 pictures and 512 MiB. */
 public final class PngMuxer extends Muxer {
     private static final byte[] SIGNATURE = { (byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
     private static final int BLOCK_BYTES = 65_536;      // DEFLATE OUTPUT CARRIED BY ONE IDAT OR fdAT
     private static final int CHUNK_OVERHEAD_BYTES = 12; // LENGTH, TYPE AND CRC
     private static final int SEQUENCE_BYTES = 4;        // LEADS THE DATA OF AN fdAT
+    private static final long MAX_BYTES = 512L << 20;   // COMPRESSED PICTURES HELD UNTIL THE END
 
     private final OutputStream out;
     private final List<PngEncoder.Picture> pictures = new ArrayList<>();
+    private long bytes; // HELD BY pictures
     private ByteBuffer scratch = ByteBuffer.allocate(BLOCK_BYTES + SEQUENCE_BYTES + CHUNK_OVERHEAD_BYTES);
 
     /** Creates a muxer into the stream, which it closes at the end. */
@@ -47,9 +50,12 @@ public final class PngMuxer extends Muxer {
 
     // PROTECTED HOOKS
     @Override
-    protected void write(final int index, final Packet packet) {
+    protected void write(final int index, final Packet packet) throws CodecException {
         // acTL MUST PRECEDE THE IMAGE DATA, SO THE FILE IS ONLY WRITTEN ONCE THE FRAME COUNT IS KNOWN
         if (!(packet instanceof final PngEncoder.Picture picture)) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PNG_MUXER_PACKET) + "Failed to write the packet, PNG only takes the ones of its own encoder");
+        if (this.pictures.size() == Limits.MAX_FRAMES) throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNG_MUXER_FRAMES) + "Failed to write the packet, a PNG takes at most " + Limits.MAX_FRAMES + " pictures");
+        this.bytes += picture.region.data().length;
+        if (this.bytes > MAX_BYTES) throw new CodecException(DataTool.errCode(WaterMedia.ERR_PNG_MUXER_BYTES) + "Failed to write the packet, the PNG would pass " + (MAX_BYTES >> 20) + " MiB at picture " + (this.pictures.size() + 1));
         this.pictures.add(picture);
     }
 
@@ -89,7 +95,7 @@ public final class PngMuxer extends Muxer {
     @Override
     protected void discard() throws IOException {
         this.pictures.clear();
-        PartFile.discard(this.out);
+        this.out.close();
     }
 
     // THE PACKETS OF A DEMUXER BLEND AND DISPOSE IN WAYS THIS FILE DOES NOT WRITE

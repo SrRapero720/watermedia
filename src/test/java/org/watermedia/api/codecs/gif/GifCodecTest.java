@@ -20,6 +20,7 @@ import org.watermedia.api.util.MediaType;
 import org.watermedia.test.support.CodecRoutes;
 import org.watermedia.test.support.CodecRoutes.Whole;
 import org.watermedia.test.support.Fixtures;
+import org.watermedia.test.support.Recorded;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -45,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
 /**
- * Verifies the GIF demuxer and decoder: the same frames, delays, metadata and errors as the old reader over the bundled
+ * Verifies the GIF demuxer and decoder: the same frames, delays, metadata and errors as recorded over the bundled
  * animations, the hostile corpus and hand-built streams, and what only the new route has (packets on another thread, a
  * flush in the middle, times, transparency and closed packets).
  */
@@ -54,7 +55,7 @@ public class GifCodecTest {
     // UTILITY
     private static Demuxer open(final byte[] gif) throws IOException { return new GifDemuxer(ByteBuffer.wrap(gif)); }
 
-    // EVERY STREAM THE TESTS OF THE OLD READER BUILD, BY WHAT IT PROVES
+    // EVERY STREAM OTHER TESTS BUILD, BY WHAT IT PROVES
     private static Map<String, byte[]> built() {
         final Map<String, byte[]> out = new LinkedHashMap<>();
         out.put("frame past the screen", new Gif(4, 4).frame(2, 2, 4, 4).bytes());
@@ -110,7 +111,7 @@ public class GifCodecTest {
 
     // NESTED TYPES
     @Nested
-    @DisplayName("Same as the old reader")
+    @DisplayName("Same as recorded")
     class Routes {
 
         @TestFactory
@@ -127,7 +128,8 @@ public class GifCodecTest {
             final byte[] cut = new Gif(2, 2).frame(0, 0, 2, 2).comment("x").gce(5, 2).frame(0, 0, 2, 2).bytes();
             for (int length = 6; length < cut.length; length++) files.put("cut at " + length, Arrays.copyOf(cut, length));
             final List<DynamicTest> tests = new ArrayList<>();
-            files.forEach((name, bytes) -> tests.add(dynamicTest(name, () -> CodecRoutes.same(name, bytes, GifDemuxer::new, GifDecoder::new))));
+            final Recorded recorded = new Recorded("gif.txt");
+            files.forEach((name, bytes) -> tests.add(dynamicTest(name, () -> CodecRoutes.same(recorded, name, bytes, GifDemuxer::new, GifDecoder::new))));
             return tests;
         }
     }

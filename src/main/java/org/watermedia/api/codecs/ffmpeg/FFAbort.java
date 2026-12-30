@@ -75,7 +75,7 @@ public final class FFAbort {
     }
 
     // THE STREAM AN ABORT CLOSES, AT ONCE WHEN IT ALREADY CAME
-    void stream(final InputStream source) {
+    public void stream(final InputStream source) {
         synchronized (this) {
             if (!this.aborted) this.stream = source;
             if (!this.aborted) return;

@@ -1,0 +1,45 @@
+= 4x4 25 fps RGBA quality 50 plays 0 times [0] pixels ace3422f
+93 bytes 80ad55c
+= 64x32 25 fps BGRA quality 50 plays 0 times [0, 40, 80, 120, 160, 200, 240, 280] pixels cfa36f3a
+342 bytes 8b2bfd29
+= 24x16 25 fps BGRA quality 50 plays 0 times [0, 40, 80, 120, 160] pixels b22ecb46
+240 bytes 840d6830
+= 40x30 25 fps RGB quality 50 plays 0 times [0, 40] pixels e9de88fd
+660 bytes 19518825
+= 64x32 25 fps BGRA quality 50 plays 0 times [0, 40, 80] pixels 812a0877
+179 bytes 3d83fe0f
+= 64x48 25 fps RGBA quality 50 plays 0 times [0, 40, 80, 120] pixels f8d9e6fe
+1221 bytes fb6bec27
+= 8x8 60 fps RGBA quality 50 plays 0 times null pixels af373eee
+6333 bytes 2bbe9e4a
+= 8x8 25 fps GRAY quality 50 plays 0 times [0, 40] pixels 7352356f
+132 bytes 1624b0fa
+= 8x8 25 fps GRAY quality 50 plays 1 times [0, 40] pixels 7352356f
+113 bytes a4e354ee
+= 8x8 25 fps GRAY quality 50 plays 3 times [0, 40] pixels 7352356f
+132 bytes 6a27fcc7
+= 8x8 25 fps GRAY quality 50 plays 65536 times [0, 40] pixels 7352356f
+132 bytes 697b0c36
+= 8x8 25 fps GRAY quality 50 plays 0 times [0] pixels 9dec4c29
+48 bytes 380f8f2
+= 8x8 30 fps RGB quality 50 plays 0 times null pixels 696f0c6b
+1572 bytes 2f24993e
+= 8x8 25 fps RGB quality 50 plays 0 times [0, 4, 8] pixels da6fc3c5
+175 bytes 8e0ebe14
+= 16x16 25 fps GRAY quality 50 plays 0 times [0] pixels c91f42e7
+1095 bytes 101de49f
+= 41x29 25 fps GRAY quality 50 plays 0 times [0, 40, 80, 120, 160, 200] pixels 20229cf3
+1142 bytes 1241da14
+= 41x29 25 fps RGB quality 50 plays 0 times [0, 40, 80, 120, 160, 200] pixels 46a9d4c9
+1142 bytes ca0c1077
+= 41x29 25 fps RGBA quality 50 plays 0 times [0, 40, 80, 120, 160, 200] pixels 16f021ea
+= 41x29 25 fps BGRA quality 50 plays 0 times [0, 40, 80, 120, 160, 200] pixels 821b08b
+1956 bytes f1c8efd4
+= 256x192 25 fps RGB quality 50 plays 0 times [0, 40] pixels 3f71c557
+96784 bytes 8742fc57
+= 128x128 25 fps RGB quality 49 plays 0 times [0, 40] pixels 6f6976d5
+11407 bytes d8d3699c
+= 128x128 25 fps RGB quality 50 plays 0 times [0, 40] pixels 6f6976d5
+15097 bytes 54877dd3
+= 32x16 25 fps RGBA quality 0 plays 0 times [0] pixels 924b1de8
+372 bytes 45502f42

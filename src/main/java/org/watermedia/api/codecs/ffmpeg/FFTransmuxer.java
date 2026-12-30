@@ -7,15 +7,18 @@ import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.Decoder;
 import org.watermedia.api.codecs.Demuxer;
+import org.watermedia.api.codecs.Encoder;
 import org.watermedia.api.codecs.Encoding;
 import org.watermedia.api.codecs.Frame;
 import org.watermedia.api.codecs.IFrame;
 import org.watermedia.api.codecs.MediaInfo;
+import org.watermedia.api.codecs.MediaMetadata;
 import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.codecs.Packet;
 import org.watermedia.api.codecs.Samples;
 import org.watermedia.api.codecs.UnsupportedFormatException;
 import org.watermedia.api.codecs.VirtualFrame;
+import org.watermedia.api.codecs.common.Registry;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.MediaType;
@@ -75,6 +78,7 @@ public final class FFTransmuxer implements Closeable {
         this.out = out;
         try {
             if (main == null || muldex == null || (file == null) == (out == null)) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_FFTRANS_NULL) + "Failed to create the transmuxer due to null source, format or target");
+            if (file != null && file.toAbsolutePath().getFileName() == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_FFTRANS_ROOT) + "Failed to create the transmuxer, the target is no file: " + file);
             if (FFMuxer.format(muldex) == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_FFTRANS_FORMAT) + "Failed to create the transmuxer, FFmpeg does not write " + muldex);
             if (!CodecsAPI.ffmpegLoaded()) throw new UnsupportedFormatException(DataTool.errCode(WaterMedia.ERR_FFTRANS_NO_FFMPEG) + "Failed to create the transmuxer due to unavailable FFmpeg");
             this.abort = new FFAbort();
@@ -126,7 +130,6 @@ public final class FFTransmuxer implements Closeable {
         this.ran = true;
         try {
             if (this.abort.aborted()) return false;
-            this.muxer = new FFMuxer(this.muldex, this.file, this.out, this.encoding, this.abort);
             this.open();
             this.pump();
             if (this.abort.aborted()) return false;
@@ -195,44 +198,61 @@ public final class FFTransmuxer implements Closeable {
             if (this.audio.track != null) this.audio.demuxer.select(this.audio.track);
         } else this.video.demuxer.select(this.video.track, this.audio.track);
 
+        // THE TAGS OF THE SOURCE WHEN THE CALLER GIVES NONE. ITS TURN AND ITS SPHERE ARE NOT AMONG THEM, AS THEY COME WITH THE TRACK
+        Encoding described = this.encoding;
+        if (described.metadata().empty()) {
+            final MediaMetadata source = (this.video.track != null ? this.video : this.audio).demuxer.info().metadata();
+            final MediaMetadata tags = new MediaMetadata().title(source.title()).description(source.description()).copyright(source.copyright()).creationTime(source.creationTime())
+                    .album(source.album()).genre(source.genre());
+            source.authors().forEach(tags::author);
+            source.comments().forEach(tags::comment);
+            described = described.metadata(tags);
+        }
+        this.muxer = new FFMuxer(this.muldex, this.file, this.out, described, this.abort);
+
         for (final Lane lane: new Lane[] { this.video, this.audio }) {
             if (lane.track == null) continue;
-            // A TARGET SIZE OR QUALITY ONLY COMES OUT OF AN ENCODE
-            final boolean encode = lane.sound ? this.encoding.audioBitrate() > 0L : this.encoding.quality() >= 0 || this.encoding.bitrate() > 0L || this.encoding.lossless();
-            if (!encode && (lane.codecs.isEmpty() || lane.codecs.contains(lane.track.codec())) && this.muxer.carries(lane.track)) lane.declared = this.muxer.track(lane.track);
+            // A TARGET SIZE, QUALITY OR RATE ONLY COMES OUT OF AN ENCODE, AND SO DOES TRANSPARENCY THE COPY WOULD NOT KEEP. PACKETS THAT ARE NOT OF FFMPEG
+            // ONLY MEAN SOMETHING TO THE DECODER OF THEIR FORMAT
+            final boolean faster = this.encoding.fps() > 0f && (lane.track.fps() <= 0f || lane.track.fps() > this.encoding.fps());
+            final boolean opaque = this.encoding.alpha() && !(lane.track.alpha() && FFEncoder.transparent(lane.track.codec(), this.muldex));
+            final boolean encode = !(lane.track instanceof FFTrack)
+                    || (lane.sound ? this.encoding.audioBitrate() > 0L : this.encoding.quality() >= 0 || this.encoding.bitrate() > 0L || this.encoding.lossless() || faster || opaque);
+            if (!encode && (lane.codecs.isEmpty() || lane.codecs.contains(lane.track.codec())) && this.muxer.carries(lane.track)) this.muxer.track(lane.track);
             else this.encode(lane);
-            LOGGER.debug(IT, "{} {} into {}: {}", lane, lane.track, this.muldex, lane.encoder == null ? "copied" : lane.encoder.encoderName());
+            LOGGER.debug(IT, "{} {} into {}: {}", lane, lane.track, this.muldex, lane.encoder == null ? "copied" : lane.encoder.track());
         }
     }
 
-    // OPENS THE DECODER OF A TRACK AND THE FIRST AVAILABLE ENCODER OF ITS LIST, OR OF THE FORMAT
+    // OPENS THE DECODER OF A TRACK AND THE FIRST ENCODER OF ITS LIST, OR OF THE FORMAT, THAT IS HERE AND CAN HONOR THE ENCODING
     private void encode(final Lane lane) throws IOException {
-        String codec = null;
-        for (final String name: lane.codecs.isEmpty() ? this.muldex.codecs() : lane.codecs)
-            if (codec == null && lane.sound == (Codec.kind(name) == MediaType.AUDIO) && FFCodecs.encodes(name)) codec = name;
-        if (codec == null) throw new UnsupportedFormatException(DataTool.errCode(WaterMedia.ERR_FFTRANS_NO_ENCODER) + "Failed to encode the " + lane + " of " + this.muldex + ", this install encodes " + this.muldex.encoders());
-
         final MediaInfo.Track from = lane.track;
         final FFTrack own = from instanceof final FFTrack track ? track : null;
-        final MediaInfo.Track wanted;
-        if (lane.sound) {
-            wanted = new MediaInfo.Track(0, codec, MediaType.AUDIO, 0, 0, null, 0, null, false, false, 0f, 0, 0, from.sampleRate(), from.channels(), 0L, from.language(), null);
-        } else {
-            final float rate = from.fps() > 0f ? from.fps() : DEFAULT_FPS;
-            lane.limit = this.encoding.fps() > 0f && this.encoding.fps() < rate ? this.encoding.fps() : 0f;
-            wanted = new MediaInfo.Track(0, codec, MediaType.VIDEO, from.width(), from.height(), from.format(), Math.max(8, from.bits()), from.color() == null ? Colorimetry.BT709 : from.color(),
-                    this.encoding.alpha(), false, lane.limit > 0f ? lane.limit : rate, 0, 1, 0, 0, 0L, from.language(), null);
+        // A SOURCE THAT STATES NO RATE MAY PASS ANY LIMIT
+        lane.limit = !lane.sound && this.encoding.fps() > 0f && (from.fps() <= 0f || this.encoding.fps() < from.fps()) ? this.encoding.fps() : 0f;
+        final float rate = lane.limit > 0f ? lane.limit : from.fps() > 0f ? from.fps() : DEFAULT_FPS;
+        UnsupportedFormatException refused = null;
+        for (final String codec: lane.codecs.isEmpty() ? this.muldex.codecs() : lane.codecs) {
+            if (lane.encoder != null || lane.sound != (Codec.kind(codec) == MediaType.AUDIO) || !Registry.encodes(this.muldex, codec)) continue;
+            final MediaInfo.Track wanted = lane.sound
+                    ? new MediaInfo.Track(0, codec, MediaType.AUDIO, 0, 0, null, 0, null, false, false, 0f, 0, 0, from.sampleRate(), from.channels(), 0L, from.language(), null)
+                    : new MediaInfo.Track(0, codec, MediaType.VIDEO, from.width(), from.height(), from.format(), Math.max(8, from.bits()), from.color() == null ? Colorimetry.BT709 : from.color(),
+                            this.encoding.alpha(), false, rate, 0, 1, 0, 0, 0L, from.language(), null);
+            // FFMPEG'S GETS WHAT ONLY A TRACK OF ITS OWN STATES. ANY OTHER ONE IS WHAT A MOD REGISTERED
+            try { lane.encoder = FFCodecs.encodes(codec) ? new FFEncoder(wanted, this.encoding, this.muldex, own) : Registry.encoder(this.muldex, wanted, this.encoding); }
+            catch (final UnsupportedFormatException e) { refused = e; }
         }
+        if (lane.encoder == null) throw refused != null ? refused : new UnsupportedFormatException(DataTool.errCode(WaterMedia.ERR_FFTRANS_NO_ENCODER) + "Failed to encode the " + lane + " of " + this.muldex + ", this install encodes " + this.muldex.encoders());
         // THE FRAMES STAY IN FFMPEG'S MEMORY, SO ONE THE ENCODER TAKES AS IT IS IS NEVER COPIED
         lane.decoder = own != null && lane.demuxer instanceof FFDemuxer ? FFDecoder.open(own, new FFDecoder.Target(true, false, 0, null), this.warnings) : lane.demuxer.decoder(from);
-        lane.encoder = new FFEncoder(wanted, this.encoding, this.muldex, own);
-        lane.declared = this.muxer.track(lane.encoder.track());
+        final MediaInfo.Track declared = this.muxer.track(lane.encoder.track());
+        if (lane.encoder instanceof final FFEncoder ffmpeg) ffmpeg.abort = this.abort;
         if (lane.sound) return;
-        this.encoder = lane.encoder.encoderName();
-        if (lane.declared.width() != from.width() || lane.declared.height() != from.height())
-            this.warnings.add(IT, WaterMedia.WARN_MUXER_ODD_SIZE, codec + " needs even sides: " + from.width() + "x" + from.height() + " is stretched to " + lane.declared.width() + "x" + lane.declared.height());
-        if (lane.declared.bits() < from.bits())
-            this.warnings.add(IT, WaterMedia.WARN_MUXER_DEPTH, codec + " cannot carry " + from.bits() + " bits here, the video is written in " + lane.declared.bits());
+        this.encoder = lane.encoder instanceof final FFEncoder ffmpeg ? ffmpeg.encoderName() : declared.codec();
+        if (declared.width() != from.width() || declared.height() != from.height())
+            this.warnings.add(IT, WaterMedia.WARN_MUXER_ODD_SIZE, declared.codec() + " needs even sides: " + from.width() + "x" + from.height() + " is stretched to " + declared.width() + "x" + declared.height());
+        if (declared.bits() < from.bits())
+            this.warnings.add(IT, WaterMedia.WARN_MUXER_DEPTH, declared.codec() + " cannot carry " + from.bits() + " bits here, the video is written in " + declared.bits());
     }
 
     // READS EVERY SOURCE TO ITS END. THE ONE BEHIND IN TIME IS READ NEXT, SO THE MUXER INTERLEAVES A FEW PACKETS AND NEVER HOLDS A WHOLE TRACK
@@ -268,8 +288,8 @@ public final class FFTransmuxer implements Closeable {
         lane.decoder.packet(packet);
         if (lane.sound) for (Samples block; (block = lane.decoder.samples()) != null; this.drain(lane)) lane.encoder.samples(block);
         else for (IFrame frame; (frame = lane.decoder.frame()) != null; this.drain(lane)) {
-            if (this.abort.aborted()) return;
             try {
+                if (this.abort.aborted()) return;
                 // THE EXACT TIME OF FFMPEG'S FRAMES, WHICH MILLISECONDS WOULD ROUND
                 final long us = frame instanceof final FFFrame own && own.timeUs != Frame.NO_TIME ? own.timeUs : frame.timeMs() == Frame.NO_TIME ? lane.nextUs : frame.timeMs() * 1_000L;
                 lane.nextUs = us + Math.max(1L, frame.durationMs()) * 1_000L;
@@ -280,7 +300,15 @@ public final class FFTransmuxer implements Closeable {
                     if (slot <= lane.slot) continue;
                     lane.slot = slot;
                 }
-                lane.encoder.frame(frame, Math.max(0L, us), lane.limit > 0f ? 0L : frame.durationMs() * 1_000L);
+                final long durationMs = lane.limit > 0f ? 0L : frame.durationMs();
+                if (lane.encoder instanceof final FFEncoder own) {
+                    own.frame(frame, Math.max(0L, us), durationMs * 1_000L);
+                    continue;
+                }
+                // A REGISTERED ONE TAKES MILLISECONDS THAT GROW
+                final Frame ram = frame.download();
+                lane.lastMs = Math.max(lane.lastMs + 1L, Math.max(0L, us) / 1_000L);
+                lane.encoder.frame(new Frame(ram.pixels(), ram.width(), ram.height(), ram.format(), ram.bits(), ram.color(), lane.lastMs, durationMs));
             } finally {
                 if (frame instanceof final VirtualFrame virtual) virtual.close();
             }
@@ -354,11 +382,12 @@ public final class FFTransmuxer implements Closeable {
         private boolean wanted = true, required;
         private List<String> codecs = List.of();
         private Demuxer demuxer;
-        private MediaInfo.Track track, declared;
+        private MediaInfo.Track track;
         private Decoder decoder;
-        private FFEncoder encoder;
+        private Encoder encoder;
         private long clockMs = Long.MIN_VALUE;
         private long nextUs;
+        private long lastMs = -1L;
         private float limit;
         private long slot = -1L;
 

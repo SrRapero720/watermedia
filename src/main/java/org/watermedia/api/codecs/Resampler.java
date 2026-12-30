@@ -106,7 +106,7 @@ public final class Resampler implements Closeable {
             if (this.ffmpeg == null) this.ffmpeg = new FFResampler();
             return this.ffmpeg.samples(samples, this.type, this.sampleRate, this.channels);
         }
-        if (samples == null) return new Samples(ByteBuffer.allocateDirect(0), this.type, this.channels, this.sampleRate, Frame.NO_TIME);
+        if (samples == null) return new Samples(ByteBuffer.allocateDirect(0), this.type, this.sampleRate, this.channels, Frame.NO_TIME);
         if (same) return samples;
         throw new UnsupportedFormatException(DataTool.errCode(WaterMedia.ERR_RESAMPLER_SOUND_NO_FFMPEG) + "Failed to convert the samples, it needs FFmpeg");
     }

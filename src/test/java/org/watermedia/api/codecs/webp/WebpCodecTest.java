@@ -5,7 +5,6 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
-import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.Decoder;
 import org.watermedia.api.codecs.Demuxer;
 import org.watermedia.api.codecs.IFrame;
@@ -19,6 +18,7 @@ import org.watermedia.test.support.CodecRoutes.Whole;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.ImageBytes;
 import org.watermedia.test.support.ImageBytes.Bits;
+import org.watermedia.test.support.Recorded;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -46,7 +46,7 @@ import static org.watermedia.test.support.ImageBytes.vp8x;
 import static org.watermedia.test.support.ImageBytes.webpChunk;
 
 /**
- * Verifies the WebP demuxer and decoder: the same frames, delays, metadata and errors as the old reader over the bundled
+ * Verifies the WebP demuxer and decoder: the same frames, delays, metadata and errors as recorded over the bundled
  * stills and animation, the hostile corpus, every EXIF orientation and hand-built containers, and what only the new
  * route has (one decoder for both codecs on another thread, a flush in the middle, transparency and closed packets).
  */
@@ -120,7 +120,7 @@ public class WebpCodecTest {
         return animation(200, 100, frames);
     }
 
-    // EVERY FILE THE TESTS OF THE OLD READER BUILD, BY WHAT IT PROVES
+    // EVERY FILE OTHER TESTS BUILD, BY WHAT IT PROVES
     private static Map<String, byte[]> built() {
         final Map<String, byte[]> out = new LinkedHashMap<>();
         final byte[] still = Fixtures.readAll(Fixtures.WEBP_LOSSLESS_DIR.resolve("4.webp"));
@@ -199,7 +199,7 @@ public class WebpCodecTest {
 
     // NESTED TYPES
     @Nested
-    @DisplayName("Same as the old reader")
+    @DisplayName("Same as recorded")
     class Routes {
 
         @TestFactory
@@ -215,7 +215,8 @@ public class WebpCodecTest {
             final byte[] cut = animation(4, 4, color(0), anmf(0, 0, 2, 2, 1, solid(2, 2, -1)));
             for (int length = 12; length < cut.length; length++) files.put("cut at " + length, Arrays.copyOf(cut, length));
             final List<DynamicTest> tests = new ArrayList<>();
-            files.forEach((name, bytes) -> tests.add(dynamicTest(name, () -> CodecRoutes.same(name, bytes, WebpDemuxer::new, WebpDecoder::new))));
+            final Recorded recorded = new Recorded("webp.txt");
+            files.forEach((name, bytes) -> tests.add(dynamicTest(name, () -> CodecRoutes.same(recorded, name, bytes, WebpDemuxer::new, WebpDecoder::new))));
             return tests;
         }
     }

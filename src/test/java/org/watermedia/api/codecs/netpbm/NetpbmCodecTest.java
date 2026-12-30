@@ -10,9 +10,9 @@ import org.watermedia.api.codecs.Frame;
 import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.codecs.Packet;
-import org.watermedia.api.codecs.readers.NetpbmReader;
 import org.watermedia.test.support.CodecRoute;
 import org.watermedia.test.support.Fixtures;
+import org.watermedia.test.support.Recorded;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -38,6 +38,8 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
  */
 @DisplayName("Netpbm demuxer and decoder")
 public class NetpbmCodecTest {
+    private static final Recorded RECORDED = new Recorded("netpbm.txt");
+
     // UTILITY
     private static byte[] file(final String header, final int... raster) {
         final byte[] head = header.getBytes(StandardCharsets.ISO_8859_1);
@@ -50,13 +52,12 @@ public class NetpbmCodecTest {
         return "P7\nWIDTH 2\nHEIGHT 1\nDEPTH " + depth + "\nMAXVAL " + maxVal + "\nTUPLTYPE " + tuple + "\nENDHDR\n";
     }
 
-    // THE OLD READER STARTS PAST THE MAGIC AND TAKES ITS DIGIT
     private static IOException same(final String name, final byte[] file) {
-        return CodecRoute.same(name, file, source -> new NetpbmReader(source.position(2), file[1] - '0'), NetpbmDemuxer::new);
+        return CodecRoute.same(RECORDED, name, file, NetpbmDemuxer::new);
     }
 
     @TestFactory
-    @DisplayName("Every fixture and hostile file reads as through the old reader")
+    @DisplayName("Every fixture and hostile file reads as recorded")
     List<DynamicTest> files() throws IOException {
         final List<DynamicTest> tests = new ArrayList<>();
         for (final Path directory: List.of(Fixtures.NETPBM_DIR, Fixtures.PENTEST_DIR.resolve("netpbm"))) {
@@ -70,7 +71,7 @@ public class NetpbmCodecTest {
     }
 
     @TestFactory
-    @DisplayName("Every variant and malformed file reads as through the old reader")
+    @DisplayName("Every variant and malformed file reads as recorded")
     List<DynamicTest> variants() {
         final List<byte[]> good = List.of(file("P1\n# two rows\n3 2\n101\n0 1 0\n"), file("P2 2 2 15\n0 15\n7 3\n"), file("P2 2 1 15 99#c\n4"), file("P3 2 1 255 255 0 0 0 0 255"),
                 file("P4 9 2\n", 0xA5, 0x80, 0x5A, 0), file("P5 2 1 100\n", 40, 200), file("P5 2 1 65535\n", 255, 255, 128, 0), file("P6 2 1 1000\n", 3, 232, 1, 2, 0, 9, 0, 0, 255, 255, 1, 1),
@@ -82,16 +83,26 @@ public class NetpbmCodecTest {
                 file("P7\nWIDTH\nENDHDR\n"), file("P7\nWIDTH "), file(pam(4, 255, "CMYK")), file(pam(1, 255, "")), file(pam(4, 255, "RGB")), file(pam(1, 255, "BLACKANDWHITE")), file(pam(1, 255, "RGB\nTUPLTYPE RGB")),
                 file(pam(1, 255, "x".repeat(300))), file(pam(1, 255, "a\rb\u0001")));
         final List<DynamicTest> tests = new ArrayList<>();
-        for (final byte[] file: good) tests.add(dynamicTest(new String(file, StandardCharsets.ISO_8859_1).lines().findFirst().orElseThrow() + " good " + tests.size(), () -> assertNull(same("good", file))));
-        for (final byte[] file: bad) tests.add(dynamicTest("bad " + tests.size(), () -> assertTrue(same("bad " + new String(file, StandardCharsets.ISO_8859_1), file) instanceof CodecException)));
+        for (final byte[] file: good) {
+            final String name = new String(file, StandardCharsets.ISO_8859_1).lines().findFirst().orElseThrow() + " good " + tests.size();
+            tests.add(dynamicTest(name, () -> assertNull(same(name, file))));
+        }
+        for (final byte[] file: bad) {
+            final String name = "bad " + tests.size();
+            tests.add(dynamicTest(name, () -> assertTrue(same(name, file) instanceof CodecException)));
+        }
         // RANDOM DAMAGE TO THE HEADERS OF ALL OF THEM
         tests.add(dynamicTest("damaged", () -> {
             final Random random = new Random(5_700);
             final byte[] alphabet = "0123456789 \n#PEW".getBytes(StandardCharsets.US_ASCII);
+            final List<String> batch = new ArrayList<>();
             for (int round = 0; round < 5_000; round++) {
                 final byte[] file = good.get(round % good.size()).clone();
                 for (int i = random.nextInt(3); i >= 0; i--) file[2 + random.nextInt(file.length - 2)] = alphabet[random.nextInt(alphabet.length)];
-                same("round " + round + " " + new String(file, StandardCharsets.ISO_8859_1), file);
+                batch.addAll(CodecRoute.read("round " + round + " " + new String(file, StandardCharsets.ISO_8859_1), file, NetpbmDemuxer::new).lines());
+                if (round % 50 < 49) continue;
+                RECORDED.same("rounds up to " + round, List.of(Recorded.hash(batch)));
+                batch.clear();
             }
         }));
         return tests;

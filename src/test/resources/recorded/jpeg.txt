@@ -1,0 +1,2032 @@
+= 1.jpg
+600x800 GRAY frames=1 plays=1 ms=0 fps=0.0
+600x800 GRAY 0 9ea81fe7
+= 2.jpg
+2048x1536 BGRA frames=1 plays=1 ms=0 fps=0.0
+2048x1536 BGRA 0 f32718f0
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 1
+= 3.jpg
+2048x1536 BGRA frames=1 plays=1 ms=0 fps=0.0
+2048x1536 BGRA 0 b9879393
+= 4.jpg
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 db711cfc
+= 6.jpg
+640x360 BGRA frames=1 plays=1 ms=0 fps=0.0
+640x360 BGRA 0 da08e078
+= 7.jpg
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= chroma-taller-than-luma.jpg
+64x64 BGRA frames=1 plays=1 ms=0 fps=0.0
+64x64 BGRA 0 f6aea487
+= dht-segment-overread.jpg
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 16 code counts needed, 0 left in segment
+= progressive-eobrun-blowup.jpg
+CodecException: Failed to decode the progressive JPEG scan due to refinement scan on component 1 coefficient 1 has no preceding pass at Al=1
+= repeated-sof-churn.jpg
+CodecException: Failed to read the JPEG frame header due to duplicate frame header
+= sof-dimension-bomb.jpg
+CodecException: Failed to read the JPEG frame header due to invalid dimensions: 16384x16384 (max 16384 per axis, 67108864 pixels)
+= sof-length-mismatch.jpg
+CodecException: Failed to read the JPEG frame header due to malformed length: 8 (expected 17 for 3 components)
+= sof1-silently-skipped.jpg
+CodecException: Failed to decode the JPEG scan due to missing DC Huffman table: 0
+= truncated-entropy.jpg
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFD9
+= truncated-segment.jpg
+CodecException: Failed to read the JPEG segment due to truncated data: 15 bytes declared, 3 available
+= extended sequential
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= gray turned 1
+600x800 GRAY frames=1 plays=1 ms=0 fps=0.0
+600x800 GRAY 0 9ea81fe7
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 1
+= color turned 1
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 1
+= gray turned 2
+600x800 GRAY frames=1 plays=1 ms=0 fps=0.0
+600x800 GRAY 0 b9b049a9
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 2
+= color turned 2
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 3aad8ae3
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 2
+= gray turned 3
+600x800 GRAY frames=1 plays=1 ms=0 fps=0.0
+600x800 GRAY 0 7c941666
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 3
+= color turned 3
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 4074b67f
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 3
+= gray turned 4
+600x800 GRAY frames=1 plays=1 ms=0 fps=0.0
+600x800 GRAY 0 25817d5a
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 4
+= color turned 4
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 3eda1a09
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 4
+= gray turned 5
+800x600 GRAY frames=1 plays=1 ms=0 fps=0.0
+800x600 GRAY 0 64e2096
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 5
+= color turned 5
+95x127 BGRA frames=1 plays=1 ms=0 fps=0.0
+95x127 BGRA 0 f24eafa
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 5
+= gray turned 6
+800x600 GRAY frames=1 plays=1 ms=0 fps=0.0
+800x600 GRAY 0 362fcf8b
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 6
+= color turned 6
+95x127 BGRA frames=1 plays=1 ms=0 fps=0.0
+95x127 BGRA 0 b2f95755
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 6
+= gray turned 7
+800x600 GRAY frames=1 plays=1 ms=0 fps=0.0
+800x600 GRAY 0 29b3747a
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 7
+= color turned 7
+95x127 BGRA frames=1 plays=1 ms=0 fps=0.0
+95x127 BGRA 0 eb549c8b
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 7
+= gray turned 8
+800x600 GRAY frames=1 plays=1 ms=0 fps=0.0
+800x600 GRAY 0 617a3308
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 8
+= color turned 8
+95x127 BGRA frames=1 plays=1 ms=0 fps=0.0
+95x127 BGRA 0 3dbb7f9b
+exif: byte[73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 18, 1, 3, 0, 1, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0]
+orientation: Integer 8
+= comments
+600x800 GRAY frames=1 plays=1 ms=0 fps=0.0
+600x800 GRAY 0 9ea81fe7
+comments: ["first", "second"]
+= comments past the cap
+600x800 GRAY frames=1 plays=1 ms=0 fps=0.0
+600x800 GRAY 0 9ea81fe7
+comments: 448 characters 70d1205c
+= XMP
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 db711cfc
+title: "T"
+authors: ["A"]
+comments: ["L"]
+xmp: 588 characters 57d38ca5
+= ICC in two slices
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 db711cfc
+icc_profile: byte[1, 2, 7, 8, 9]
+= ICC missing a slice
+= Adobe RGB under JFIF
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 db711cfc
+= Adobe RGB
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 c43cb6e7
+= no color evidence
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 db711cfc
+= restarts
+8x160 GRAY frames=1 plays=1 ms=0 fps=0.0
+8x160 GRAY 0 6cc2d84a
+= restarts without end marker
+= stuffed and filled bytes behind the scan
+= nested SOI
+8x24 GRAY frames=1 plays=1 ms=0 fps=0.0
+8x24 GRAY 0 988041c9
+= missing restart
+CodecException: Failed to read the JPEG restart marker due to a different marker found
+= process c3
+UnsupportedFormatException: Failed to decode the JPEG frame due to unsupported frame type FFC3 (lossless)
+= process c5
+UnsupportedFormatException: Failed to decode the JPEG frame due to unsupported frame type FFC5 (hierarchical)
+= process c9
+UnsupportedFormatException: Failed to decode the JPEG frame due to unsupported frame type FFC9 (arithmetic coding)
+= process cd
+UnsupportedFormatException: Failed to decode the JPEG frame due to unsupported frame type FFCD (hierarchical arithmetic coding)
+= 12 bits c0
+CodecException: Failed to read the JPEG frame header due to invalid sample precision for frame type FFC0: 12 bits
+= 12 bits c1
+= 12 bits c2
+UnsupportedFormatException: Failed to read the JPEG frame header due to unsupported sample precision: 12 bits
+= 7 bits
+CodecException: Failed to read the JPEG frame header due to invalid sample precision for frame type FFC2: 7 bits
+= height in DNL
+UnsupportedFormatException: Failed to read the JPEG frame header due to unsupported height defined by a DNL marker
+= no width
+CodecException: Failed to read the JPEG frame header due to invalid dimensions: 0x800 (max 16384 per axis, 67108864 pixels)
+= four components
+UnsupportedFormatException: Failed to read the JPEG frame header due to unsupported component count: 4 (CMYK or YCCK)
+= no components
+CodecException: Failed to read the JPEG frame header due to no declared components
+= sampling 5x1
+CodecException: Failed to read the JPEG frame header due to invalid sampling factor: 5x1
+= quantization table 7
+CodecException: Failed to read the JPEG frame header due to invalid quantization table: 7
+= another quantization table
+CodecException: Failed to decode the JPEG scan due to missing quantization table: 3
+= unknown marker
+CodecException: Failed to parse the JPEG stream due to unknown marker FF01
+= no frame
+= nothing behind SOI
+CodecException: Failed to build the JPEG frame due to frame header not found
+= no marker
+CodecException: Failed to read the JPEG marker due to marker not found
+= cut in the frame header
+CodecException: Failed to read the JPEG segment due to truncated data: 9 bytes declared, 2 available
+= cut at 2
+CodecException: Failed to build the JPEG frame due to frame header not found
+= cut at 9
+CodecException: Failed to read the JPEG segment due to truncated data: 14 bytes declared, 3 available
+= cut at 16
+CodecException: Failed to read the JPEG segment due to truncated data: 14 bytes declared, 10 available
+= cut at 23
+CodecException: Failed to read the JPEG stream due to unexpected end of data
+= cut at 30
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 2 available
+= cut at 37
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 9 available
+= cut at 44
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 16 available
+= cut at 51
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 23 available
+= cut at 58
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 30 available
+= cut at 65
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 37 available
+= cut at 72
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 44 available
+= cut at 79
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 51 available
+= cut at 86
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 58 available
+= cut at 93
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 65 available
+= cut at 100
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 72 available
+= cut at 107
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 79 available
+= cut at 114
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 86 available
+= cut at 121
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 93 available
+= cut at 128
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 100 available
+= cut at 135
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 107 available
+= cut at 142
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 114 available
+= cut at 149
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 121 available
+= cut at 156
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 128 available
+= cut at 163
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 135 available
+= cut at 170
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 142 available
+= cut at 177
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 149 available
+= cut at 184
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 156 available
+= cut at 191
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 163 available
+= cut at 198
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 170 available
+= cut at 205
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 177 available
+= cut at 212
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 184 available
+= cut at 219
+CodecException: Failed to read the JPEG segment due to truncated data: 195 bytes declared, 191 available
+= cut at 226
+CodecException: Failed to read the JPEG stream due to unexpected end of data
+= cut at 233
+CodecException: Failed to read the JPEG segment due to truncated data: 15 bytes declared, 6 available
+= cut at 240
+CodecException: Failed to read the JPEG segment due to truncated data: 15 bytes declared, 13 available
+= cut at 247
+CodecException: Failed to read the JPEG segment due to truncated data: 43 bytes declared, 1 available
+= cut at 254
+CodecException: Failed to read the JPEG segment due to truncated data: 43 bytes declared, 8 available
+= cut at 261
+CodecException: Failed to read the JPEG segment due to truncated data: 43 bytes declared, 15 available
+= cut at 268
+CodecException: Failed to read the JPEG segment due to truncated data: 43 bytes declared, 22 available
+= cut at 275
+CodecException: Failed to read the JPEG segment due to truncated data: 43 bytes declared, 29 available
+= cut at 282
+CodecException: Failed to read the JPEG segment due to truncated data: 43 bytes declared, 36 available
+= cut at 289
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 8b613543
+= cut at 296
+CodecException: Failed to read the JPEG segment due to truncated data: 10 bytes declared, 3 available
+= cut at 303
+= cut at 310
+= cut at 317
+= cut at 324
+= cut at 331
+= cut at 338
+= cut at 345
+= cut at 352
+= cut at 359
+= cut at 366
+= cut at 373
+= cut at 380
+= cut at 387
+= cut at 394
+= cut at 401
+= cut at 408
+= cut at 415
+= cut at 422
+= cut at 429
+= cut at 436
+= cut at 443
+= cut at 450
+= cut at 457
+= cut at 464
+= cut at 471
+= cut at 478
+= cut at 485
+= cut at 492
+= cut at 499
+= cut at 506
+= cut at 513
+= cut at 520
+= cut at 527
+= cut at 534
+= cut at 541
+= cut at 548
+= cut at 555
+= cut at 562
+= cut at 569
+= cut at 576
+= cut at 583
+= cut at 590
+= cut at 597
+= cut at 604
+= cut at 611
+= cut at 618
+= cut at 625
+= cut at 632
+= cut at 639
+= cut at 646
+= cut at 653
+= cut at 660
+= cut at 667
+= cut at 674
+= cut at 681
+= cut at 688
+= cut at 695
+= cut at 702
+= cut at 709
+= cut at 716
+= cut at 723
+= cut at 730
+= cut at 737
+= cut at 744
+= cut at 751
+= cut at 758
+= cut at 765
+= cut at 772
+= cut at 779
+= cut at 786
+= cut at 793
+= cut at 800
+= cut at 807
+= cut at 814
+= cut at 821
+= cut at 828
+= cut at 835
+= cut at 842
+= cut at 849
+= cut at 856
+= cut at 863
+= cut at 870
+= cut at 877
+= cut at 884
+= cut at 891
+= cut at 898
+= cut at 905
+= cut at 912
+= cut at 919
+= cut at 926
+= cut at 933
+= cut at 940
+= cut at 947
+= cut at 954
+= cut at 961
+= cut at 968
+= cut at 975
+= cut at 982
+= cut at 989
+= cut at 996
+= cut at 1003
+= cut at 1010
+= cut at 1017
+= cut at 1024
+= cut at 1031
+= cut at 1038
+= cut at 1045
+= cut at 1052
+= cut at 1059
+= cut at 1066
+= cut at 1073
+= cut at 1080
+= cut at 1087
+= cut at 1094
+= cut at 1101
+= cut at 1108
+= cut at 1115
+= cut at 1122
+= cut at 1129
+= cut at 1136
+= cut at 1143
+= cut at 1150
+= cut at 1157
+= cut at 1164
+= cut at 1171
+= cut at 1178
+= cut at 1185
+= cut at 1192
+= cut at 1199
+= cut at 1206
+= cut at 1213
+= cut at 1220
+= cut at 1227
+= cut at 1234
+= cut at 1241
+= cut at 1248
+= cut at 1255
+= cut at 1262
+= cut at 1269
+= cut at 1276
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1283
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 f160bf59
+= cut at 1290
+CodecException: Failed to read the JPEG segment due to truncated data: 18 bytes declared, 5 available
+= cut at 1297
+CodecException: Failed to read the JPEG segment due to truncated data: 18 bytes declared, 12 available
+= cut at 1304
+CodecException: Failed to read the JPEG marker due to truncated data
+= cut at 1311
+CodecException: Failed to read the JPEG segment due to truncated data: 6 bytes declared, 4 available
+= cut at 1318
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1325
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 32 range 1-2 shift 0
+= cut at 1332
+= cut at 1339
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1346
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 88 range 1-2 shift 0
+= cut at 1353
+= cut at 1360
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1367
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 144 range 1-2 shift 0
+= cut at 1374
+= cut at 1381
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1388
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 200 range 1-2 shift 0
+= cut at 1395
+= cut at 1402
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1409
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 256 range 1-2 shift 0
+= cut at 1416
+= cut at 1423
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1430
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 312 range 1-2 shift 0
+= cut at 1437
+= cut at 1444
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1451
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 368 range 1-2 shift 0
+= cut at 1458
+= cut at 1465
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1472
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 424 range 1-2 shift 0
+= cut at 1479
+= cut at 1486
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1493
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 480 range 1-2 shift 0
+= cut at 1500
+= cut at 1507
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1514
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 536 range 1-2 shift 0
+= cut at 1521
+= cut at 1528
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1535
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 592 range 1-2 shift 0
+= cut at 1542
+= cut at 1549
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1556
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 648 range 1-2 shift 0
+= cut at 1563
+= cut at 1570
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1577
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 704 range 1-2 shift 0
+= cut at 1584
+= cut at 1591
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1598
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 760 range 1-2 shift 0
+= cut at 1605
+= cut at 1612
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1619
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 816 range 1-2 shift 0
+= cut at 1626
+= cut at 1633
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1640
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 872 range 1-2 shift 0
+= cut at 1647
+= cut at 1654
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1661
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 928 range 1-2 shift 0
+= cut at 1668
+= cut at 1675
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1682
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 984 range 1-2 shift 0
+= cut at 1689
+= cut at 1696
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1703
+CodecException: Failed to read the JPEG segment due to truncated data: 18 bytes declared, 2 available
+= cut at 1710
+CodecException: Failed to read the JPEG segment due to truncated data: 18 bytes declared, 9 available
+= cut at 1717
+CodecException: Failed to read the JPEG segment due to truncated data: 18 bytes declared, 16 available
+= cut at 1724
+CodecException: Failed to read the JPEG segment due to truncated data: 6 bytes declared, 1 available
+= cut at 1731
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 73f19fff
+= cut at 1738
+CodecException: Failed to read the JPEG segment due to truncated data: 18 bytes declared, 3 available
+= cut at 1745
+CodecException: Failed to read the JPEG segment due to truncated data: 18 bytes declared, 10 available
+= cut at 1752
+CodecException: Failed to read the JPEG segment due to truncated data: 18 bytes declared, 17 available
+= cut at 1759
+CodecException: Failed to read the JPEG segment due to truncated data: 6 bytes declared, 2 available
+= cut at 1766
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 1 block 0 range 1-63 shift 0
+= cut at 1773
+CodecException: Failed to read the JPEG segment due to truncated data: 19 bytes declared, 4 available
+= cut at 1780
+CodecException: Failed to read the JPEG segment due to truncated data: 19 bytes declared, 11 available
+= cut at 1787
+CodecException: Failed to read the JPEG segment due to truncated data: 19 bytes declared, 18 available
+= cut at 1794
+CodecException: Failed to read the JPEG segment due to truncated data: 6 bytes declared, 2 available
+= cut at 1801
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 4 range 1-63 shift 0
+= cut at 1808
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 16 range 1-63 shift 0
+= cut at 1815
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 27 range 1-63 shift 0
+= cut at 1822
+= cut at 1829
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1836
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 60 range 1-63 shift 0
+= cut at 1843
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 72 range 1-63 shift 0
+= cut at 1850
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 83 range 1-63 shift 0
+= cut at 1857
+= cut at 1864
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1871
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 116 range 1-63 shift 0
+= cut at 1878
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 128 range 1-63 shift 0
+= cut at 1885
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 139 range 1-63 shift 0
+= cut at 1892
+= cut at 1899
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1906
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 172 range 1-63 shift 0
+= cut at 1913
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 184 range 1-63 shift 0
+= cut at 1920
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 195 range 1-63 shift 0
+= cut at 1927
+= cut at 1934
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1941
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 228 range 1-63 shift 0
+= cut at 1948
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 240 range 1-63 shift 0
+= cut at 1955
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 251 range 1-63 shift 0
+= cut at 1962
+= cut at 1969
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 1976
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 284 range 1-63 shift 0
+= cut at 1983
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 296 range 1-63 shift 0
+= cut at 1990
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 307 range 1-63 shift 0
+= cut at 1997
+= cut at 2004
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 2011
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 340 range 1-63 shift 0
+= cut at 2018
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 352 range 1-63 shift 0
+= cut at 2025
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 363 range 1-63 shift 0
+= cut at 2032
+= cut at 2039
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 2046
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 396 range 1-63 shift 0
+= cut at 2053
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 408 range 1-63 shift 0
+= cut at 2060
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 419 range 1-63 shift 0
+= cut at 2067
+= cut at 2074
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 2081
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 452 range 1-63 shift 0
+= cut at 2088
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 464 range 1-63 shift 0
+= cut at 2095
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 475 range 1-63 shift 0
+= cut at 2102
+= cut at 2109
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 2116
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 508 range 1-63 shift 0
+= cut at 2123
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 520 range 1-63 shift 0
+= cut at 2130
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 531 range 1-63 shift 0
+= cut at 2137
+= cut at 2144
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 2151
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 564 range 1-63 shift 0
+= cut at 2158
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 576 range 1-63 shift 0
+= cut at 2165
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 587 range 1-63 shift 0
+= cut at 2172
+= cut at 2179
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 2186
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 620 range 1-63 shift 0
+= cut at 2193
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 632 range 1-63 shift 0
+= cut at 2200
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 643 range 1-63 shift 0
+= cut at 2207
+= cut at 2214
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 2221
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 676 range 1-63 shift 0
+= cut at 2228
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 688 range 1-63 shift 0
+= cut at 2235
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 699 range 1-63 shift 0
+= cut at 2242
+= cut at 2249
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 2256
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 732 range 1-63 shift 0
+= cut at 2263
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 744 range 1-63 shift 0
+= cut at 2270
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 755 range 1-63 shift 0
+= cut at 2277
+= cut at 2284
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 2291
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 788 range 1-63 shift 0
+= cut at 2298
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 800 range 1-63 shift 0
+= cut at 2305
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 811 range 1-63 shift 0
+= cut at 2312
+= cut at 2319
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 2326
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 844 range 1-63 shift 0
+= cut at 2333
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 856 range 1-63 shift 0
+= cut at 2340
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 867 range 1-63 shift 0
+= cut at 2347
+= cut at 2354
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 2361
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 900 range 1-63 shift 0
+= cut at 2368
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 912 range 1-63 shift 0
+= cut at 2375
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 923 range 1-63 shift 0
+= cut at 2382
+= cut at 2389
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 2396
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 956 range 1-63 shift 0
+= cut at 2403
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 968 range 1-63 shift 0
+= cut at 2410
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 979 range 1-63 shift 0
+= cut at 2417
+= cut at 2424
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFFFFFFFFF
+= cut at 2431
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 1012 range 1-63 shift 0
+= cut at 2438
+= changed at 2
+= changed at 7
+= changed at 12
+= changed at 17
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 db711cfc
+= changed at 22
+CodecException: Failed to read the JPEG segment due to truncated data: 9472 bytes declared, 2416 available
+= changed at 27
+CodecException: Failed to read the JPEG DQT segment due to invalid quantization table: 15
+= changed at 32
+= changed at 37
+= changed at 42
+= changed at 47
+= changed at 52
+= changed at 57
+= changed at 62
+= changed at 67
+= changed at 72
+= changed at 77
+= changed at 82
+= changed at 87
+= changed at 92
+= changed at 97
+= changed at 102
+= changed at 107
+= changed at 112
+= changed at 117
+= changed at 122
+= changed at 127
+= changed at 132
+= changed at 137
+= changed at 142
+= changed at 147
+= changed at 152
+= changed at 157
+= changed at 162
+= changed at 167
+= changed at 172
+= changed at 177
+= changed at 182
+= changed at 187
+= changed at 192
+= changed at 197
+= changed at 202
+= changed at 207
+= changed at 212
+= changed at 217
+= changed at 222
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 db711cfc
+= changed at 227
+CodecException: Failed to read the JPEG frame header due to invalid sample precision for frame type FFC2: 45 bits
+= changed at 232
+UnsupportedFormatException: Failed to read the JPEG frame header due to unsupported component count: 38
+= changed at 237
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 c93a47c3
+= changed at 242
+CodecException: Failed to decode the JPEG scan due to missing DC Huffman table: 0
+= changed at 247
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 39 symbols declared, 26 left in segment
+= changed at 252
+= changed at 257
+= changed at 262
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 41 symbols declared, 26 left in segment
+= changed at 267
+CodecException: Failed to read the JPEG DHT segment due to invalid Huffman table
+= changed at 272
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 40 symbols declared, 5 left in segment
+= changed at 277
+= changed at 282
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 42 symbols declared, 5 left in segment
+= changed at 287
+CodecException: Failed to decode the JPEG DC coefficient due to invalid magnitude category: 45
+= changed at 292
+CodecException: Failed to read the JPEG scan header due to malformed length: 41 (expected 12 for 3 components)
+= changed at 297
+CodecException: Failed to read the JPEG scan header due to invalid table selector: 3/5
+= changed at 302
+CodecException: Failed to decode the progressive JPEG scan due to invalid successive approximation: Ah=2 Al=5
+= changed at 307
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 a0245939
+= changed at 312
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 be73f81a
+= changed at 317
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 322
+= changed at 327
+= changed at 332
+= changed at 337
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 342
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 347
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 352
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 b9d32cb7
+= changed at 357
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 f2df1bbd
+= changed at 362
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 712f83ea
+= changed at 367
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 4102a589
+= changed at 372
+= changed at 377
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 382
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 5db429b6
+= changed at 387
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 392
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 db619a0a
+= changed at 397
+= changed at 402
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 407
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 d71b65f1
+= changed at 412
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 417
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 422
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 a3f57fb
+= changed at 427
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 1593b96
+= changed at 432
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 437
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 442
+= changed at 447
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 452
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 898526cc
+= changed at 457
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 462
+= changed at 467
+= changed at 472
+= changed at 477
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 482
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 487
+= changed at 492
+= changed at 497
+= changed at 502
+= changed at 507
+= changed at 512
+= changed at 517
+= changed at 522
+= changed at 527
+= changed at 532
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 537
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 542
+= changed at 547
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 552
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 53cb0250
+= changed at 557
+= changed at 562
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 567
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 f84bfcd5
+= changed at 572
+= changed at 577
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 582
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 d25d71f0
+= changed at 587
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 592
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 6db1c1b0
+= changed at 597
+= changed at 602
+= changed at 607
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 612
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 fd7342a9
+= changed at 617
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 f89e4e1
+= changed at 622
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 627
+= changed at 632
+= changed at 637
+= changed at 642
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 647
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 652
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 657
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 43ddadb5
+= changed at 662
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 b9299b8a
+= changed at 667
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 1a301e
+= changed at 672
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 a694f89
+= changed at 677
+= changed at 682
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 687
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 4c4d12c6
+= changed at 692
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 697
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 e5e0e45c
+= changed at 702
+= changed at 707
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 712
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 d62ca528
+= changed at 717
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 722
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 727
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 4bcfc074
+= changed at 732
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 a7eed6de
+= changed at 737
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 742
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 747
+= changed at 752
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 757
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 8d437160
+= changed at 762
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 767
+= changed at 772
+= changed at 777
+= changed at 782
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 787
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 792
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 f9390376
+= changed at 797
+= changed at 802
+= changed at 807
+= changed at 812
+= changed at 817
+= changed at 822
+= changed at 827
+= changed at 832
+= changed at 837
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 842
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 847
+= changed at 852
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 857
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 83c47fd5
+= changed at 862
+= changed at 867
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 872
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 4be43fc9
+= changed at 877
+= changed at 882
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 887
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 a56e0608
+= changed at 892
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 897
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 b66923d7
+= changed at 902
+= changed at 907
+= changed at 912
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 917
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 c3fd46f
+= changed at 922
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 b73be2a0
+= changed at 927
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 932
+= changed at 937
+= changed at 942
+= changed at 947
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 952
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 957
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 962
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 b9b4356d
+= changed at 967
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 207370bc
+= changed at 972
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 6a7f9371
+= changed at 977
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 913828e9
+= changed at 982
+= changed at 987
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 992
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 d0dd8f39
+= changed at 997
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 1002
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 e0b7dbcd
+= changed at 1007
+= changed at 1012
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 1017
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 9ebb66e8
+= changed at 1022
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 1027
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 1032
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 15ce1341
+= changed at 1037
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 9a8171e4
+= changed at 1042
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 1047
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 1052
+= changed at 1057
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 1062
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 b6f45430
+= changed at 1067
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 1072
+= changed at 1077
+= changed at 1082
+= changed at 1087
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 1092
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 1097
+= changed at 1102
+= changed at 1107
+= changed at 1112
+= changed at 1117
+= changed at 1122
+= changed at 1127
+= changed at 1132
+= changed at 1137
+= changed at 1142
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 1147
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 1152
+= changed at 1157
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 1162
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 a08f6223
+= changed at 1167
+= changed at 1172
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 1177
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 45c56cd4
+= changed at 1182
+= changed at 1187
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 1192
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 13c1f471
+= changed at 1197
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 1202
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 8bcf10c6
+= changed at 1207
+= changed at 1212
+= changed at 1217
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 1222
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 114c8d44
+= changed at 1227
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 12ff9d45
+= changed at 1232
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 1237
+= changed at 1242
+= changed at 1247
+= changed at 1252
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 1257
+CodecException: Failed to decode the JPEG Huffman code due to invalid code
+= changed at 1262
+= changed at 1267
+CodecException: Failed to read the JPEG entropy stream due to unexpected marker FFC4
+= changed at 1272
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 22ad7fc8
+= changed at 1277
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 77f7ee62
+= changed at 1282
+CodecException: Failed to decode the JPEG scan due to missing AC Huffman table: 0
+= changed at 1287
+= changed at 1292
+= changed at 1297
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 38 symbols declared, 1 left in segment
+= changed at 1302
+CodecException: Failed to decode the JPEG AC coefficients due to a run exceeding the spectral selection
+= changed at 1307
+CodecException: Failed to read the JPEG scan header due to invalid component count
+= changed at 1312
+CodecException: Failed to decode the progressive JPEG scan due to invalid successive approximation: Ah=2 Al=5
+= changed at 1317
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 13 range 1-2 shift 0
+= changed at 1322
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 d3a336d
+= changed at 1327
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 38 range 1-2 shift 0
+= changed at 1332
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 53 range 1-2 shift 0
+= changed at 1337
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 563377e1
+= changed at 1342
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 78 range 1-2 shift 0
+= changed at 1347
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 93 range 1-2 shift 0
+= changed at 1352
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 dc0f9c22
+= changed at 1357
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 118 range 1-2 shift 0
+= changed at 1362
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 133 range 1-2 shift 0
+= changed at 1367
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 642c319d
+= changed at 1372
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 158 range 1-2 shift 0
+= changed at 1377
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 173 range 1-2 shift 0
+= changed at 1382
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 c7cfc0d8
+= changed at 1387
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 198 range 1-2 shift 0
+= changed at 1392
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 213 range 1-2 shift 0
+= changed at 1397
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 b945862e
+= changed at 1402
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 238 range 1-2 shift 0
+= changed at 1407
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 253 range 1-2 shift 0
+= changed at 1412
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 8467030d
+= changed at 1417
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 278 range 1-2 shift 0
+= changed at 1422
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 293 range 1-2 shift 0
+= changed at 1427
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 4063c5b1
+= changed at 1432
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 318 range 1-2 shift 0
+= changed at 1437
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 333 range 1-2 shift 0
+= changed at 1442
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 3cf58eaa
+= changed at 1447
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 358 range 1-2 shift 0
+= changed at 1452
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 373 range 1-2 shift 0
+= changed at 1457
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 c37f0150
+= changed at 1462
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 398 range 1-2 shift 0
+= changed at 1467
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 413 range 1-2 shift 0
+= changed at 1472
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 eb9ba06a
+= changed at 1477
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 438 range 1-2 shift 0
+= changed at 1482
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 453 range 1-2 shift 0
+= changed at 1487
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 383f0932
+= changed at 1492
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 478 range 1-2 shift 0
+= changed at 1497
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 493 range 1-2 shift 0
+= changed at 1502
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 fef5f224
+= changed at 1507
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 518 range 1-2 shift 0
+= changed at 1512
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 533 range 1-2 shift 0
+= changed at 1517
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 db711cfc
+= changed at 1522
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 558 range 1-2 shift 0
+= changed at 1527
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 573 range 1-2 shift 0
+= changed at 1532
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 88f8207c
+= changed at 1537
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 598 range 1-2 shift 0
+= changed at 1542
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 613 range 1-2 shift 0
+= changed at 1547
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 ba2d6cad
+= changed at 1552
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 638 range 1-2 shift 0
+= changed at 1557
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 653 range 1-2 shift 0
+= changed at 1562
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 95ce47ed
+= changed at 1567
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 678 range 1-2 shift 0
+= changed at 1572
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 693 range 1-2 shift 0
+= changed at 1577
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 c09d30aa
+= changed at 1582
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 718 range 1-2 shift 0
+= changed at 1587
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 733 range 1-2 shift 0
+= changed at 1592
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 c8497cc8
+= changed at 1597
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 758 range 1-2 shift 0
+= changed at 1602
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 773 range 1-2 shift 0
+= changed at 1607
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 68508583
+= changed at 1612
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 798 range 1-2 shift 0
+= changed at 1617
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 813 range 1-2 shift 0
+= changed at 1622
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 cc4bc89a
+= changed at 1627
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 838 range 1-2 shift 0
+= changed at 1632
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 853 range 1-2 shift 0
+= changed at 1637
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 7b982177
+= changed at 1642
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 878 range 1-2 shift 0
+= changed at 1647
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 893 range 1-2 shift 0
+= changed at 1652
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 6922ca8e
+= changed at 1657
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 918 range 1-2 shift 0
+= changed at 1662
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 933 range 1-2 shift 0
+= changed at 1667
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 8f6d697f
+= changed at 1672
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 958 range 1-2 shift 0
+= changed at 1677
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 973 range 1-2 shift 0
+= changed at 1682
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 ffd1e3f7
+= changed at 1687
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 998 range 1-2 shift 0
+= changed at 1692
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 1013 range 1-2 shift 0
+= changed at 1697
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 0 block 0 range 3-63 shift 0
+= changed at 1702
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 36 symbols declared, 1 left in segment
+= changed at 1707
+= changed at 1712
+= changed at 1717
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 38 symbols declared, 1 left in segment
+= changed at 1722
+CodecException: Failed to read the JPEG scan header due to malformed length: 45 (expected 8 for 1 components)
+= changed at 1727
+256x256 BGRA frames=1 plays=1 ms=0 fps=0.0
+256x256 BGRA 0 db711cfc
+= changed at 1732
+CodecException: Failed to decode the JPEG scan due to missing AC Huffman table: 1
+= changed at 1737
+= changed at 1742
+= changed at 1747
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 38 symbols declared, 1 left in segment
+= changed at 1752
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 1 block 0 range 1-63 shift 0
+= changed at 1757
+CodecException: Failed to read the JPEG scan header due to invalid component count
+= changed at 1762
+CodecException: Failed to decode the progressive JPEG scan due to invalid successive approximation: Ah=2 Al=5
+= changed at 1767
+CodecException: Failed to read the JPEG segment due to truncated data: 9491 bytes declared, 671 available
+= changed at 1772
+= changed at 1777
+= changed at 1782
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 39 symbols declared, 2 left in segment
+= changed at 1787
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 512 range 1-63 shift 0
+= changed at 1792
+CodecException: Failed to read the JPEG scan header due to invalid component count
+= changed at 1797
+CodecException: Failed to decode the progressive JPEG scan due to invalid successive approximation: Ah=2 Al=5
+= changed at 1802
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 6 range 1-63 shift 0
+= changed at 1807
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 14 range 1-63 shift 0
+= changed at 1812
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 22 range 1-63 shift 0
+= changed at 1817
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 30 range 1-63 shift 0
+= changed at 1822
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 38 range 1-63 shift 0
+= changed at 1827
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 46 range 1-63 shift 0
+= changed at 1832
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 54 range 1-63 shift 0
+= changed at 1837
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 62 range 1-63 shift 0
+= changed at 1842
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 70 range 1-63 shift 0
+= changed at 1847
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 78 range 1-63 shift 0
+= changed at 1852
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 86 range 1-63 shift 0
+= changed at 1857
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 94 range 1-63 shift 0
+= changed at 1862
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 102 range 1-63 shift 0
+= changed at 1867
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 110 range 1-63 shift 0
+= changed at 1872
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 118 range 1-63 shift 0
+= changed at 1877
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 126 range 1-63 shift 0
+= changed at 1882
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 134 range 1-63 shift 0
+= changed at 1887
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 142 range 1-63 shift 0
+= changed at 1892
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 150 range 1-63 shift 0
+= changed at 1897
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 158 range 1-63 shift 0
+= changed at 1902
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 166 range 1-63 shift 0
+= changed at 1907
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 174 range 1-63 shift 0
+= changed at 1912
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 182 range 1-63 shift 0
+= changed at 1917
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 190 range 1-63 shift 0
+= changed at 1922
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 198 range 1-63 shift 0
+= changed at 1927
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 206 range 1-63 shift 0
+= changed at 1932
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 214 range 1-63 shift 0
+= changed at 1937
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 222 range 1-63 shift 0
+= changed at 1942
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 230 range 1-63 shift 0
+= changed at 1947
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 238 range 1-63 shift 0
+= changed at 1952
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 246 range 1-63 shift 0
+= changed at 1957
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 254 range 1-63 shift 0
+= changed at 1962
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 262 range 1-63 shift 0
+= changed at 1967
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 270 range 1-63 shift 0
+= changed at 1972
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 278 range 1-63 shift 0
+= changed at 1977
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 286 range 1-63 shift 0
+= changed at 1982
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 294 range 1-63 shift 0
+= changed at 1987
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 302 range 1-63 shift 0
+= changed at 1992
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 310 range 1-63 shift 0
+= changed at 1997
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 318 range 1-63 shift 0
+= changed at 2002
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 326 range 1-63 shift 0
+= changed at 2007
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 334 range 1-63 shift 0
+= changed at 2012
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 342 range 1-63 shift 0
+= changed at 2017
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 350 range 1-63 shift 0
+= changed at 2022
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 358 range 1-63 shift 0
+= changed at 2027
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 366 range 1-63 shift 0
+= changed at 2032
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 374 range 1-63 shift 0
+= changed at 2037
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 382 range 1-63 shift 0
+= changed at 2042
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 390 range 1-63 shift 0
+= changed at 2047
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 398 range 1-63 shift 0
+= changed at 2052
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 406 range 1-63 shift 0
+= changed at 2057
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 414 range 1-63 shift 0
+= changed at 2062
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 422 range 1-63 shift 0
+= changed at 2067
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 430 range 1-63 shift 0
+= changed at 2072
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 438 range 1-63 shift 0
+= changed at 2077
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 446 range 1-63 shift 0
+= changed at 2082
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 454 range 1-63 shift 0
+= changed at 2087
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 462 range 1-63 shift 0
+= changed at 2092
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 470 range 1-63 shift 0
+= changed at 2097
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 478 range 1-63 shift 0
+= changed at 2102
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 486 range 1-63 shift 0
+= changed at 2107
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 494 range 1-63 shift 0
+= changed at 2112
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 502 range 1-63 shift 0
+= changed at 2117
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 510 range 1-63 shift 0
+= changed at 2122
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 518 range 1-63 shift 0
+= changed at 2127
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 526 range 1-63 shift 0
+= changed at 2132
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 534 range 1-63 shift 0
+= changed at 2137
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 542 range 1-63 shift 0
+= changed at 2142
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 550 range 1-63 shift 0
+= changed at 2147
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 558 range 1-63 shift 0
+= changed at 2152
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 566 range 1-63 shift 0
+= changed at 2157
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 574 range 1-63 shift 0
+= changed at 2162
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 582 range 1-63 shift 0
+= changed at 2167
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 590 range 1-63 shift 0
+= changed at 2172
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 598 range 1-63 shift 0
+= changed at 2177
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 606 range 1-63 shift 0
+= changed at 2182
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 614 range 1-63 shift 0
+= changed at 2187
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 622 range 1-63 shift 0
+= changed at 2192
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 630 range 1-63 shift 0
+= changed at 2197
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 638 range 1-63 shift 0
+= changed at 2202
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 646 range 1-63 shift 0
+= changed at 2207
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 654 range 1-63 shift 0
+= changed at 2212
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 662 range 1-63 shift 0
+= changed at 2217
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 670 range 1-63 shift 0
+= changed at 2222
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 678 range 1-63 shift 0
+= changed at 2227
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 686 range 1-63 shift 0
+= changed at 2232
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 694 range 1-63 shift 0
+= changed at 2237
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 702 range 1-63 shift 0
+= changed at 2242
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 710 range 1-63 shift 0
+= changed at 2247
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 718 range 1-63 shift 0
+= changed at 2252
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 726 range 1-63 shift 0
+= changed at 2257
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 734 range 1-63 shift 0
+= changed at 2262
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 742 range 1-63 shift 0
+= changed at 2267
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 750 range 1-63 shift 0
+= changed at 2272
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 758 range 1-63 shift 0
+= changed at 2277
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 766 range 1-63 shift 0
+= changed at 2282
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 774 range 1-63 shift 0
+= changed at 2287
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 782 range 1-63 shift 0
+= changed at 2292
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 790 range 1-63 shift 0
+= changed at 2297
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 798 range 1-63 shift 0
+= changed at 2302
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 806 range 1-63 shift 0
+= changed at 2307
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 814 range 1-63 shift 0
+= changed at 2312
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 822 range 1-63 shift 0
+= changed at 2317
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 830 range 1-63 shift 0
+= changed at 2322
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 838 range 1-63 shift 0
+= changed at 2327
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 846 range 1-63 shift 0
+= changed at 2332
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 854 range 1-63 shift 0
+= changed at 2337
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 862 range 1-63 shift 0
+= changed at 2342
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 870 range 1-63 shift 0
+= changed at 2347
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 878 range 1-63 shift 0
+= changed at 2352
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 886 range 1-63 shift 0
+= changed at 2357
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 894 range 1-63 shift 0
+= changed at 2362
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 902 range 1-63 shift 0
+= changed at 2367
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 910 range 1-63 shift 0
+= changed at 2372
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 918 range 1-63 shift 0
+= changed at 2377
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 926 range 1-63 shift 0
+= changed at 2382
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 934 range 1-63 shift 0
+= changed at 2387
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 942 range 1-63 shift 0
+= changed at 2392
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 950 range 1-63 shift 0
+= changed at 2397
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 958 range 1-63 shift 0
+= changed at 2402
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 966 range 1-63 shift 0
+= changed at 2407
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 974 range 1-63 shift 0
+= changed at 2412
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 982 range 1-63 shift 0
+= changed at 2417
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 990 range 1-63 shift 0
+= changed at 2422
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 998 range 1-63 shift 0
+= changed at 2427
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 1006 range 1-63 shift 0
+= changed at 2432
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 1014 range 1-63 shift 0
+= changed at 2437
+CodecException: Failed to decode the JPEG AC coefficients due to invalid Huffman code for component 2 block 1022 range 1-63 shift 0
+= baseline changed at 2
+= baseline changed at 5
+= baseline changed at 8
+= baseline changed at 11
+= baseline changed at 14
+= baseline changed at 17
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= baseline changed at 20
+CodecException: Failed to decode the JPEG scan due to missing quantization table: 0
+= baseline changed at 23
+CodecException: Failed to read the JPEG DQT segment due to invalid quantization table: 15
+= baseline changed at 26
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 8ba8cb5b
+= baseline changed at 29
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 92cff9ac
+= baseline changed at 32
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 75152878
+= baseline changed at 35
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 2d36290d
+= baseline changed at 38
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 84a0e768
+= baseline changed at 41
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 4e83f492
+= baseline changed at 44
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 551be67f
+= baseline changed at 47
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 fd94ff56
+= baseline changed at 50
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 ee087f4c
+= baseline changed at 53
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 9d48fc37
+= baseline changed at 56
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 d5e420ca
+= baseline changed at 59
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 30712022
+= baseline changed at 62
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 4b422fdd
+= baseline changed at 65
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 c231aec6
+= baseline changed at 68
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 ec6da689
+= baseline changed at 71
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 ce1b7b09
+= baseline changed at 74
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 d58e341a
+= baseline changed at 77
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 112e897
+= baseline changed at 80
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 51d38dcf
+= baseline changed at 83
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 e36716a4
+= baseline changed at 86
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 7e1a8758
+= baseline changed at 89
+CodecException: Failed to decode the JPEG scan due to missing quantization table: 1
+= baseline changed at 92
+CodecException: Failed to read the JPEG DQT segment due to invalid quantization table: 15
+= baseline changed at 95
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 685efa12
+= baseline changed at 98
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 68e08813
+= baseline changed at 101
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 a8651c7e
+= baseline changed at 104
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 6a4ccdd8
+= baseline changed at 107
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 1ee1e2de
+= baseline changed at 110
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 404e25f1
+= baseline changed at 113
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 2541074d
+= baseline changed at 116
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 5ace123
+= baseline changed at 119
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 97e52838
+= baseline changed at 122
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= baseline changed at 125
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 19d954fe
+= baseline changed at 128
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 6a8eec91
+= baseline changed at 131
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= baseline changed at 134
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 71ff7690
+= baseline changed at 137
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= baseline changed at 140
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 579a9151
+= baseline changed at 143
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= baseline changed at 146
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 53b9ee5c
+= baseline changed at 149
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 7121aca6
+= baseline changed at 152
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= baseline changed at 155
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 efe82bd6
+= baseline changed at 158
+CodecException: Failed to read the JPEG scan header due to scan before frame header
+= baseline changed at 161
+CodecException: Failed to read the JPEG frame header due to truncated data
+= baseline changed at 164
+127x77 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x77 BGRA 0 22dd6fe6
+= baseline changed at 167
+UnsupportedFormatException: Failed to read the JPEG frame header due to unsupported component count: 17
+= baseline changed at 170
+CodecException: Failed to read the JPEG frame header due to invalid quantization table: 18
+= baseline changed at 173
+= baseline changed at 176
+CodecException: Failed to read the JPEG frame header due to invalid quantization table: 19
+= baseline changed at 179
+CodecException: Failed to read the JPEG segment due to truncated data: 4637 bytes declared, 2847 available
+= baseline changed at 182
+= baseline changed at 185
+= baseline changed at 188
+= baseline changed at 191
+= baseline changed at 194
+= baseline changed at 197
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 30 symbols declared, 12 left in segment
+= baseline changed at 200
+CodecException: Failed to decode the JPEG DC coefficient due to invalid magnitude category: 16
+= baseline changed at 203
+CodecException: Failed to decode the JPEG DC coefficient due to invalid magnitude category: 23
+= baseline changed at 206
+CodecException: Failed to decode the JPEG DC coefficient due to invalid magnitude category: 26
+= baseline changed at 209
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= baseline changed at 212
+CodecException: Failed to read the JPEG segment due to truncated data: 4787 bytes declared, 2814 available
+= baseline changed at 215
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 180 symbols declared, 162 left in segment
+= baseline changed at 218
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 176 symbols declared, 162 left in segment
+= baseline changed at 221
+= baseline changed at 224
+= baseline changed at 227
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 180 symbols declared, 162 left in segment
+= baseline changed at 230
+CodecException: Failed to read the JPEG DHT segment due to invalid Huffman table
+= baseline changed at 233
+= baseline changed at 236
+= baseline changed at 239
+= baseline changed at 242
+= baseline changed at 245
+= baseline changed at 248
+= baseline changed at 251
+= baseline changed at 254
+CodecException: Failed to decode the JPEG AC coefficients due to a run exceeding the spectral selection
+= baseline changed at 257
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= baseline changed at 260
+CodecException: Failed to decode the JPEG AC coefficients due to a run exceeding the spectral selection
+= baseline changed at 263
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 87ec1ff9
+= baseline changed at 266
+= baseline changed at 269
+= baseline changed at 272
+= baseline changed at 275
+= baseline changed at 278
+= baseline changed at 281
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= baseline changed at 284
+CodecException: Failed to decode the JPEG AC coefficients due to a run exceeding the spectral selection
+= baseline changed at 287
+= baseline changed at 290
+= baseline changed at 293
+= baseline changed at 296
+= baseline changed at 299
+= baseline changed at 302
+= baseline changed at 305
+= baseline changed at 308
+= baseline changed at 311
+= baseline changed at 314
+= baseline changed at 317
+= baseline changed at 320
+= baseline changed at 323
+= baseline changed at 326
+= baseline changed at 329
+= baseline changed at 332
+= baseline changed at 335
+= baseline changed at 338
+= baseline changed at 341
+= baseline changed at 344
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= baseline changed at 347
+CodecException: Failed to decode the JPEG AC coefficients due to a run exceeding the spectral selection
+= baseline changed at 350
+= baseline changed at 353
+= baseline changed at 356
+= baseline changed at 359
+= baseline changed at 362
+= baseline changed at 365
+= baseline changed at 368
+= baseline changed at 371
+= baseline changed at 374
+= baseline changed at 377
+= baseline changed at 380
+= baseline changed at 383
+= baseline changed at 386
+= baseline changed at 389
+= baseline changed at 392
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= baseline changed at 395
+CodecException: Failed to read the JPEG segment due to truncated data: 4637 bytes declared, 2631 available
+= baseline changed at 398
+= baseline changed at 401
+= baseline changed at 404
+= baseline changed at 407
+= baseline changed at 410
+= baseline changed at 413
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 30 symbols declared, 12 left in segment
+= baseline changed at 416
+CodecException: Failed to decode the JPEG DC coefficient due to invalid magnitude category: 16
+= baseline changed at 419
+CodecException: Failed to decode the JPEG DC coefficient due to invalid magnitude category: 23
+= baseline changed at 422
+CodecException: Failed to decode the JPEG DC coefficient due to invalid magnitude category: 26
+= baseline changed at 425
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= baseline changed at 428
+CodecException: Failed to read the JPEG segment due to truncated data: 4787 bytes declared, 2598 available
+= baseline changed at 431
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 180 symbols declared, 162 left in segment
+= baseline changed at 434
+= baseline changed at 437
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 176 symbols declared, 162 left in segment
+= baseline changed at 440
+= baseline changed at 443
+CodecException: Failed to read the JPEG DHT segment due to truncated Huffman table: 180 symbols declared, 162 left in segment
+= baseline changed at 446
+CodecException: Failed to read the JPEG DHT segment due to invalid Huffman table
+= baseline changed at 449
+= baseline changed at 452
+= baseline changed at 455
+= baseline changed at 458
+= baseline changed at 461
+CodecException: Failed to decode the JPEG AC coefficients due to a run exceeding the spectral selection
+= baseline changed at 464
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 3ae45ed9
+= baseline changed at 467
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= baseline changed at 470
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 ac870082
+= baseline changed at 473
+= baseline changed at 476
+= baseline changed at 479
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= baseline changed at 482
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 65cef9b
+= baseline changed at 485
+= baseline changed at 488
+= baseline changed at 491
+= baseline changed at 494
+= baseline changed at 497
+= baseline changed at 500
+= baseline changed at 503
+= baseline changed at 506
+= baseline changed at 509
+= baseline changed at 512
+= baseline changed at 515
+= baseline changed at 518
+= baseline changed at 521
+= baseline changed at 524
+= baseline changed at 527
+= baseline changed at 530
+= baseline changed at 533
+= baseline changed at 536
+= baseline changed at 539
+= baseline changed at 542
+= baseline changed at 545
+= baseline changed at 548
+= baseline changed at 551
+= baseline changed at 554
+= baseline changed at 557
+= baseline changed at 560
+= baseline changed at 563
+= baseline changed at 566
+= baseline changed at 569
+= baseline changed at 572
+= baseline changed at 575
+= baseline changed at 578
+= baseline changed at 581
+= baseline changed at 584
+= baseline changed at 587
+= baseline changed at 590
+= baseline changed at 593
+= baseline changed at 596
+= baseline changed at 599
+= baseline changed at 602
+= baseline changed at 605
+= baseline changed at 608
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= baseline changed at 611
+CodecException: Failed to read the JPEG segment due to truncated data: 4618 bytes declared, 2415 available
+= baseline changed at 614
+CodecException: Failed to read the JPEG scan header due to unknown component: 19
+= baseline changed at 617
+CodecException: Failed to decode the JPEG scan due to missing AC Huffman table: 3
+= baseline changed at 620
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 515975d0
+= baseline changed at 623
+CodecException: Failed to decode the JPEG AC coefficients due to a run exceeding the spectral selection
+= baseline changed at 626
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 5e463629
+= baseline changed at 629
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 6d183715
+= baseline changed at 632
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 5d4489ba
+= baseline changed at 635
+127x95 BGRA frames=1 plays=1 ms=0 fps=0.0
+127x95 BGRA 0 fd46169d

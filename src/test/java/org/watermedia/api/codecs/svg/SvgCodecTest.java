@@ -11,11 +11,12 @@ import org.watermedia.api.codecs.Frame;
 import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.codecs.Packet;
-import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.MediaType;
+import org.watermedia.api.util.PixelFormat;
 import org.watermedia.test.support.CodecRoute;
 import org.watermedia.test.support.Fixtures;
+import org.watermedia.test.support.Recorded;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -39,17 +40,19 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
  */
 @DisplayName("SVG demuxer and decoder")
 public class SvgCodecTest {
+    private static final Recorded RECORDED = new Recorded("svg.txt");
+
     // UTILITY
     private static byte[] svg(final String attributes, final String body) {
         return ("<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" " + attributes + ">" + body + "</svg>").getBytes(StandardCharsets.UTF_8);
     }
 
     private static IOException same(final String name, final byte[] file) {
-        return CodecRoute.same(name, file, source -> new SvgReader(source, null), SvgDemuxer::new);
+        return CodecRoute.same(RECORDED, name, file, SvgDemuxer::new);
     }
 
     @TestFactory
-    @DisplayName("Every fixture and hostile file reads as through the old reader")
+    @DisplayName("Every fixture and hostile file reads as recorded")
     List<DynamicTest> files() throws IOException {
         final List<DynamicTest> tests = new ArrayList<>();
         for (final Path directory: List.of(Fixtures.SVG_DIR, Fixtures.PENTEST_DIR.resolve("svg"))) {
@@ -63,7 +66,7 @@ public class SvgCodecTest {
     }
 
     @TestFactory
-    @DisplayName("Every hand-written document reads as through the old reader")
+    @DisplayName("Every hand-written document reads as recorded")
     List<DynamicTest> documents() {
         final String box = "viewBox=\"0 0 100 100\"";
         final String fill = "<rect width=\"100\" height=\"100\" fill=\"#ff0000\"/>";
@@ -77,8 +80,14 @@ public class SvgCodecTest {
         final List<byte[]> bad = List.of("<?xml version=\"1.0\"?><html><body>hi</body></html>".getBytes(StandardCharsets.UTF_8), new byte[0], "<svg".getBytes(StandardCharsets.UTF_8),
                 svg("width=\"0\" height=\"0\"", fill), svg("width=\"-5\" height=\"5\"", fill), svg(box, "<g>".repeat(4_000) + "</g>".repeat(4_000)));
         final List<DynamicTest> tests = new ArrayList<>();
-        for (final byte[] file: good) tests.add(dynamicTest("good " + tests.size(), () -> assertNull(same("good", file))));
-        for (final byte[] file: bad) tests.add(dynamicTest("bad " + tests.size(), () -> assertTrue(same("bad", file) instanceof CodecException)));
+        for (final byte[] file: good) {
+            final String name = "good " + tests.size();
+            tests.add(dynamicTest(name, () -> assertNull(same(name, file))));
+        }
+        for (final byte[] file: bad) {
+            final String name = "bad " + tests.size();
+            tests.add(dynamicTest(name, () -> assertTrue(same(name, file) instanceof CodecException)));
+        }
         return tests;
     }
 

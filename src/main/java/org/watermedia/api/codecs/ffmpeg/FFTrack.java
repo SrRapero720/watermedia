@@ -107,7 +107,8 @@ public final class FFTrack extends MediaInfo.Track {
         final PixelFormat format = pixels != null ? pixels.format() : !known ? null : depth > 8 ? PixelFormat.RGBA : PixelFormat.BGRA;
         final Colorimetry color = sound ? null : FFTool.color(layout, source.width(), source.height(), source.color_space(), source.color_range(),
                 source.chroma_location(), source.color_trc(), source.color_primaries());
-        final boolean alpha = known && (descriptor.flags() & avutil.AV_PIX_FMT_FLAG_ALPHA) != 0;
+        // VP8 AND VP9 KEEP THEIRS NEXT TO THE STREAM, WHOSE PIXEL FORMAT SAYS NOTHING OF IT
+        final boolean alpha = known && (descriptor.flags() & avutil.AV_PIX_FMT_FLAG_ALPHA) != 0 || "1".equals(tag(stream.metadata(), "alpha_mode"));
         final MediaType kind = sound ? MediaType.AUDIO : cover ? MediaType.IMAGE : MediaType.VIDEO;
         final int frames = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, stream.nb_frames()));
         // WHAT ONLY THE STREAM STATES TRAVELS WITH THE PARAMETERS, SO A COPY OF THE TRACK KEEPS IT

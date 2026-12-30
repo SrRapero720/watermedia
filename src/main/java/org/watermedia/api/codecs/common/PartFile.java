@@ -11,8 +11,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Writes a file as {@code <file>.part} and gives it its name once closed, so a target only ever holds a whole file. It opens
- * on the first write, so a muxer that gets nothing leaves the target untouched.
+ * Writes a file as {@code <file>.part} and gives it its name on {@link #commit()}, so a target only ever holds a whole file.
+ * Closing it alone names nothing. It opens on the first write, so a muxer that gets nothing leaves the target untouched.
  */
 public final class PartFile extends OutputStream {
     private final Path file;
@@ -22,6 +22,7 @@ public final class PartFile extends OutputStream {
 
     /** Creates the target without touching the disk. */
     public PartFile(final Path file) {
+        if (file.getFileName() == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PARTFILE_NAME) + "Failed to create the file, the path has no name: " + file);
         this.file = file;
         this.part = file.resolveSibling(file.getFileName() + ".part");
     }
@@ -31,32 +32,26 @@ public final class PartFile extends OutputStream {
     @Override public void write(final byte[] b, final int off, final int len) throws IOException { this.open().write(b, off, len); }
     @Override public void flush() throws IOException { if (this.out != null) this.out.flush(); }
 
-    /** Finishes the file and moves it over its target; does nothing after {@link #drop()}. */
     @Override
     public void close() throws IOException {
         if (this.closed) return;
         this.closed = true;
-        if (this.out == null) return;
+        if (this.out != null) this.out.close();
+    }
+
+    /** Closes the file and moves it over its target; does nothing when nothing was written. */
+    public void commit() throws IOException {
         try {
-            this.out.close();
-            IOTool.move(this.part, this.file);
+            this.close();
+            if (this.out != null) IOTool.move(this.part, this.file);
         } finally {
-            Files.deleteIfExists(this.part);
+            if (this.out != null) Files.deleteIfExists(this.part);
         }
     }
 
     /** Deletes what was written and leaves the target as it was. */
     public void drop() throws IOException {
-        if (this.closed) return;
-        this.closed = true;
-        if (this.out == null) return;
-        try { this.out.close(); } finally { Files.deleteIfExists(this.part); }
-    }
-
-    /** Ends a target nobody finished: a file is dropped, and a stream of the caller is closed. */
-    public static void discard(final OutputStream out) throws IOException {
-        if (out instanceof final PartFile file) file.drop();
-        else out.close();
+        try { this.close(); } finally { if (this.out != null) Files.deleteIfExists(this.part); }
     }
 
     // PRIVATE HELPERS
