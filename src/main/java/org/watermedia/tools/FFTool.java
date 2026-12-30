@@ -5,12 +5,15 @@ import org.bytedeco.javacpp.IntPointer;
 import org.bytedeco.javacpp.Pointer;
 import org.bytedeco.javacpp.PointerPointer;
 import org.watermedia.WaterMedia;
+import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.SampleType;
 import org.watermedia.natives.ffmpeg.avformat.AVFormatContext;
 import org.watermedia.natives.ffmpeg.avformat.AVIOContext;
+import org.watermedia.natives.ffmpeg.avutil.AVChannelLayout;
 import org.watermedia.natives.ffmpeg.avutil.AVClass;
 import org.watermedia.natives.ffmpeg.avutil.AVDictionary;
+import org.watermedia.natives.ffmpeg.avutil.AVPixFmtDescriptor;
 import org.watermedia.natives.ffmpeg.global.avformat;
 
 import javax.net.ssl.TrustManagerFactory;
@@ -125,6 +128,88 @@ public final class FFTool {
             case YUVA444P -> AV_PIX_FMT_YUVA444P;
             default -> throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_FFTOOL_PIXEL_FORMAT) + "Failed to map the pixel format due to no FFmpeg equivalent: " + format);
         };
+    }
+
+    /** Maps an engine layout of {@code bits} per sample to its FFmpeg pixel format, or {@code AV_PIX_FMT_NONE} when it has none. */
+    public static int avPixelFormat(final PixelFormat format, final int bits) {
+        if (format.compressed()) return AV_PIX_FMT_NONE;
+        return switch (bits) {
+            case 8 -> avPixelFormat(format);
+            case 10 -> switch (format) {
+                case GRAY -> AV_PIX_FMT_GRAY10LE;
+                case YUV420P -> AV_PIX_FMT_YUV420P10LE;
+                case YUV422P -> AV_PIX_FMT_YUV422P10LE;
+                case YUV444P -> AV_PIX_FMT_YUV444P10LE;
+                case YUVA420P -> AV_PIX_FMT_YUVA420P10LE;
+                case YUVA422P -> AV_PIX_FMT_YUVA422P10LE;
+                case YUVA444P -> AV_PIX_FMT_YUVA444P10LE;
+                default -> AV_PIX_FMT_NONE;
+            };
+            case 12 -> switch (format) {
+                case GRAY -> AV_PIX_FMT_GRAY12LE;
+                case YUV420P -> AV_PIX_FMT_YUV420P12LE;
+                case YUV422P -> AV_PIX_FMT_YUV422P12LE;
+                case YUV444P -> AV_PIX_FMT_YUV444P12LE;
+                case YUVA422P -> AV_PIX_FMT_YUVA422P12LE;
+                case YUVA444P -> AV_PIX_FMT_YUVA444P12LE;
+                default -> AV_PIX_FMT_NONE;
+            };
+            case 16 -> switch (format) {
+                case GRAY -> AV_PIX_FMT_GRAY16LE;
+                case RGB -> AV_PIX_FMT_RGB48LE;
+                case RGBA -> AV_PIX_FMT_RGBA64LE;
+                case BGRA -> AV_PIX_FMT_BGRA64LE;
+                case NV12 -> AV_PIX_FMT_P016LE; // P010 TOO: ITS SAMPLES COME SHIFTED UP TO 16 BITS
+                case YUV420P -> AV_PIX_FMT_YUV420P16LE;
+                case YUV422P -> AV_PIX_FMT_YUV422P16LE;
+                case YUV444P -> AV_PIX_FMT_YUV444P16LE;
+                case YUVA420P -> AV_PIX_FMT_YUVA420P16LE;
+                case YUVA422P -> AV_PIX_FMT_YUVA422P16LE;
+                case YUVA444P -> AV_PIX_FMT_YUVA444P16LE;
+                default -> AV_PIX_FMT_NONE;
+            };
+            case 32 -> format == PixelFormat.GRAY ? AV_PIX_FMT_GRAYF32LE : AV_PIX_FMT_NONE;
+            default -> AV_PIX_FMT_NONE;
+        };
+    }
+
+    /**
+     * Maps the color tags of a frame or a stream; what it leaves unspecified falls back to {@link Colorimetry#guess}. RGB has no
+     * matrix and spans every code, and gray of any depth and the legacy YUVJ layouts default to the full range, as swscale treats them.
+     */
+    public static Colorimetry color(final int avPixFmt, final int width, final int height, final int space, final int range,
+                                    final int location, final int transfer, final int primaries) {
+        final AVPixFmtDescriptor desc = av_pix_fmt_desc_get(avPixFmt);
+        final int flags = isNull(desc) ? 0 : (int) desc.flags();
+        final boolean gray = !isNull(desc) && desc.nb_components() > 0 && desc.nb_components() <= 2
+                && (flags & (AV_PIX_FMT_FLAG_RGB | AV_PIX_FMT_FLAG_PAL | AV_PIX_FMT_FLAG_HWACCEL)) == 0;
+        final Colorimetry guess = Colorimetry.guess(gray ? PixelFormat.GRAY : null, width, height);
+        final Colorimetry.Matrix matrix = switch (space) {
+            case AVCOL_SPC_BT709, AVCOL_SPC_SMPTE240M -> Colorimetry.Matrix.BT709;
+            case AVCOL_SPC_BT470BG, AVCOL_SPC_SMPTE170M, AVCOL_SPC_FCC -> Colorimetry.Matrix.BT601;
+            case AVCOL_SPC_BT2020_NCL, AVCOL_SPC_BT2020_CL -> Colorimetry.Matrix.BT2020;
+            default -> guess.matrix();
+        };
+        final Colorimetry.Transfer curve = transfer == AVCOL_TRC_SMPTE2084 ? Colorimetry.Transfer.PQ
+                : transfer == AVCOL_TRC_ARIB_STD_B67 ? Colorimetry.Transfer.HLG : Colorimetry.Transfer.SDR;
+        if ((flags & (AV_PIX_FMT_FLAG_RGB | AV_PIX_FMT_FLAG_PAL)) != 0)
+            return new Colorimetry(Colorimetry.Matrix.RGB, true, false, false, curve, primaries == AVCOL_PRI_BT2020);
+        final boolean jpeg = avPixFmt == AV_PIX_FMT_YUVJ420P || avPixFmt == AV_PIX_FMT_YUVJ422P || avPixFmt == AV_PIX_FMT_YUVJ444P
+                || avPixFmt == AV_PIX_FMT_YUVJ411P || avPixFmt == AV_PIX_FMT_YUVJ440P;
+        final boolean full = range == AVCOL_RANGE_JPEG || range != AVCOL_RANGE_MPEG && (jpeg || guess.full());
+        final boolean tagged = location != AVCHROMA_LOC_UNSPECIFIED;
+        final boolean cositedX = tagged
+                ? location == AVCHROMA_LOC_LEFT || location == AVCHROMA_LOC_TOPLEFT || location == AVCHROMA_LOC_BOTTOMLEFT
+                : guess.cositedX();
+        final boolean cositedY = tagged ? location == AVCHROMA_LOC_TOPLEFT || location == AVCHROMA_LOC_TOP : guess.cositedY();
+        final boolean wide = primaries == AVCOL_PRI_BT2020 || primaries == AVCOL_PRI_UNSPECIFIED && matrix == Colorimetry.Matrix.BT2020;
+        return new Colorimetry(matrix, full, cositedX, cositedY, curve, wide);
+    }
+
+    /** Sets the channel order the engines play: FFmpeg's default one, but quad for 4, as OpenAL's quad is FL FR BL BR while the default 4.0 carries a center. */
+    public static void layout(final AVChannelLayout layout, final int channels) {
+        if (channels == 4) av_channel_layout_from_mask(layout, AV_CH_LAYOUT_QUAD);
+        else av_channel_layout_default(layout, channels);
     }
 
     /** Maps an FFmpeg sample format, packed or planar, to its PCM sample type, or null when it has none. */

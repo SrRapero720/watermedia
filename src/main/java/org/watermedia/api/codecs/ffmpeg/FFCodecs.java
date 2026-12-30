@@ -2,8 +2,11 @@ package org.watermedia.api.codecs.ffmpeg;
 
 import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.CodecsAPI;
+import org.watermedia.api.util.MediaType;
 import org.watermedia.natives.ffmpeg.avcodec.AVCodec;
+import org.watermedia.natives.ffmpeg.avcodec.AVCodecDescriptor;
 import org.watermedia.natives.ffmpeg.global.avcodec;
+import org.watermedia.natives.ffmpeg.global.avutil;
 import org.watermedia.tools.FFTool;
 
 import java.util.Locale;
@@ -31,7 +34,11 @@ public final class FFCodecs {
             case Codec.MP3 -> avcodec.AV_CODEC_ID_MP3;
             case Codec.FLAC -> avcodec.AV_CODEC_ID_FLAC;
             case Codec.PCM -> avcodec.AV_CODEC_ID_PCM_S16LE;
-            default -> avcodec.AV_CODEC_ID_NONE;
+            // ANY OTHER ONE FFMPEG KNOWS BY ITS OWN NAME, SUCH AS MPEG2VIDEO OR AC3
+            default -> {
+                final AVCodecDescriptor found = CodecsAPI.ffmpegLoaded() ? avcodec.avcodec_descriptor_get_by_name(codec.toLowerCase(Locale.ROOT)) : null;
+                yield FFTool.isNull(found) ? avcodec.AV_CODEC_ID_NONE : found.id();
+            }
         };
     }
 
@@ -46,6 +53,12 @@ public final class FFCodecs {
         };
     }
 
+    /** Returns whether a codec only FFmpeg names is picture or sound, or null. */
+    public static MediaType kind(final String codec) {
+        final AVCodecDescriptor found = CodecsAPI.ffmpegLoaded() ? avcodec.avcodec_descriptor_get_by_name(codec.toLowerCase(Locale.ROOT)) : null;
+        return FFTool.isNull(found) ? null : found.type() == avutil.AVMEDIA_TYPE_VIDEO ? MediaType.VIDEO : found.type() == avutil.AVMEDIA_TYPE_AUDIO ? MediaType.AUDIO : null;
+    }
+
     /** Returns whether FFmpeg has an id for a codec name, which its muxers need. */
     public static boolean knows(final String codec) { return id(codec) != avcodec.AV_CODEC_ID_NONE; }
 
@@ -55,10 +68,11 @@ public final class FFCodecs {
     }
 
     /** Returns whether the loaded natives encode a codec in software. */
-    public static boolean encodes(final String codec) { return CodecsAPI.ffmpegLoaded() && software(codec) != null; }
+    public static boolean encodes(final String codec) { return software(codec) != null; }
 
     /** Returns the first software encoder of a codec these natives bring, or null. */
     public static AVCodec software(final String codec) {
+        if (!CodecsAPI.ffmpegLoaded()) return null;
         for (final String name: names(codec)) {
             final AVCodec found = avcodec.avcodec_find_encoder_by_name(name);
             if (!FFTool.isNull(found)) return found;
