@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -34,6 +35,8 @@ public class ErrorCodeInventoryTest {
     private static final List<String> REGISTRIES = List.of("WaterMedia.java", "binaries/WaterMediaBinaries.java");
     private static final String UNKNOWN = "ERR_UNKNOWN";
     private static final Pattern DECLARATION = Pattern.compile("\\bpublic static final int (ERR_[A-Z0-9_]+) = (\\d+);");
+    // CODES WHOSE SITE IS GONE: PUBLIC API KEEPS THEM, SO THEIR NUMBERS ARE NEVER GIVEN TO ANOTHER ERROR
+    private static final Pattern RETIRED = Pattern.compile("@Deprecated\\s+public static final int (ERR_[A-Z0-9_]+) = \\d+;");
     private static final Pattern USE = Pattern.compile("\\berrCode\\(([^)]*)\\)");
     private static final Pattern CONSTANT = Pattern.compile("(?:WaterMedia(?:Binaries)?\\.)?(ERR_[A-Z0-9_]+)");
     // AN ERROR SITE: AN EXCEPTION OR ERROR BEING BUILT, AN ERROR LOG LINE OR THE MESSAGE ThreadTool.safeCall LOGS AS ONE
@@ -132,15 +135,21 @@ public class ErrorCodeInventoryTest {
     }
 
     @Test
-    @DisplayName("no value belongs to two constants and every constant but the unknown one has its site")
+    @DisplayName("no value belongs to two constants and every constant but the unknown one and the deprecated ones has its site")
     void everyConstantIsUniqueAndUsed() {
         final Map<Integer, String> values = new TreeMap<>();
         final Set<String> sited = USES.stream().map(Use::name).collect(Collectors.toSet());
+        final Set<String> retired = new HashSet<>();
+        for (final String registry: REGISTRIES) {
+            final Matcher gone = RETIRED.matcher(FILES.get(registry).code());
+            while (gone.find()) retired.add(gone.group(1));
+        }
         final List<String> wrong = new ArrayList<>();
         CODES.forEach((name, value) -> {
             final String first = values.putIfAbsent(value, name);
             if (first != null) wrong.add(name + " repeats the value " + value + " of " + first);
-            if (!name.equals(UNKNOWN) && !sited.contains(name)) wrong.add(name + " (" + value + ") has no site");
+            if (!name.equals(UNKNOWN) && !retired.contains(name) && !sited.contains(name)) wrong.add(name + " (" + value + ") has no site");
+            if (retired.contains(name) && sited.contains(name)) wrong.add(name + " (" + value + ") is deprecated but still has a site");
         });
         assertEquals(0, CODES.get(UNKNOWN), "The unknown code is 0");
         assertEquals(List.of(), REPEATED, "Constants declared twice");

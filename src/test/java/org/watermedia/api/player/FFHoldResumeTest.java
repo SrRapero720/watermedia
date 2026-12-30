@@ -19,6 +19,7 @@ import org.watermedia.test.support.IdleOrigin;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.PlayerWait;
 import org.watermedia.test.support.RtspOrigin;
+import org.watermedia.test.support.Timeline;
 
 import java.net.URI;
 import java.nio.ByteBuffer;
@@ -63,7 +64,7 @@ public class FFHoldResumeTest {
     private static final long SHORT_OBSERVE_MS = 3_000L;    // THE WINDOW A SPURIOUS REREAD WOULD SHOW IN, AS BUFFERING AND A NEW REQUEST
     private static final double RENDER_FLOOR = 0.5;         // A FROZEN PICTURE RENDERS A FEW FRAMES OF THE WINDOW, A LIVE ONE NEARLY ALL
     // MEDIA: A SEGMENT OUTGROWS THE SOCKET BUFFERS, SO THE CUT LANDS MID-DOWNLOAD; TWO SEGMENTS STAY UNDER
-    // FFDecoder.PTS_DISCONTINUITY_SEC, PAST WHICH THE LOSS WOULD SHOW AS A CUT IN THE CONTENT, NOT AS A FROZEN PICTURE
+    // THE CLOCK JUMP FFDemuxer CORRECTS, PAST WHICH THE LOSS WOULD SHOW AS A CUT IN THE CONTENT, NOT AS A FROZEN PICTURE
     private static final int WIDTH = 320;
     private static final int HEIGHT = 180;
     private static final int FPS = 25;
@@ -198,6 +199,33 @@ public class FFHoldResumeTest {
                 }
             }
             throw failure;
+        }
+    }
+
+    @Nested
+    @DisplayName("Long hold by a clock of the host")
+    class HostHold {
+
+        @Test
+        @DisplayName("A clock that holds the video past the cut and runs again resumes it as resume() does, reading the segment again")
+        void clockResumesALongHold() throws Exception {
+            try (final Playback playback = Playback.open(IDLE_MS)) {
+                final FFMediaPlayer player = playback.player();
+                final Timeline clock = new Timeline(0L, 1f, false);
+                assertTrue(player.clock(clock));
+                assertTrue(player.start());
+                assertTrue(PlayerWait.awaitCondition(() -> player.playing() && playback.gfx().uploadCount() > 0, LOAD_TIMEOUT_MS), () -> "the video must start, landed " + player.status());
+                clock.run(0f);
+                final long pausedNs = System.nanoTime();
+                assertTrue(PlayerWait.awaitStatus(player, LOAD_TIMEOUT_MS, Status.PAUSED), "the clock holds the player");
+                holdPastTheCut(playback, pausedNs);
+                playback.heard().clear();
+                final long from = playback.gfx().uploadCount();
+                clock.run(1f);
+                assertTrue(PlayerWait.awaitCondition(() -> playback.gfx().uploadCount() > from + FPS, OBSERVE_MS), () -> "the video must go on, " + player.status() + " at " + player.time());
+                assertEquals(Status.BUFFERING, playback.heard().get(0), "a long hold reads again before it plays");
+                assertTrue(Math.abs(player.time() - clock.timeMs()) <= player.tolerance(), () -> "it stays on the clock, at " + player.time() + " of " + clock.timeMs());
+            }
         }
     }
 

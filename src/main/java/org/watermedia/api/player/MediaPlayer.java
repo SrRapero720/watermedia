@@ -8,8 +8,10 @@ import org.watermedia.api.network.NetworkAPI;
 import org.watermedia.api.platform.internal.WaterPlatform;
 import org.watermedia.api.util.MathUtil;
 import org.watermedia.api.util.MediaQuality;
+import org.watermedia.api.util.Warning;
 import org.watermedia.tools.DataTool;
 import org.watermedia.tools.ThreadTool;
+import org.watermedia.tools.Warnings;
 
 import java.io.IOException;
 import java.math.BigInteger;
@@ -29,6 +31,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.LongUnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -42,6 +46,8 @@ import static org.watermedia.WaterMedia.LOGGER;
  * follows that clock: it mirrors its status, repeat and speed and keeps its own position within
  * {@link #tolerance()} of {@link #authorityTime()}. How the snapshots travel from the clock to the
  * player is the host's business; the library owns the time math and the correction.
+ * <p>
+ * A host that owns the time itself hands it over with {@link #clock(MasterClock)} instead, and the player follows that clock.
  */
 public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlayer, TxMediaPlayer {
     private static final Marker IT = MarkerManager.getMarker(MediaPlayer.class.getSimpleName());
@@ -54,7 +60,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     /** Sentinel for an unknown media duration. */
     public static final long NO_DURATION = 0L;
 
-    // FOLLOWER CORRECTION CONSTANTS
+    // CORRECTION CONSTANTS
     private static final long SEEK_COOLDOWN_NS = 1_000_000_000L; // 1s OF PLAYBACK AFTER A LANDING BEFORE THE NEXT SEEK
     private static final long LATENCY_MAX_MS = 5_000L;           // THE FURTHEST A CORRECTION AIMS AHEAD OF THE SESSION
     private static final long CHAIN_NS = 10_000_000_000L;        // CORRECTIONS CLOSER THAN 10s FOLLOW FROM EACH OTHER
@@ -108,7 +114,11 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     private final Object tickLock = new Object();
     private volatile Heard heard; // NULL UNTIL THE FIRST SNAPSHOT
 
-    // FOLLOWER TUNABLE: HOW FAR PLAYBACK MAY DRIFT BEFORE IT IS PULLED BACK
+    // THE CLOCK: THE PLAYER'S OWN, WRITTEN UNDER tickLock, AND THE ONE OF THE HOST, null WHILE THE OWN ONE RUNS
+    private DefaultClock own = new DefaultClock();
+    private volatile Host host;
+
+    // HOW FAR PLAYBACK MAY DRIFT FROM THE SESSION OR THE CLOCK OF THE HOST BEFORE IT IS PULLED BACK
     private volatile long toleranceMs = 1_000;
 
     // WHEN THE LAST SEEK WAS TAKEN, BY THE HOST OR BY THE FOLLOWER: STAMPED BY THE PLAYERS WHOSE SEEKS TAKE TIME TO LAND, SO THE
@@ -119,15 +129,10 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     // BETWEEN TWO TICKS, WHICH THEN ONLY SEE IT ENDED
     private volatile boolean startIssued;
 
-    // FOLLOWER CORRECTION STATE: TOUCHED ONLY FROM THE SINGLE TICKER THREAD
-    private boolean tickWarned; // A FAILING TICK IS LOGGED ONCE PER PLAYER
-    private boolean chainWarned; // CORRECTIONS THAT KEEP MISSING ARE LOGGED ONCE PER PLAYER
-    private boolean flying;      // THE PIPELINE WAS SEEN BUFFERING AND HAS NOT PLAYED AGAIN YET
-    private long landedNanos;    // WHEN IT LAST PLAYED AGAIN, OR WHEN THE FOLLOWER LAST ASKED FOR A SEEK
-    private long correctedNanos; // WHEN THE FOLLOWER LAST ASKED FOR A SEEK
-    private long seekSeen;       // THE seekNanos STAMP WHOSE LANDING IS ALREADY TIMED
-    private long latencyMs;      // HOW LONG THE LAST SEEK TOOK TO LAND
-    private int corrections;     // SEEKS THE FOLLOWER ASKED FOR IN A ROW
+    // FOLLOWER STATE: TOUCHED ONLY FROM THE SINGLE TICKER THREAD
+    private final Correction session = new Correction();
+    private boolean tickWarned;  // A FAILING TICK IS LOGGED ONCE PER PLAYER
+    private volatile boolean chainWarned; // CORRECTIONS THAT KEEP MISSING ARE LOGGED ONCE PER PLAYER
 
     // STATUS LISTENERS, CONSUMED BY A TERMINAL TRANSITION; TRANSITIONS QUEUE UP AND ONE THREAD DRAINS THEM IN ORDER, SO
     // A CONTROL ISSUED FROM A CALLBACK NEVER DELIVERS ITS TRANSITION AHEAD OF THE REPORTED ONE. GUARDED BY statusEvents
@@ -138,6 +143,9 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     // FAILURE BEHIND THE CURRENT ERROR STATE: SET THROUGH exception(Throwable), CLEARED BY EVERY launch() WHERE IT RETIRES THE
     // PREVIOUS RUN, SO A LATE FAILURE OF THAT RUN NEVER LANDS ON THE NEW ONE
     volatile Throwable exception;
+
+    // WHAT WENT WRONG WITHOUT STOPPING THE PLAYBACK, CLEARED BY EVERY launch()
+    final Warnings warnings = new Warnings();
 
     // VIDEO UPLOAD SCALING, WRITTEN BY THE CALLER AND READ BY THE PLAYBACK THREADS THROUGH scaled(native, scale, lod.percent()):
     // THE SCALE CAPS EACH AXIS (NO_SIZE = NO CAP, NEVER UPSCALES) AND lod SHRINKS IT FURTHER BY A PERCENTAGE
@@ -193,11 +201,13 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
      * disagrees with it: drive the session through its {@link ServerMediaPlayer} instead.
      * @param snapshot a {@link ServerMediaPlayer#snapshot()}, received through the host's own transport
      * @throws IllegalArgumentException when {@code snapshot} is null
+     * @throws IllegalStateException when the player runs on a {@link #clock(MasterClock) clock} of the host
      */
     public final void sync(final PlayerState snapshot) {
         if (snapshot == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_PLAYER_NULL_SNAPSHOT) + "Failed to apply the snapshot due to null snapshot");
         synchronized (this.tickLock) {
             if (!this.armed) return;
+            if (this.host != null) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_PLAYER_SYNC_CLOCK) + "Failed to follow the session, the player runs on a clock of the host, call clock(null) first");
             this.heard = new Heard(snapshot, System.nanoTime());
             TICKING.add(this);
         }
@@ -250,11 +260,11 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     }
 
     /**
-     * Sets how far a follower may drift from the session before it is pulled back with a
+     * Sets how far a player may drift from the session it follows, or from its {@link #clock(MasterClock) clock}, before it is pulled back with a
      * {@link #seekQuick(long)}. Correction is deliberately not millimetric: the alternative,
      * trimming the playback rate to converge smoothly, is perceived as the video randomly
      * running slow, which is a worse experience than an occasional jump. No effect until the
-     * player follows a clock.
+     * player follows one of them.
      * @param ms drift tolerance in milliseconds, {@code > 0}
      */
     public final void tolerance(final long ms) {
@@ -262,8 +272,46 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         this.toleranceMs = ms;
     }
 
-    /** Returns the follower drift tolerance in milliseconds. */
+    /** Returns the drift tolerance in milliseconds. */
     public final long tolerance() { return this.toleranceMs; }
+
+    // PUBLIC API: CLOCK
+
+    /**
+     * Sets the clock this player reads its time from. With one of the host the player follows it: a speed of 0 is a pause, a
+     * difference past {@link #tolerance()} a seek, and the sound keeps up with the clock instead of driving it. With
+     * {@link #repeat()} its time wraps; outside the media the last picture stays until it comes back, so the player never
+     * ends by itself. {@link #seek(long)}, {@link #pause(boolean)} and {@link #speed(float)} then also need the clock to
+     * accept them. A source that cannot seek, such as a live one, only takes the pause from it.
+     * @param clock the clock, or null to go back to the player's own {@link DefaultClock}
+     * @return true if the clock changed, false when it already was that one, another player uses that {@link DefaultClock},
+     *         the player follows a session with {@link #sync(PlayerState)}, was released or is a {@link ServerMediaPlayer}
+     */
+    public boolean clock(final MasterClock clock) {
+        synchronized (this.tickLock) {
+            if (!this.armed || this.heard != null) return false;
+            final Host host = this.host;
+            if (clock == null || clock instanceof DefaultClock) {
+                final DefaultClock wanted = clock == null ? this.own : (DefaultClock) clock;
+                if (wanted == this.own ? host == null : !wanted.claim(this)) return false;
+                if (wanted != this.own) this.own.free();
+                this.own = wanted;
+                this.host = null;
+            } else {
+                if (host != null && host.clock == clock) return false;
+                this.host = new Host(clock);
+            }
+        }
+        this.clockChanged();
+        return true;
+    }
+
+    /** Returns the clock this player reads its time from, its own {@link DefaultClock} unless {@link #clock(MasterClock)} set another. */
+    public final MasterClock clock() {
+        synchronized (this.tickLock) {
+            return this.host != null ? this.host.clock : this.own;
+        }
+    }
 
     // PUBLIC API: CONTROL SURFACE
 
@@ -596,16 +644,26 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     /** Frame rate of the video stream (a float because 29.97 exists), or 0 until known or without video. */
     public abstract float fps();
 
-    /** Returns the playback speed factor; 1.0 is normal speed. */
-    public float speed() { return this.speed; }
+    /** Returns the playback speed factor; 1.0 is normal speed. With a clock of the host it is the last speed that clock ran at. */
+    public float speed() {
+        final Host host = this.host;
+        return host != null ? host.rate : this.speed;
+    }
 
     /**
-     * Sets the playback speed factor, within (0.0, 4.0]; 1.0 is normal speed.
+     * Sets the playback speed factor, within (0.0, 4.0]; 1.0 is normal speed. A {@link #clock(MasterClock) clock} of the host
+     * decides its own range and may refuse.
      * @param speed the desired playback speed.
      * @return true if the speed applies, false when the value is out of range, the player cannot
-     *         change speed ({@link #canSpeed()}), the audio engine refused the new rate or the player was released.
+     *         change speed ({@link #canSpeed()}), the audio engine or the clock refused the new rate or the player was released.
      */
     public boolean speed(final float speed) {
+        final Host host = this.host;
+        if (host != null) {
+            if (!Float.isFinite(speed) || speed == 0f || !this.armed) return false;
+            // THE PLAYER ADOPTS THE RATE WHEN IT READS THE CLOCK AGAIN
+            return speed == host.rate || this.canSpeed() && host.asks(() -> host.clock.speed(speed));
+        }
         // NaN FAILS BOTH COMPARISONS, WHICH IS THE POINT: IT MUST NEVER REACH THE CLOCKS
         if (!(speed > 0f && speed <= 4.0f) || !this.armed) return false;
         // RE-REQUESTING THE CURRENT SPEED IS A SUCCESSFUL NO-OP (e.g. 1.0x ON SETUP)
@@ -666,6 +724,9 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
      *         {@link #start()}, {@link #startPaused()}, or a {@link #togglePlay()} or {@link #seek(long)} restart)
      */
     public final Throwable exception() { return this.exception; }
+
+    /** Returns the live, read-only list of what went wrong without stopping the playback, emptied by the next run. */
+    public final List<Warning> warnings() { return this.warnings.view(); }
 
     /**
      * Sets how long a still image should remain displayed before the player transitions to
@@ -756,8 +817,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         synchronized (this.tickLock) {
             if (this.armed) return;
             this.armed = true;
-            // BACKDATE THE COOLDOWN SO THE FIRST CORRECTION IS NEVER BLOCKED (nanoTime ORIGIN IS ARBITRARY)
-            this.landedNanos = System.nanoTime() - SEEK_COOLDOWN_NS;
+            this.own.claim(this);
         }
     }
 
@@ -772,8 +832,18 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
 
     // FOLLOWER HOOKS, CALLED ON THE TICKER: catchUp BRINGS A PLAYER THAT FELL BEHIND THE SESSION TO ms, AND guide SAYS WHERE THE SESSION
     // IS WHILE A SEEK OF THE PLAYER IS STILL IN FLIGHT. A PLAYER THAT CAN DROP WHAT IT ALREADY READ OVERRIDES BOTH
-    boolean catchUp(final long ms) { return this.seekQuick(ms); }
+    boolean catchUp(final long ms) { return this.seekTo(ms); }
     void guide(final long ms) {}
+
+    // A QUICK SEEK OF THE PLAYER ITSELF, WHICH NEVER ASKS THE CLOCK OF THE HOST
+    boolean seekTo(final long ms) { return this.seekQuick(ms); }
+
+    // THE CLOCK OF THE HOST, null WHILE THE PLAYER RUNS ON ITS OWN, AND THE HOOK THAT TELLS A PLAYER IT CHANGED
+    final Host host() { return this.host; }
+    void clockChanged() {}
+
+    // THE SPEED THE PLAYER WAS SET TO, WHATEVER THE CLOCK OF THE HOST RUNS AT
+    final float ownSpeed() { return this.speed; }
 
     // SHARED-TICKER CALLBACK. THE BASE RUNS THE FOLLOWER ENGINE; ServerMediaPlayer LAYERS ITS CLOCK MAINTENANCE ON TOP
     void tick() {
@@ -851,6 +921,8 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         synchronized (this.tickLock) {
             this.armed = false;
             this.heard = null;
+            this.host = null;
+            this.own.free();
             TICKING.remove(this);
         }
     }
@@ -864,11 +936,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
 
     private long drift(final Heard heard) {
         final PlayerState target = heard.snapshot();
-        long drift = authorityTime(heard, 0L) - this.time();
-        final long d = target.duration();
-        // LOOPING TIMELINES ARE CIRCULAR: MAP INTO [-d/2, d/2) SO THE WRAP NEVER FAKES A HUGE DRIFT
-        if (target.repeat() && d > 0 && !target.live()) drift = Math.floorMod(drift + d / 2, d) - d / 2;
-        return drift;
+        return circular(authorityTime(heard, 0L) - this.time(), target.repeat() && !target.live() ? target.duration() : 0L);
     }
 
     // FOLLOWER ENGINE, RUNS ON THE SHARED TICKER: MIRRORS THE SESSION ONTO THIS PLAYER AND PULLS PLAYBACK BACK WHEN IT
@@ -876,8 +944,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     private void follow(final Heard heard) {
         final PlayerState authority = heard.snapshot();
         final Status target = authority.status();
-        Status current = this.status();
-        final long now = System.nanoTime();
+        final Status current = this.status();
 
         final boolean dormant = dormant(current);
 
@@ -932,49 +999,16 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         if (this.repeat() != authority.repeat()) this.repeat(authority.repeat());
         if (this.speed() != authority.speed()) this.speed(authority.speed());
         if (authority.live() || authority.duration() <= 0) return;
-        // THE STAMP IS READ BEFORE THE STATUS: A SEEK TAKEN IN BETWEEN SHOWS UP AS BUFFERING, NEVER AS A LANDING
-        final long seek = this.seekNanos;
-        current = this.status();
-        // A SEEK TAKEN WHILE LOADING LANDS WITH THE OPEN, WHICH SAYS NOTHING ABOUT HOW LONG THE NEXT ONE TAKES
-        if (current == Status.LOADING) this.seekSeen = seek;
-        if (current == Status.BUFFERING) {
-            this.flying = true;
-            // A SEEK STILL IN FLIGHT LANDS WHERE THE SESSION IS BY THEN, NOT WHERE IT WAS WHEN THE SEEK LEFT
-            if (seek != this.seekSeen && target == Status.PLAYING) this.guide(authorityTime(heard, 0L));
-        }
-        if (current != Status.PLAYING && current != Status.PAUSED) return;
-
-        // LANDING: THE PIPELINE PLAYS AGAIN AFTER A SEEK OR A REBUFFER. THE COOLDOWN COUNTS FROM HERE, NOT FROM THE REQUEST, AND
-        // THE TIME A SEEK TOOK IS HOW FAR BEHIND THE SESSION IT LANDED
-        if (this.flying || seek != this.seekSeen) {
-            if (seek != this.seekSeen) {
-                this.latencyMs = Math.max(0L, Math.min((now - seek) / 1_000_000L, LATENCY_MAX_MS));
-                this.seekSeen = seek;
-                LOGGER.debug(IT, "Sync: seek landed in {}ms, {}ms away from the session", this.latencyMs, this.drift(heard));
-            }
-            this.flying = false;
-            this.landedNanos = now;
-        }
-
-        // ONE CORRECTION, ONE THRESHOLD: PAST THE TOLERANCE, JUMP TO THE SESSION. NO RATE TRIMMING: IT READS AS THE VIDEO RANDOMLY
-        // RUNNING SLOW, AND A CLIENT ONLY FALLS BEHIND A BARE CLOCK. BEHIND IT, THE PLAYER CATCHES UP (guide KEEPS THE LANDING ON THE
-        // SESSION). AHEAD OF IT, ONLY A SEEK GOES BACK, AIMED AT WHERE THE SESSION WILL BE WHEN IT LANDS
-        final long drift = this.drift(heard);
-        if (Math.abs(drift) <= this.toleranceMs || now - this.landedNanos < SEEK_COOLDOWN_NS) return;
-        this.landedNanos = now;
-        if (!(drift > 0 ? this.catchUp(authorityTime(heard, 0L)) : this.seekQuick(authorityTime(heard, this.latencyMs)))) return;
-
-        // A CORRECTION THIS SOON AFTER THE LAST ONE MEANS THAT ONE MISSED
-        this.corrections = now - this.correctedNanos < CHAIN_NS ? this.corrections + 1 : 1;
-        this.correctedNanos = now;
-        if (this.corrections == CHAIN_WARN_SEEKS && !this.chainWarned) {
-            this.chainWarned = true;
-            LOGGER.warn(IT, "Sync keeps correcting {}: {} seeks in a row missed the {}ms tolerance, the last one took {}ms and left a drift of {}ms",
-                    this.mrl != null ? this.mrl.uri() : this.getClass().getSimpleName(), this.corrections - 1, this.toleranceMs, this.latencyMs, drift);
-        }
+        this.session.correct(ahead -> authorityTime(heard, ahead), authority.repeat() ? authority.duration() : 0L, target == Status.PLAYING, false);
     }
 
     // UTILITY
+
+    // A DISTANCE ON A TIMELINE THAT LOOPS EVERY loopMs, THE SHORT WAY AROUND: IT MAPS INTO [-loop/2, loop/2) SO THE WRAP NEVER FAKES A HUGE
+    // DRIFT. 0 DOES NOT LOOP
+    static long circular(final long distanceMs, final long loopMs) {
+        return loopMs > 0 ? Math.floorMod(distanceMs + loopMs / 2, loopMs) - loopMs / 2 : distanceMs;
+    }
 
     // SHARED-TICKER PASS OVER EVERY REGISTERED PLAYER; A FAILING TICK IS LOGGED ONCE PER PLAYER
     private static void tickAll() {
@@ -1081,7 +1115,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
     // JUDGES THE LINK OF A RESOLVED MRL AGAIN AND BLOCKS THE MRL WHEN THE SITE LISTS REFUSE IT; NULL WHEN IT PLAYS
     static IOException refuse(final MRL mrl) {
         try {
-            checkSite(mrl.uri());
+            checkSite(mrl.site());
             return null;
         } catch (final BlacklistException | WhitelistException refusal) {
             mrl.block(refusal);
@@ -1341,6 +1375,119 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
             buf.position(view.position());
             return playerState;
         }
+    }
+
+    // KEEPS THE PLAYER ON A POSITION IT DOES NOT DECIDE, THE ONE OF ITS SESSION OR OF THE CLOCK OF THE HOST. ONE THREAD AT A TIME
+    final class Correction {
+        private boolean flying;      // THE PIPELINE WAS SEEN BUFFERING AND HAS NOT PLAYED AGAIN YET
+        private long landedNanos = System.nanoTime() - SEEK_COOLDOWN_NS; // WHEN IT LAST PLAYED AGAIN, OR WHEN A SEEK WAS LAST ASKED FOR; THE FIRST ONE NEVER WAITS
+        private long correctedNanos; // WHEN A SEEK WAS LAST ASKED FOR
+        private long seekSeen;       // THE seekNanos STAMP WHOSE LANDING IS ALREADY TIMED
+        private long latencyMs;      // HOW LONG THE LAST SEEK TOOK TO LAND
+        private int corrections;     // SEEKS ASKED FOR IN A ROW
+
+        // PULLS THE PLAYER TO target, WHICH ANSWERS WHERE IT SHOULD BE IN SOME MILLISECONDS FROM NOW, AND RETURNS WHETHER IT IS SETTLED THERE. A TIMELINE
+        // THAT LOOPS IS CIRCULAR, running SAYS WHETHER THE TARGET MOVES AND lost THAT THE PLAYER HAS NOTHING LEFT TO PLAY WHERE IT IS
+        boolean correct(final LongUnaryOperator target, final long loopMs, final boolean running, final boolean lost) {
+            final MediaPlayer player = MediaPlayer.this;
+            final long now = System.nanoTime();
+            // THE STAMP IS READ BEFORE THE STATUS: A SEEK TAKEN IN BETWEEN SHOWS UP AS BUFFERING, NEVER AS A LANDING
+            final long seek = player.seekNanos;
+            final Status current = player.status();
+            // A SEEK TAKEN WHILE LOADING LANDS WITH THE OPEN, WHICH SAYS NOTHING ABOUT HOW LONG THE NEXT ONE TAKES
+            if (current == Status.LOADING) this.seekSeen = seek;
+            if (current == Status.BUFFERING) {
+                this.flying = true;
+                // A SEEK STILL IN FLIGHT LANDS WHERE THE TARGET IS BY THEN, NOT WHERE IT WAS WHEN THE SEEK LEFT
+                if (seek != this.seekSeen && running) player.guide(target.applyAsLong(0L));
+            }
+            if (current != Status.PLAYING && current != Status.PAUSED) return false;
+
+            // LANDING: THE PIPELINE PLAYS AGAIN AFTER A SEEK OR A REBUFFER. THE COOLDOWN COUNTS FROM HERE, NOT FROM THE REQUEST, AND
+            // THE TIME A SEEK TOOK IS HOW FAR BEHIND ITS TARGET IT LANDED
+            if (this.flying || seek != this.seekSeen) {
+                if (seek != this.seekSeen) {
+                    this.latencyMs = Math.max(0L, Math.min((now - seek) / 1_000_000L, LATENCY_MAX_MS));
+                    this.seekSeen = seek;
+                    LOGGER.debug(IT, "Sync: seek landed in {}ms, {}ms away from its target", this.latencyMs, circular(target.applyAsLong(0L) - player.time(), loopMs));
+                }
+                this.flying = false;
+                this.landedNanos = now;
+            }
+
+            // ONE CORRECTION, ONE THRESHOLD: PAST THE TOLERANCE, JUMP TO THE TARGET. NO RATE TRIMMING: IT READS AS THE VIDEO RANDOMLY
+            // RUNNING SLOW, AND A CLIENT ONLY FALLS BEHIND A BARE CLOCK. BEHIND IT, THE PLAYER CATCHES UP (guide KEEPS THE LANDING ON THE
+            // TARGET). AHEAD OF IT, ONLY A SEEK GOES BACK, AIMED AT WHERE THE TARGET WILL BE WHEN IT LANDS
+            final long drift = circular(target.applyAsLong(0L) - player.time(), loopMs);
+            if (Math.abs(drift) <= player.toleranceMs && !lost) return true;
+            if (now - this.landedNanos < SEEK_COOLDOWN_NS) return false;
+            this.landedNanos = now;
+            if (!(drift > 0 ? player.catchUp(target.applyAsLong(0L)) : player.seekTo(target.applyAsLong(running ? this.latencyMs : 0L)))) return false;
+
+            // A CORRECTION THIS SOON AFTER THE LAST ONE MEANS THAT ONE MISSED
+            this.corrections = now - this.correctedNanos < CHAIN_NS ? this.corrections + 1 : 1;
+            this.correctedNanos = now;
+            if (this.corrections == CHAIN_WARN_SEEKS && !player.chainWarned) {
+                player.chainWarned = true;
+                LOGGER.warn(IT, "Sync keeps correcting {}: {} seeks in a row missed the {}ms tolerance, the last one took {}ms and left a drift of {}ms",
+                        player.mrl != null ? player.mrl.uri() : player.getClass().getSimpleName(), this.corrections - 1, player.toleranceMs, this.latencyMs, drift);
+            }
+            return false;
+        }
+    }
+
+    // THE CLOCK OF THE HOST AND ITS LAST GOOD ANSWER. IT IS CALLED WITHOUT ANY LOCK OF THE PLAYER, FROM ANY THREAD, AND WHAT IT THROWS STAYS HERE
+    final class Host {
+        final MasterClock clock;
+        private volatile float rate = 1.0f; // THE LAST SPEED BUT 0, WHICH IS A PAUSE
+        private volatile boolean broken; // IT FAILED ONCE, WHICH IS LOGGED ONCE
+
+        private Host(final MasterClock clock) { this.clock = clock; }
+
+        // WHAT THE CLOCK SAYS NOW, OR null WHEN IT FAILS: THE PLAYER THEN GOES ON FROM THE LAST ANSWER
+        Reading read() {
+            try {
+                final long ms = this.clock.timeMs();
+                final float speed = this.clock.speed();
+                if (Float.isFinite(speed)) {
+                    if (speed != 0f && speed != this.rate) this.rate = speed;
+                    return new Reading(ms, speed);
+                }
+                this.failed("its speed is " + speed, null);
+            } catch (final RuntimeException | LinkageError e) {
+                this.failed("it threw an exception", e);
+            }
+            return null;
+        }
+
+        // WHETHER THE CLOCK TAKES AN ORDER; ONE THAT FAILS REFUSES IT
+        boolean asks(final BooleanSupplier order) {
+            try { return order.getAsBoolean(); }
+            catch (final RuntimeException | LinkageError e) {
+                this.failed("it threw an exception", e);
+                return false;
+            }
+        }
+
+        private void failed(final String reason, final Throwable cause) {
+            MediaPlayer.this.warnings.add(IT, WaterMedia.WARN_PLAYER_CLOCK, "The clock of the host failed, " + reason + ", the playback goes on from its last answer");
+            if (this.broken) return;
+            this.broken = true;
+            LOGGER.warn(IT, "The clock of the host failed", cause);
+        }
+    }
+
+    // ONE ANSWER OF THE CLOCK OF THE HOST
+    record Reading(long ms, float speed) {
+        // WHERE IT PUTS THE PLAYBACK IN aheadMs INSIDE A MEDIA: IT WRAPS WITH repeat AND STAYS AT THE ENDS WITHOUT
+        long at(final long aheadMs, final long durationMs, final boolean repeat) {
+            final long run = (long) (aheadMs * (double) this.speed);
+            final long ms = run > 0 && this.ms > Long.MAX_VALUE - run ? Long.MAX_VALUE : run < 0 && this.ms < Long.MIN_VALUE - run ? Long.MIN_VALUE : this.ms + run;
+            return repeat ? Math.floorMod(ms, durationMs) : Math.max(0L, Math.min(ms, durationMs));
+        }
+
+        // WHETHER IT IS OUT OF A MEDIA THAT DOES NOT REPEAT
+        boolean outside(final long durationMs, final boolean repeat) { return !repeat && (this.ms < 0L || this.ms >= durationMs); }
     }
 
     // THE LAST SNAPSHOT FED AND WHEN IT ARRIVED, PUBLISHED TOGETHER SO A READER NEVER AGES ONE WITH THE OTHER'S STAMP

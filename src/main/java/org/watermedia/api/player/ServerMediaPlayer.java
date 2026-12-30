@@ -266,6 +266,10 @@ public final class ServerMediaPlayer extends MediaPlayer {
         super.release();
     }
 
+    /** Returns false: this player is a clock itself and takes no other. */
+    @Override
+    public boolean clock(final MasterClock clock) { return false; }
+
     // INTERNAL API
 
     @Override

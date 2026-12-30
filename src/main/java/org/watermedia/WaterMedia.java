@@ -43,9 +43,9 @@ public final class WaterMedia {
     private static final Path DEFAULT_TMP = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().resolve(ID);
     private static final Path DEFAULT_CWD = Path.of("").toAbsolutePath();
 
-    // ERROR CODES: ONE PER EXCEPTION, ERROR LOG AND safeCall MESSAGE, PRINTED BY DataTool.errCode AS (wm_err:0000).
-    // EACH PACKAGE OWNS A RANGE AND EACH CLASS A BLOCK OF IT: A NEW SITE TAKES THE NEXT FREE CODE OF ITS CLASS AND A
-    // NEW CLASS THE NEXT FREE BLOCK OF ITS PACKAGE. 9000 TO 9999 BELONG TO THE BINARIES AND THE EXTENSIONS
+    // ERROR CODES: ONE PER EXCEPTION, ERROR LOG AND safeCall MESSAGE, PRINTED BY DataTool.errCode AS (wm_err:0000). EACH PACKAGE OWNS A
+    // RANGE AND EACH CLASS A BLOCK OF IT: A NEW SITE TAKES THE NEXT FREE CODE OF ITS CLASS AND A NEW CLASS THE NEXT FREE BLOCK. 9000 TO
+    // 9999 BELONG TO THE BINARIES AND THE EXTENSIONS. A DEPRECATED CODE LOST ITS SITE AND ITS NUMBER IS NEVER USED AGAIN
     public static final int ERR_UNKNOWN = 0;
 
     // ROOT PACKAGE 1-99
@@ -256,6 +256,7 @@ public final class WaterMedia {
     public static final int ERR_PLAYER_SITE_FORBIDDEN = 1149;
     public static final int ERR_PLAYER_SITE_NOT_ALLOWED = 1150;
     public static final int ERR_PLAYER_SITE_BLOCKED = 1151;
+    public static final int ERR_PLAYER_SYNC_CLOCK = 1152;
     // NetworkCache 1170-1189
     public static final int ERR_CACHE_WAIT_INTERRUPTED = 1170;
     public static final int ERR_CACHE_DOWNLOAD = 1171;
@@ -299,11 +300,12 @@ public final class WaterMedia {
     public static final int ERR_TXPLAYER_STREAM_NO_FRAMES = 1250;
     public static final int ERR_TXPLAYER_FRAME_REFUSED_LOG = 1251;
     public static final int ERR_TXPLAYER_BUFFER_LIMIT = 1252;
-    // VKEngine 1270-1299
+    public static final int ERR_TXPLAYER_NO_PICTURE = 1253;
+    // VKEngine 1270-1289
     public static final int ERR_VK_NULL_CONTEXT = 1270;
     public static final int ERR_VK_NO_UPLOAD_PATH = 1271;
     public static final int ERR_VK_RELEASE_WEDGED = 1272;
-    public static final int ERR_VK_FRAME_REF = 1273;
+    @Deprecated public static final int ERR_VK_FRAME_REF = 1273;
     public static final int ERR_VK_POOL_REF = 1274;
     public static final int ERR_VK_STAGING_MEMORY = 1275;
     public static final int ERR_VK_RESULT_LOG = 1276;
@@ -315,6 +317,28 @@ public final class WaterMedia {
     public static final int ERR_VK_NO_SPIRV = 1282;
     public static final int ERR_VK_SHADER_READ = 1283;
     public static final int ERR_VK_CALL_RESULT = 1284;
+    // Thumbnails 1290-1309
+    public static final int ERR_THUMBNAIL_ADDRESS = 1290;
+    public static final int ERR_THUMBNAIL_LIMIT = 1291;
+    public static final int ERR_THUMBNAIL_ABORTED = 1292;
+    public static final int ERR_THUMBNAIL_STORED = 1293;
+    public static final int ERR_THUMBNAIL_ORPHAN = 1294;
+    public static final int ERR_THUMBNAIL_SOURCE = 1295;
+    public static final int ERR_THUMBNAIL_INTERRUPTED = 1296;
+    public static final int ERR_THUMBNAIL_GONE = 1297;
+    // SimpleClock 1310-1314
+    public static final int ERR_SIMPLECLOCK_NULL = 1310;
+    // Pipeline 1320-1339
+    public static final int ERR_PIPELINE_OPEN_LOG = 1320;
+    public static final int ERR_PIPELINE_SEEK_LOG = 1321;
+    public static final int ERR_PIPELINE_SEEK = 1322;
+    public static final int ERR_PIPELINE_READ = 1323;
+    public static final int ERR_PIPELINE_VIDEO_DECODER = 1324;
+    public static final int ERR_PIPELINE_AUDIO_DECODER = 1325;
+    public static final int ERR_PIPELINE_NOTHING = 1326;
+    public static final int ERR_PIPELINE_NO_URI = 1327;
+    public static final int ERR_PIPELINE_ABORTED = 1328;
+    public static final int ERR_PIPELINE_NO_SEEK = 1329;
 
     // PLATFORM 2000-3999
     // Platform 2000-2009
@@ -1629,6 +1653,7 @@ public final class WaterMedia {
     // WARNING CODES: WHAT DID NOT STOP THE WORK BUT THE USER MAY WANT TO KNOW, LISTED BY warnings() AND PRINTED BY DataTool.warnCode AS
     // (wm_warn:0000). THEY ARE NUMBERED APART FROM THE ERRORS, BY THE SAME RANGES
     // PLAYER 1000-1999
+    public static final int WARN_PLAYER_CLOCK = 1130;
     // CODECS 4000-7999
     public static final int WARN_MUXER_ODD_SIZE = 4000;
     public static final int WARN_MUXER_DEPTH = 4001;

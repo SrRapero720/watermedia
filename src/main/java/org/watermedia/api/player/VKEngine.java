@@ -14,10 +14,10 @@ import org.lwjgl.system.windows.Kernel32;
 import org.lwjgl.vulkan.*;
 import org.watermedia.WaterMedia;
 import org.watermedia.api.codecs.CodecsAPI;
+import org.watermedia.api.codecs.ffmpeg.VkFrame;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.natives.ffmpeg.avutil.AVBufferRef;
-import org.watermedia.natives.ffmpeg.avutil.AVFrame;
 import org.watermedia.natives.ffmpeg.avutil.AVHWDeviceContext;
 import org.watermedia.natives.ffmpeg.avutil.AVHWFramesContext;
 import org.watermedia.natives.ffmpeg.avutil.AVVkFrame;
@@ -384,7 +384,8 @@ public final class VKEngine extends GFXEngine {
         if (!this.waitAllIdle()) return false;
         for (final Slot s: this.slots) {
             // THE DECODED FRAME A SLOT HELD IS FULLY READ, SO IT RETURNS TO THE DECODER'S POOL
-            if (s.held != null) av_frame_unref(s.held);
+            if (s.held != null) s.held.close();
+            s.held = null;
             this.retireOutput(s);
             this.destroySlotFormatRes(s);
             s.gen = -1L;
@@ -407,7 +408,7 @@ public final class VKEngine extends GFXEngine {
         this.convert = true;
         this.planeCount = format.planes();
         this.ycbcrFmt = 0;
-        // UPLOADED BGRA/RGBA IS COPIED INTO THE MANAGED IMAGE; DECODED ONES (SEE upload(AVFrame)) PASS THROUGH THE COMPUTE PASS IN MODE_RGBA
+        // UPLOADED BGRA/RGBA IS COPIED INTO THE MANAGED IMAGE; DECODED ONES (SEE upload(VkFrame)) PASS THROUGH THE COMPUTE PASS IN MODE_RGBA
         switch (format) {
             case BGRA -> { this.convert = false; this.mode = MODE_RGBA; this.outFormat = VK_FORMAT_B8G8R8A8_UNORM; this.plane(0, this.outFormat); }
             case RGBA -> { this.convert = false; this.mode = MODE_RGBA; this.outFormat = VK_FORMAT_R8G8B8A8_UNORM; this.plane(0, this.outFormat); }
@@ -519,7 +520,7 @@ public final class VKEngine extends GFXEngine {
         }
         // THE DECODED FRAMES ARE FULLY READ: THEY RETURN TO THEIR POOL AND THE PICTURES OF ITS IMAGES DIE WITH THE REFERENCE
         for (final Slot s: this.slots) {
-            if (s.held != null) av_frame_free(s.held);
+            if (s.held != null) s.held.close();
             s.held = null;
         }
         this.destroyPictures();
@@ -683,11 +684,10 @@ public final class VKEngine extends GFXEngine {
 
     // WHETHER THE ENGINE SAMPLES A FRAME DECODED FOR IT (SEE hwDevice): ALWAYS ON ITS OWN DEVICE, AND ON THE KIT'S TWIN ONCE THE FRAME'S
     // IMAGE IMPORTS HERE, BUT NEVER WITHOUT ITS SHADERS. WHEN FALSE THE PLAYER BRINGS THE FRAME DOWN TO RAM, AND A REFUSED POOL STAYS REFUSED
-    synchronized boolean samples(final AVFrame frame) {
-        if (this.released || convertBroken || frame == null || frame.format() != AV_PIX_FMT_VULKAN || FFTool.isNull(frame.hw_frames_ctx())) return false;
-        final AVVkFrame f = new AVVkFrame(frame.data(0));
+    synchronized boolean samples(final VkFrame frame) {
+        if (this.released || convertBroken) return false;
         try (final MemoryStack stack = stackPush()) {
-            return this.picture(stack, frame, new AVHWFramesContext(frame.hw_frames_ctx().data()), f, images(f)) != null;
+            return this.picture(stack, frame) != null;
         } catch (final RuntimeException | LinkageError e) {
             this.fail(e);
             return false;
@@ -696,18 +696,15 @@ public final class VKEngine extends GFXEngine {
 
     // SAMPLED UNDER hwcontext_vulkan.h'S PROTOCOL (WAIT sem_value, SIGNAL + 1, NEW LAYOUT UNDER lock_frame); A TWIN'S IMAGE CROSSES THE
     // EXTERNAL FAMILY: THE TWIN RELEASES IT (+1), THIS DEVICE SAMPLES AND RELEASES IT (+2), THE TWIN ACQUIRES IT BACK (+3)
-    synchronized void upload(final AVFrame frame) {
+    synchronized void upload(final VkFrame frame) {
         if (this.released || this.failed || this.width <= 0 || this.height <= 0) return;
-        if (frame == null || frame.format() != AV_PIX_FMT_VULKAN || FFTool.isNull(frame.hw_frames_ctx())) return;
-        final AVHWFramesContext fc = new AVHWFramesContext(frame.hw_frames_ctx().data());
-        final AVVulkanFramesContext vfc = new AVVulkanFramesContext(fc.hwctx());
-        final AVVkFrame f = new AVVkFrame(frame.data(0));
-        final int images = images(f);
-        final FFTool.Pixels pixels = FFTool.pixels(fc.sw_format());
-        if (pixels == null || pixels.format() != this.format || pixels.bits() != this.bits
+        final AVVulkanFramesContext vfc = frame.layout();
+        final AVVkFrame f = frame.image();
+        final int images = Math.min(MAX_PLANES, frame.images()); // ONE MULTIPLANAR IMAGE, OR ONE PER PLANE
+        if (frame.format() != this.format || frame.bits() != this.bits
                 || images == 0 || images != 1 && images != this.planeCount) {
-            if (!this.frameWarned) LOGGER.warn(IT, "Decoded frames of layout {} ({} images) do not match the engine's {} {}-bit layout; frames are dropped",
-                    FFTool.string(av_get_pix_fmt_name(fc.sw_format()), fc.sw_format()), images, this.format, this.bits);
+            if (!this.frameWarned) LOGGER.warn(IT, "Decoded frames of layout {} {}-bit ({} images) do not match the engine's {} {}-bit layout; frames are dropped",
+                    frame.format(), frame.bits(), images, this.format, this.bits);
             this.frameWarned = true;
             return;
         }
@@ -727,9 +724,10 @@ public final class VKEngine extends GFXEngine {
                 check(vkResetFences(this.device, slot.fence), "reset fence");
             }
             slot.submitted = false;
-            if (slot.held != null) av_frame_unref(slot.held);
+            if (slot.held != null) slot.held.close();
+            slot.held = null;
 
-            final Picture picture = this.picture(stack, frame, fc, f, images);
+            final Picture picture = this.picture(stack, frame);
             if (picture == null) return; // A POOL THIS DEVICE CANNOT IMPORT: THE PLAYER ASKED samples() AND DOWNLOADS ITS FRAMES
             final Twin twin = this.framesTwin;
             // THE SAMPLER ROUTE NEEDS THE DECODER'S OWN MULTIPLANAR IMAGE IN THE CONVERSION'S FORMAT; ANYTHING ELSE RUNS ON COMPUTE
@@ -742,11 +740,11 @@ public final class VKEngine extends GFXEngine {
                 this.formatGen++;
             }
             // THE CONSTANTS SITE THE CHROMA ON THE DECODER'S IMAGE EXTENT (THE CODED SIZE); THE CROP MAPS THE OUTPUT ONTO ITS VISIBLE PART
-            if (fc.width() != this.frameW || fc.height() != this.frameH) {
-                this.frameW = fc.width();
-                this.frameH = fc.height();
+            if (frame.codedWidth() != this.frameW || frame.codedHeight() != this.frameH) {
+                this.frameW = frame.codedWidth();
+                this.frameH = frame.codedHeight();
                 this.frameColorimetry = constants(this.color, this.format, this.frameW, this.frameH, this.bits);
-                LOGGER.debug(IT, "Decoded frames: {} {}x{} in {} image(s) of vkFormat {} {} on the {} route into {}x{}", this.format, fc.width(), fc.height(),
+                LOGGER.debug(IT, "Decoded frames: {} {}x{} in {} image(s) of vkFormat {} {} on the {} route into {}x{}", this.format, this.frameW, this.frameH,
                         images, vfc.format(0), twin != null ? "imported from the twin" : "sampled in place", this.ycbcrFmt != 0 ? "YCbCr sampler" : "compute",
                         this.width, this.height);
             }
@@ -766,7 +764,7 @@ public final class VKEngine extends GFXEngine {
             }
 
             // THE FRAME'S SYNCHRONIZATION STATE IS READ AND UPDATED UNDER ITS LOCK, LIKE THE DECODER DOES
-            vfc.lock_frame().call(fc, f);
+            frame.lock();
             locked = true;
             // A TWIN'S IMAGE (ALWAYS ONE) IS WAITED HERE THROUGH ITS IMPORTED SEMAPHORE, ONE STEP AFTER THE TWIN'S RELEASE
             final int step = twin != null ? 1 : 0;
@@ -793,8 +791,8 @@ public final class VKEngine extends GFXEngine {
                         twin != null ? VK_QUEUE_FAMILY_EXTERNAL : VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED);
             // THE PICTURE STARTS AT THE LEFT AND TOP CROPS (av_frame_apply_cropping LEAVES THEM ON HARDWARE FRAMES) AND SPANS THE FRAME
             // SIZE; THE DECODER'S PLANES ARE NORMALIZED BY THE SAMPLER, SO THE DEPTH SCALING STAYS 1 WHATEVER THE LAYOUT'S BITS
-            final float left = (float) frame.crop_left() / this.frameW, top = (float) frame.crop_top() / this.frameH;
-            this.dispatch(stack, slot, left, top, (float) frame.width() / this.frameW - left, (float) frame.height() / this.frameH - top,
+            this.dispatch(stack, slot, (float) frame.cropLeft() / this.frameW, (float) frame.cropTop() / this.frameH,
+                    (float) frame.width() / this.frameW, (float) frame.height() / this.frameH,
                     1.0f, this.frameColorimetry);
             // THE READ IS DONE: THE IMAGE GOES BACK TO THE EXTERNAL FAMILY, KEEPING ITS LAYOUT, FOR THE TWIN TO ACQUIRE
             if (twin != null)
@@ -803,8 +801,7 @@ public final class VKEngine extends GFXEngine {
             check(vkEndCommandBuffer(slot.cmd), "end command buffer");
 
             // THE REFERENCE IS TAKEN BEFORE THE SUBMISSION, SO A FENCE IN FLIGHT ALWAYS HAS ITS FRAME
-            if (slot.held == null) slot.held = av_frame_alloc();
-            if (av_frame_ref(slot.held, frame) < 0) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_VK_FRAME_REF) + "Failed to reference the decoded frame");
+            slot.held = frame.retain();
             if (twin != null) {
                 this.twinStep(stack, slot.twinRelease, twin, f, f.layout(0), VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_EXTERNAL, f.sem_value(0), 0L);
                 crossed = f.sem_value(0) + 1;
@@ -817,7 +814,8 @@ public final class VKEngine extends GFXEngine {
             synchronized (this.ctx.queueLock()) {
                 final int r = vkQueueSubmit(this.ctx.queue(), si, slot.fence);
                 if (r != VK_SUCCESS) {
-                    av_frame_unref(slot.held);
+                    slot.held.close();
+                    slot.held = null;
                     this.fail("vkQueueSubmit", r);
                     return;
                 }
@@ -835,19 +833,19 @@ public final class VKEngine extends GFXEngine {
             // access IS A VkAccessFlags2 MASK: FFMPEG FEEDS IT AS srcAccessMask TO ITS NEXT synchronization2 BARRIER ON THE IMAGE. AFTER THE TWIN'S
             // ACQUIRE NO ACCESS OF ITS OWN IS PENDING, AND THE SEMAPHORE ORDERS THE DECODER'S NEXT WRITE AFTER THIS DEVICE'S READ
             for (int i = 0; i < images; i++)
-                f.sem_value(i, signals.get(i) + step).layout(i, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL).access(i, twin != null ? 0L : VK_ACCESS_2_SHADER_READ_BIT);
+                frame.update(i, signals.get(i) + step, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, twin != null ? 0L : VK_ACCESS_2_SHADER_READ_BIT, f.queue_family(i));
             crossed = 0L;
             this.decodedFrames++;
-        } catch (final RuntimeException | LinkageError e) {
+        } catch (final IOException | RuntimeException | LinkageError e) {
             this.fail(e);
         } finally {
             // A FAILED STEP LEAVES A TWIN'S IMAGE WITH THE EXTERNAL FAMILY AT THE LAST VALUE SUBMITTED, FOR THE DECODER'S NEXT BARRIER TO
             // ACQUIRE, AND THE ENGINE OFF THE TWIN: AN UNFENCED RELEASE MAY STILL BE PENDING
             if (crossed != 0L) {
-                f.sem_value(0, crossed).layout(0, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL).queue_family(0, VK_QUEUE_FAMILY_EXTERNAL).access(0, 0L);
+                frame.update(0, crossed, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0L, VK_QUEUE_FAMILY_EXTERNAL);
                 this.twinBroken = true;
             }
-            if (locked) vfc.unlock_frame().call(fc, f);
+            if (locked) frame.unlock();
         }
     }
 
@@ -887,16 +885,18 @@ public final class VKEngine extends GFXEngine {
 
     // THE PICTURE OF A DECODER IMAGE, KEPT UNTIL ITS POOL GOES. A NEW POOL DRAINS THE ENGINE AND REPLACES THE PICTURES AND THE REFERENCE
     // THAT KEEPS THEIR IMAGES ALIVE; NULL FOR A POOL THIS DEVICE CANNOT SAMPLE
-    private Picture picture(final MemoryStack stack, final AVFrame frame, final AVHWFramesContext fc, final AVVkFrame f, final int images) {
-        if (fc.address() == this.refusedPool) return null;
-        if (fc.address() != this.framesCtx) {
+    private Picture picture(final MemoryStack stack, final VkFrame frame) {
+        final AVHWFramesContext fc = frame.pool();
+        final AVVkFrame f = frame.image();
+        if (frame.poolId() == this.refusedPool) return null;
+        if (frame.poolId() != this.framesCtx) {
             if (!this.waitAllIdle()) return null;
             this.destroyPictures();
-            this.framesRef = av_buffer_ref(frame.hw_frames_ctx());
+            this.framesRef = frame.retainPool();
             if (FFTool.isNull(this.framesRef)) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_VK_POOL_REF) + "Failed to reference the decoder's frame pool");
-            this.framesCtx = fc.address();
+            this.framesCtx = frame.poolId();
             // THE POOL LIVES ON THIS DEVICE OR ON THE KIT'S TWIN; THE FRAMES OF ANY OTHER DEVICE CANNOT BE REACHED FROM HERE
-            final long owner = new AVVulkanDeviceContext(fc.device_ctx().hwctx()).act_dev();
+            final long owner = frame.device();
             final Twin twin = this.kit.twin;
             if (owner != this.device.address()) {
                 if (twin == null || owner != twin.device().address()) return this.refuse(fc, "lives on a foreign Vulkan device", null);
@@ -907,7 +907,7 @@ public final class VKEngine extends GFXEngine {
         }
         final Picture cached = this.pictures.get(f.img(0));
         if (cached != null) return cached;
-        final Picture fresh = this.framesTwin != null ? this.importPicture(stack, fc, f, images) : new Picture(f.img(0), 0L, 0L, new long[MAX_PLANES + 1]);
+        final Picture fresh = this.framesTwin != null ? this.importPicture(stack, fc, f, frame.images()) : new Picture(f.img(0), 0L, 0L, new long[MAX_PLANES + 1]);
         if (fresh != null) this.pictures.put(f.img(0), fresh);
         return fresh;
     }
@@ -1269,7 +1269,7 @@ public final class VKEngine extends GFXEngine {
     }
 
     // (RE)BUILDS THIS IDLE SLOT'S MANAGED IMAGE, PLANE IMAGES AND DESCRIPTOR SET FOR THE CURRENT FORMAT; A SLOT FED DECODED FRAMES
-    // (external) SAMPLES THE DECODER'S OWN IMAGES, SO IT OWNS NO PLANE IMAGES AND upload(AVFrame) BINDS THE PLANES PER FRAME
+    // (external) SAMPLES THE DECODER'S OWN IMAGES, SO IT OWNS NO PLANE IMAGES AND upload(VkFrame) BINDS THE PLANES PER FRAME
     private void ensureSlot(final Slot slot, final boolean external) {
         if (slot.gen == this.formatGen && slot.external == external) return;
         this.retireOutput(slot);
@@ -1588,13 +1588,6 @@ public final class VKEngine extends GFXEngine {
     }
 
     // UTILITY
-    // THE PLANES SHARE ONE MULTIPLANAR IMAGE OR EACH HAS ITS OWN (ff_vk_count_images)
-    private static int images(final AVVkFrame f) {
-        int images = 0;
-        while (images < MAX_PLANES && f.img(images) != 0L) images++;
-        return images;
-    }
-
     // ONE IMAGE DESCRIPTOR WRITE OF A SET'S BINDING (A COMBINED SAMPLER OR A STORAGE IMAGE)
     private static void write(final VkWriteDescriptorSet write, final MemoryStack stack, final long set, final int binding,
                               final int type, final long sampler, final long view, final int layout) {
@@ -2246,7 +2239,7 @@ public final class VKEngine extends GFXEngine {
         long ycbcrSet;           // SET FOR THE YCBCR LAYOUT (0 UNTIL THE YCBCR OBJECTS EXIST)
         long gen = -1L;          // FORMAT GENERATION THIS SLOT'S RESOURCES MATCH
         boolean external;        // BUILT FOR DECODED FRAMES: NO PLANE IMAGES, THE PLANES ARE BOUND PER FRAME
-        AVFrame held;            // THE DECODED FRAME THE LAST SUBMISSION READS, REFERENCED UNTIL ITS FENCES SIGNAL
+        VkFrame held;            // THE DECODED FRAME THE LAST SUBMISSION READS, REFERENCED UNTIL ITS FENCES SIGNAL
         VkCommandBuffer twinRelease, twinAcquire; // A TWIN'S IMAGE: ITS RELEASE BEFORE AND ITS ACQUIRE AFTER THIS DEVICE'S READ
         long twinFence;          // SIGNALED BY THE ACQUIRE, THE LAST STEP OF A TWIN'S FRAME
         boolean twinSubmitted;

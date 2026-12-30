@@ -16,11 +16,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies {@link MasterClock}: the state machine (the pause freeze, the latched pause, reload, stop and halt), the order and
+ * Verifies {@link PlaybackClock}: the state machine (the pause freeze, the latched pause, reload, stop and halt), the order and
  * lock of its listener, the seek lifecycle with its epochs and landings, the timed hold and its reread, and the speed.
  */
-@DisplayName("MasterClock")
-public class MasterClockTest {
+@DisplayName("PlaybackClock")
+public class PlaybackClockTest {
 
     private static final long ADVANCE_MS = 20L; // WALL-CLOCK TIME THAT LETS PLAYING TIME DIVERGE FROM ZERO BEFORE A READ
     private static final long JOIN_MS = 2_000L;
@@ -28,8 +28,8 @@ public class MasterClockTest {
     // UTILITY
 
     // A CLOCK STARTED AND LANDED AT 0, AS A PLAYER LEAVES IT ONCE EVERY STREAM HAS ITS FIRST FRAME
-    private static MasterClock playing() {
-        final MasterClock clock = new MasterClock();
+    private static PlaybackClock playing() {
+        final PlaybackClock clock = new PlaybackClock();
         clock.transition(Status.LOADING);
         clock.start();
         assertTrue(clock.land(0.0, clock.epoch()), "a started clock lands");
@@ -46,7 +46,7 @@ public class MasterClockTest {
         @Test
         @DisplayName("A start buffers at its position and only a landing plays")
         void startBuffersUntilItLands() throws InterruptedException {
-            final MasterClock clock = new MasterClock();
+            final PlaybackClock clock = new PlaybackClock();
             clock.transition(Status.LOADING);
             clock.start();
             assertEquals(Status.BUFFERING, clock.status(), "the input is open but no frame came yet");
@@ -62,7 +62,7 @@ public class MasterClockTest {
         @Test
         @DisplayName("PLAYING to PAUSED freezes the PTS where playback reached")
         void transitionFromPlayingToPausedFreezesPts() throws InterruptedException {
-            final MasterClock clock = playing();
+            final PlaybackClock clock = playing();
             Thread.sleep(ADVANCE_MS);
             assertTrue(clock.transition(Status.PAUSED));
             assertEquals(Status.PAUSED, clock.status());
@@ -76,7 +76,7 @@ public class MasterClockTest {
         @Test
         @DisplayName("A transition the state machine lacks is refused and leaves the status as it was")
         void illegalTransitionIsRejected() {
-            final MasterClock clock = playing();
+            final PlaybackClock clock = playing();
             assertFalse(clock.transition(Status.LOADING), "PLAYING never goes back to LOADING through a transition");
             assertEquals(Status.PLAYING, clock.status());
         }
@@ -84,7 +84,7 @@ public class MasterClockTest {
         @Test
         @DisplayName("A pause while loading only latches the intent, and the landing applies it")
         void pauseWhileLoadingLatches() {
-            final MasterClock clock = new MasterClock();
+            final PlaybackClock clock = new PlaybackClock();
             assertFalse(clock.paused(true), "nothing to latch into before a run exists");
             assertFalse(clock.pauseRequested());
             clock.transition(Status.LOADING);
@@ -103,7 +103,7 @@ public class MasterClockTest {
         void reloadFromAnyRunningStatus() throws InterruptedException {
             // A PAUSE OR A SEEK MAY RACE THE SWITCH, AND FFMediaPlayer.switchSource ITSELF RELOADS FROM BUFFERING
             for (final Status running: List.of(Status.PLAYING, Status.PAUSED, Status.BUFFERING)) {
-                final MasterClock clock = playing();
+                final PlaybackClock clock = playing();
                 Thread.sleep(ADVANCE_MS);
                 if (running == Status.PAUSED) assertTrue(clock.paused(true));
                 if (running == Status.BUFFERING) assertTrue(clock.transition(Status.BUFFERING));
@@ -119,7 +119,7 @@ public class MasterClockTest {
 
             // WAITING HAS NO RUN YET; ENDED, STOPPED AND ERROR FINISHED THEIRS
             for (final Status finished: List.of(Status.WAITING, Status.ENDED, Status.STOPPED, Status.ERROR)) {
-                final MasterClock clock = finished == Status.WAITING ? new MasterClock() : playing();
+                final PlaybackClock clock = finished == Status.WAITING ? new PlaybackClock() : playing();
                 if (finished != Status.WAITING) assertTrue(clock.transition(finished));
                 assertFalse(clock.reload(), finished + " has no run to reload");
                 assertEquals(finished, clock.status());
@@ -129,13 +129,13 @@ public class MasterClockTest {
         @Test
         @DisplayName("Entering STOPPED rewinds the clock, and a halt forces STOPPED even from ERROR")
         void stoppedRewindsAndHaltForces() {
-            final MasterClock clock = playing();
+            final PlaybackClock clock = playing();
             clock.requestSeek(5_000L, true, false);
             assertTrue(clock.transition(Status.STOPPED));
             assertEquals(0L, clock.timeMs());
             assertNull(clock.halt(), "already stopped");
 
-            final MasterClock failed = playing();
+            final PlaybackClock failed = playing();
             assertTrue(failed.transition(Status.ERROR));
             assertEquals(Status.ERROR, failed.halt());
             assertEquals(Status.STOPPED, failed.status());
@@ -146,7 +146,7 @@ public class MasterClockTest {
         @Test
         @DisplayName("A listener runs outside the clock lock, so another thread can seek while it runs")
         void listenerRunsOutsideTheLock() {
-            final MasterClock clock = new MasterClock();
+            final PlaybackClock clock = new PlaybackClock();
             final List<Status> seen = new ArrayList<>();
             final boolean[] blocked = new boolean[1];
             // THE LISTENER'S OWN THREAD COULD RE-ENTER A REENTRANT LOCK; ONLY A SECOND THREAD PROVES THE LOCK IS FREE
@@ -169,7 +169,7 @@ public class MasterClockTest {
         @Test
         @DisplayName("The listener hears every transition in order, after it is published")
         void listenerOrder() {
-            final MasterClock clock = new MasterClock();
+            final PlaybackClock clock = new PlaybackClock();
             final List<Status> seen = new ArrayList<>();
             clock.listener((prev, next) -> {
                 seen.add(next);
@@ -195,7 +195,7 @@ public class MasterClockTest {
         @Test
         @DisplayName("requestSeek() queues the seek once, enters BUFFERING and opens a new epoch")
         void requestSeekQueuesBuffersAndOpensAnEpoch() {
-            final MasterClock clock = playing();
+            final PlaybackClock clock = playing();
             final int epoch = clock.epoch();
 
             assertTrue(clock.requestSeek(2_000L, true, true));
@@ -204,16 +204,16 @@ public class MasterClockTest {
             assertEquals(epoch + 1, clock.epoch(), "the frames of the old position belong to the old epoch");
             assertEquals(2_000L, clock.timeMs(), "the clock freezes at the target");
 
-            final MasterClock.Seek seek = clock.consumeSeek();
+            final PlaybackClock.Seek seek = clock.consumeSeek();
             assertNotNull(seek, "the seek waits for the player");
-            assertEquals(new MasterClock.Seek(2_000L, true, true, epoch + 1), seek);
+            assertEquals(new PlaybackClock.Seek(2_000L, true, true, epoch + 1), seek);
             assertNull(clock.consumeSeek(), "the player takes the seek once");
         }
 
         @Test
         @DisplayName("A seek while loading stays LOADING, start() buffers at the target and the landing settles the latched pause")
         void seekWhileLoadingDeferredToStart() {
-            final MasterClock clock = new MasterClock();
+            final PlaybackClock clock = new PlaybackClock();
             clock.transition(Status.LOADING);
             assertTrue(clock.requestSeek(4_000L, true, false));
             assertEquals(Status.LOADING, clock.status());
@@ -229,10 +229,10 @@ public class MasterClockTest {
         @Test
         @DisplayName("A seek is refused where no pipeline can serve it: WAITING, ENDED, STOPPED and ERROR")
         void seekRejectedWithoutPipeline() {
-            assertFalse(new MasterClock().requestSeek(1L, true, false), "WAITING has no pipeline yet");
+            assertFalse(new PlaybackClock().requestSeek(1L, true, false), "WAITING has no pipeline yet");
             // A PLAYER RESTARTS FROM ENDED OR STOPPED INSTEAD, AND ONLY stop() OR release() LEAVE ERROR
             for (final Status finished: List.of(Status.ENDED, Status.STOPPED, Status.ERROR)) {
-                final MasterClock clock = playing();
+                final PlaybackClock clock = playing();
                 assertTrue(clock.transition(finished));
                 assertFalse(clock.requestSeek(1L, true, false), finished + " has no pipeline");
                 assertEquals(finished, clock.status());
@@ -242,7 +242,7 @@ public class MasterClockTest {
         @Test
         @DisplayName("A frame of an older epoch neither lands nor moves the clock, and no frame starts a buffering clock")
         void staleAndEarlyFramesAreIgnored() {
-            final MasterClock clock = playing();
+            final PlaybackClock clock = playing();
             clock.requestSeek(0L, false, false);
             final long target = clock.timeMs();
             assertFalse(clock.land(5.0, clock.epoch() - 1), "a frame of the old position never lands the seek");
@@ -257,7 +257,7 @@ public class MasterClockTest {
         @Test
         @DisplayName("A clock paused before its seek landed resumes into BUFFERING, and a landing while paused moves it without playing")
         void pauseBeforeTheLanding() {
-            final MasterClock clock = playing();
+            final PlaybackClock clock = playing();
             clock.requestSeek(3_000L, true, false);
             assertTrue(clock.paused(true));
             assertEquals(Status.PAUSED, clock.status());
@@ -281,7 +281,7 @@ public class MasterClockTest {
         @Test
         @DisplayName("A hold is timed from the moment the clock pauses, by request, as a seek lands or at a paused start, and ends with the pause")
         void holdTimedFromThePause() throws InterruptedException {
-            final MasterClock clock = playing();
+            final PlaybackClock clock = playing();
             assertEquals(0L, clock.heldMs(), "a playing clock holds nothing");
 
             // BRACKETED: THE HOLD LIES BETWEEN THE TIME SINCE THE PAUSE RETURNED AND THE TIME SINCE IT WAS CALLED
@@ -306,7 +306,7 @@ public class MasterClockTest {
             assertEquals(0L, clock.heldMs(), "the resume ends the hold");
 
             // A PAUSED START HOLDS FROM ITS LANDING, NOT FROM THE LATCHED INTENT
-            final MasterClock launched = new MasterClock();
+            final PlaybackClock launched = new PlaybackClock();
             launched.transition(Status.LOADING);
             assertTrue(launched.paused(true));
             assertEquals(0L, launched.heldMs(), "a loading clock holds nothing yet");
@@ -322,7 +322,7 @@ public class MasterClockTest {
         @Test
         @DisplayName("A reread resumes a holding clock straight into BUFFERING with a precise seek to the paused position, and refuses any other clock")
         void rereadSeeksThePausedPosition() throws InterruptedException {
-            final MasterClock clock = new MasterClock();
+            final PlaybackClock clock = new PlaybackClock();
             final List<Status> seen = new ArrayList<>();
             clock.listener((prev, next) -> seen.add(next));
             clock.start();
@@ -342,14 +342,14 @@ public class MasterClockTest {
             assertFalse(clock.holding());
             assertEquals(epoch + 1, clock.epoch(), "the frames queued before the hold are stale");
             assertEquals(paused, clock.timeMs(), 1.0, "the clock stays frozen at the paused position");
-            final MasterClock.Seek seek = clock.consumeSeek();
+            final PlaybackClock.Seek seek = clock.consumeSeek();
             assertNotNull(seek, "the seek is pending before the player serves it");
-            assertEquals(new MasterClock.Seek(paused, true, false, epoch + 1), seek);
+            assertEquals(new PlaybackClock.Seek(paused, true, false, epoch + 1), seek);
             assertTrue(clock.land(paused / 1_000.0, seek.epoch()));
             assertEquals(Status.PLAYING, clock.status(), "the landing plays");
             assertFalse(clock.reread(), "only a holding clock reads again");
 
-            final MasterClock loading = new MasterClock();
+            final PlaybackClock loading = new PlaybackClock();
             loading.transition(Status.LOADING);
             assertTrue(loading.paused(true));
             assertFalse(loading.reread(), "a loading clock has no input to read again");
@@ -364,7 +364,7 @@ public class MasterClockTest {
         @Test
         @DisplayName("A speed change keeps the time continuous and the clock running")
         void speedChangePreservesTimeLinearity() throws InterruptedException {
-            final MasterClock clock = playing();
+            final PlaybackClock clock = playing();
             Thread.sleep(ADVANCE_MS);
 
             final long opened = System.nanoTime();
@@ -385,7 +385,7 @@ public class MasterClockTest {
         @Test
         @DisplayName("reset() keeps the playback speed across runs")
         void resetKeepsSpeed() {
-            final MasterClock clock = playing();
+            final PlaybackClock clock = playing();
             clock.speed(2.0);
             clock.reset();
             assertEquals(Status.WAITING, clock.status());

@@ -17,9 +17,9 @@ import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.PlayerWait;
 import org.watermedia.test.support.YuvFrames;
+import org.watermedia.tools.FFTool;
 
 import java.io.ByteArrayOutputStream;
-import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -137,27 +137,25 @@ public class ColorimetryTest {
 
         @Test
         @DisplayName("Tags map to matrix, range, siting, curve and primaries; untagged gray and YUVJ frames are full range")
-        void tagsMap() throws Exception {
+        void tagsMap() {
             assumeTrue(MediaBootstrap.ffmpegAvailable(), "FFmpeg natives unavailable, skipping");
-            final Method map = FFMediaPlayer.class.getDeclaredMethod("colorimetry", int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class);
-            map.setAccessible(true);
-            final Colorimetry hdr = (Colorimetry) map.invoke(null, AV_PIX_FMT_YUV420P10LE, 3_840, 2_160, AVCOL_SPC_BT2020_NCL, AVCOL_RANGE_MPEG,
+            final Colorimetry hdr = FFTool.color(AV_PIX_FMT_YUV420P10LE, 3_840, 2_160, AVCOL_SPC_BT2020_NCL, AVCOL_RANGE_MPEG,
                     AVCHROMA_LOC_TOPLEFT, AVCOL_TRC_SMPTE2084, AVCOL_PRI_BT2020);
             assertEquals(new Colorimetry(Matrix.BT2020, false, true, true, Transfer.PQ, true), hdr, "an HDR10 frame");
-            final Colorimetry sd = (Colorimetry) map.invoke(null, AV_PIX_FMT_YUV420P, 1_920, 1_080, AVCOL_SPC_SMPTE170M, AVCOL_RANGE_UNSPECIFIED,
+            final Colorimetry sd = FFTool.color(AV_PIX_FMT_YUV420P, 1_920, 1_080, AVCOL_SPC_SMPTE170M, AVCOL_RANGE_UNSPECIFIED,
                     AVCHROMA_LOC_CENTER, AVCOL_TRC_ARIB_STD_B67, AVCOL_PRI_UNSPECIFIED);
             assertEquals(new Colorimetry(Matrix.BT601, false, false, false, Transfer.HLG, false), sd, "tags beat the HD guess");
             for (final int gray: new int[] { AV_PIX_FMT_GRAY8, AV_PIX_FMT_YA8, AV_PIX_FMT_GRAY14LE, AV_PIX_FMT_YUVJ420P, AV_PIX_FMT_YUVJ440P }) {
-                final Colorimetry untagged = (Colorimetry) map.invoke(null, gray, 640, 480, AVCOL_SPC_UNSPECIFIED, AVCOL_RANGE_UNSPECIFIED,
+                final Colorimetry untagged = FFTool.color(gray, 640, 480, AVCOL_SPC_UNSPECIFIED, AVCOL_RANGE_UNSPECIFIED,
                         AVCHROMA_LOC_UNSPECIFIED, AVCOL_TRC_UNSPECIFIED, AVCOL_PRI_UNSPECIFIED);
                 assertTrue(untagged.full(), "format " + gray + " defaults to full range");
                 assertEquals(Matrix.BT601, untagged.matrix(), "an untagged SD frame guesses BT.601");
             }
-            final Colorimetry limited = (Colorimetry) map.invoke(null, AV_PIX_FMT_YUVJ420P, 640, 480, AVCOL_SPC_UNSPECIFIED, AVCOL_RANGE_MPEG,
+            final Colorimetry limited = FFTool.color(AV_PIX_FMT_YUVJ420P, 640, 480, AVCOL_SPC_UNSPECIFIED, AVCOL_RANGE_MPEG,
                     AVCHROMA_LOC_UNSPECIFIED, AVCOL_TRC_UNSPECIFIED, AVCOL_PRI_UNSPECIFIED);
             assertFalse(limited.full(), "an explicit range tag wins over the YUVJ default");
-            assertFalse(((Colorimetry) map.invoke(null, AV_PIX_FMT_NV12, 640, 480, AVCOL_SPC_UNSPECIFIED, AVCOL_RANGE_UNSPECIFIED,
-                    AVCHROMA_LOC_UNSPECIFIED, AVCOL_TRC_UNSPECIFIED, AVCOL_PRI_UNSPECIFIED)).full(), "untagged YUV is limited range");
+            assertFalse(FFTool.color(AV_PIX_FMT_NV12, 640, 480, AVCOL_SPC_UNSPECIFIED, AVCOL_RANGE_UNSPECIFIED,
+                    AVCHROMA_LOC_UNSPECIFIED, AVCOL_TRC_UNSPECIFIED, AVCOL_PRI_UNSPECIFIED).full(), "untagged YUV is limited range");
         }
 
         @Test

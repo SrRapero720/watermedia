@@ -4,6 +4,7 @@ import org.apache.logging.log4j.Marker;
 import org.apache.logging.log4j.MarkerManager;
 import org.watermedia.WaterMedia;
 import org.watermedia.api.codecs.CodecsAPI;
+import org.watermedia.api.codecs.common.Registry;
 import org.watermedia.api.util.MediaType;
 import org.watermedia.tools.DataTool;
 import org.watermedia.tools.ThreadTool;
@@ -138,7 +139,8 @@ public final class PlayerAPI extends WaterMedia.Module {
                 return new TxMediaPlayer(mrl, sourceIndex, gfxEngine);
             }
 
-            if (CodecsAPI.ffmpegLoaded()) {
+            // WITHOUT FFMPEG ONLY THE FORMATS MODS REGISTERED PLAY, WHICH THE PLAYER RECOGNIZES BY THEIR FIRST BYTES
+            if (CodecsAPI.ffmpegLoaded() || Registry.registered()) {
                 LOGGER.debug(IT, "Creating FFMediaPlayer for: {}", source);
                 gfxEngine = gfx.get();
                 sfxEngine = sfx.get();

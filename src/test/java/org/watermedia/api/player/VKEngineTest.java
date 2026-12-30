@@ -17,6 +17,7 @@ import org.lwjgl.system.Platform;
 import org.lwjgl.vulkan.*;
 import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.decoders.Placebo;
+import org.watermedia.api.codecs.ffmpeg.VkFrame;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.natives.ffmpeg.avutil.AVBufferRef;
@@ -29,6 +30,7 @@ import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.PlayerWait;
 import org.watermedia.test.support.YuvFrames;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -411,6 +413,17 @@ public class VKEngineTest {
         }
     }
 
+    // A REFERENCE TO A POOL FRAME AS THE DECODER HANDS IT OVER. ONLY THE DECODER MAKES ONE, SO ITS CONSTRUCTOR IS NOT PUBLIC
+    private static VkFrame decoded(final AVFrame frame, final PixelFormat format, final Colorimetry color) {
+        try {
+            final Constructor<VkFrame> constructor = VkFrame.class.getDeclaredConstructor(AVFrame.class, PixelFormat.class, int.class, Colorimetry.class, long.class, long.class);
+            constructor.setAccessible(true);
+            return constructor.newInstance(av_frame_clone(frame), format, 8, color, 0L, 40L);
+        } catch (final ReflectiveOperationException e) {
+            throw new AssertionError("VkFrame changed its constructor", e);
+        }
+    }
+
     // THE ENGINE SAMPLES THE FRAME OF picture AT FULL AND HALF SIZE, READ BACK THROUGH on
     private static void poolFrame(final Renderer on, final VKEngine engine, final AVBufferRef deviceRef) {
         final int visibleW = 60, visibleH = 30;
@@ -418,7 +431,8 @@ public class VKEngineTest {
         AVBufferRef framesRef = null;
         try {
             framesRef = picture(deviceRef, hw, sw, true);
-            assertTrue(engine.samples(hw), "the engine samples the pool's frames instead of bringing them down to RAM");
+            final VkFrame decoded = decoded(hw, PixelFormat.NV12, BT601_LIMITED);
+            assertTrue(engine.samples(decoded), "the engine samples the pool's frames instead of bringing them down to RAM");
 
             // THE LAST COLUMN AND ROW BLEND THEIR CHROMA WITH THE PADDING, AS AN ENCODER'S EDGE EXTENSION WOULD HIDE; EVERY
             // OTHER PIXEL IS THE PICTURE, WHICH WITHOUT THE CROP WOULD ALREADY SAMPLE THE PADDING FROM COLUMN 56 ON
@@ -428,7 +442,7 @@ public class VKEngineTest {
                 assertTrue(engine.format(PixelFormat.NV12, outW, outH, 8, BT601_LIMITED), "the engine takes the pool's NV12 at 1/" + divisor + " size");
                 // HANDED OVER AS THE PLAYER DOES, THEN READ BACK ONCE texture() PUBLISHES IT
                 final long before = engine.texture();
-                engine.upload(hw);
+                engine.upload(decoded);
                 assertTrue(PlayerWait.awaitCondition(() -> engine.texture() != before, TimeUnit.NANOSECONDS.toMillis(FRAME_TIMEOUT_NS)),
                         "the decoded frame was published within the timeout");
                 final ByteBuffer rgba = on.readback(engine.texture(), outW, outH);
@@ -440,6 +454,7 @@ public class VKEngineTest {
                                     + " shows " + shown + " instead of " + bt601[c]);
                         }
             }
+            decoded.close();
             assertEquals(2L, (long) field(engine, "decodedFrames"), "both sizes sampled the decoded frame");
         } finally {
             // THE ENGINE KEEPS ITS OWN REFERENCES TO THE FRAME AND ITS POOL UNTIL IT IS RELEASED
@@ -476,7 +491,8 @@ public class VKEngineTest {
             assertEquals(AV_PIX_FMT_RGBA, new AVHWFramesContext(out.hw_frames_ctx().data()).sw_format(), "libplacebo sends RGBA");
             assertEquals(visibleW, out.width(), "the picture's width, without the pool's padding");
             assertEquals(visibleH, out.height(), "the picture's height, without the pool's padding");
-            assertTrue(engine.samples(out), "the engine samples libplacebo's frames instead of bringing them down to RAM");
+            final VkFrame filtered = decoded(out, PixelFormat.RGBA, Colorimetry.SRGB);
+            assertTrue(engine.samples(filtered), "the engine samples libplacebo's frames instead of bringing them down to RAM");
 
             // LIBPLACEBO DITHERS ITS 8-BIT OUTPUT, SO EACH CHANNEL MAY SIT A CODE OR TWO OFF THE EXACT CONVERSION
             final int[] bt709 = YuvFrames.rgb(KR_709, KB_709, false, 8, 120, 90, 200);
@@ -485,7 +501,7 @@ public class VKEngineTest {
                 assertTrue(engine.format(PixelFormat.RGBA, outW, outH, 8, Colorimetry.guess(PixelFormat.RGBA, outW, outH)),
                         "the engine takes libplacebo's RGBA at 1/" + divisor + " size");
                 final long before = engine.texture();
-                engine.upload(out);
+                engine.upload(filtered);
                 assertTrue(PlayerWait.awaitCondition(() -> engine.texture() != before, TimeUnit.NANOSECONDS.toMillis(FRAME_TIMEOUT_NS)),
                         "the filtered frame was published within the timeout");
                 final ByteBuffer rgba = on.readback(engine.texture(), outW, outH);
@@ -496,6 +512,7 @@ public class VKEngineTest {
                             assertTrue(Math.abs(shown - bt709[c]) <= 3, "1/" + divisor + " size: pixel " + x + "," + y + " channel " + c + " shows " + shown + " instead of " + bt709[c]);
                         }
             }
+            filtered.close();
             assertEquals(2L, (long) field(engine, "decodedFrames"), "both sizes sampled the filtered frame");
         } finally {
             // THE ENGINE KEEPS ITS OWN REFERENCES TO THE FRAME AND ITS POOL UNTIL IT IS RELEASED
