@@ -1,6 +1,8 @@
 package org.watermedia.api.codecs.ffmpeg;
 
 import org.bytedeco.javacpp.BytePointer;
+import org.bytedeco.javacpp.IntPointer;
+import org.bytedeco.javacpp.Pointer;
 import org.watermedia.WaterMedia;
 import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.Frame;
@@ -9,7 +11,9 @@ import org.watermedia.api.codecs.UnsupportedFormatException;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.PixelFormat;
+import org.watermedia.natives.ffmpeg.avcodec.AVCodecContext;
 import org.watermedia.natives.ffmpeg.avcodec.AVCodecParameters;
+import org.watermedia.natives.ffmpeg.avcodec.AVPacketSideData;
 import org.watermedia.natives.ffmpeg.avformat.AVStream;
 import org.watermedia.natives.ffmpeg.avutil.AVDictionary;
 import org.watermedia.natives.ffmpeg.avutil.AVDictionaryEntry;
@@ -34,6 +38,8 @@ public final class FFTrack extends MediaInfo.Track {
     private static final Cleaner CLEANER = Cleaner.create();
     private static final long LIMIT_US = Long.MAX_VALUE / 4; // A CRAFTED TIMESTAMP NEVER WRAPS THE SUMS AND DIFFERENCES TAKEN WITH IT
     private static final int MAX_EXACT_NUM = 4_000;          // TIME BASE NUMERATORS WHOSE PRODUCTS FIT A long
+    private static final int[] SIDES = { avcodec.AV_PKT_DATA_DISPLAYMATRIX, avcodec.AV_PKT_DATA_MASTERING_DISPLAY_METADATA, avcodec.AV_PKT_DATA_CONTENT_LIGHT_LEVEL,
+            avcodec.AV_PKT_DATA_SPHERICAL, avcodec.AV_PKT_DATA_STEREO3D };
 
     private final AVCodecParameters parameters;
     private final AVRational base;
@@ -104,8 +110,48 @@ public final class FFTrack extends MediaInfo.Track {
         final boolean alpha = known && (descriptor.flags() & avutil.AV_PIX_FMT_FLAG_ALPHA) != 0;
         final MediaType kind = sound ? MediaType.AUDIO : cover ? MediaType.IMAGE : MediaType.VIDEO;
         final int frames = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, stream.nb_frames()));
-        return new FFTrack(copy(source), stream.time_base().num(), stream.time_base().den(), stream.index(), startUs, index, kind, format, depth, color, alpha, cover,
+        // WHAT ONLY THE STREAM STATES TRAVELS WITH THE PARAMETERS, SO A COPY OF THE TRACK KEEPS IT
+        final AVCodecParameters own = copy(source);
+        if (stream.sample_aspect_ratio().num() > 0) own.sample_aspect_ratio(stream.sample_aspect_ratio());
+        if (fps > 0f) own.framerate(average >= 1.0 && average <= 1_000.0 ? stream.avg_frame_rate() : stream.r_frame_rate());
+        return new FFTrack(own, stream.time_base().num(), stream.time_base().den(), stream.index(), startUs, index, kind, format, depth, color, alpha, cover,
                 fps, cover ? 1 : sound ? 0 : frames, Math.max(0L, source.bit_rate()), tag(stream.metadata(), "language"), config(source));
+    }
+
+    // THE TRACK AN OPEN ENCODER WRITES, WITH ITS CONFIG. THE ROTATION AND THE HDR LEVELS OF source, WHEN NOT NULL, TRAVEL NEXT TO THE STREAM
+    // AND NOT INSIDE IT, SO AN ENCODE THAT DROPPED THEM WOULD TURN A PHONE VIDEO SIDEWAYS
+    static FFTrack of(final AVCodecContext encoder, final MediaInfo.Track wanted, final Colorimetry color, final float fps, final FFTrack source) throws IOException {
+        final AVCodecParameters own = copy(null);
+        final int result = avcodec.avcodec_parameters_from_context(own, encoder);
+        try {
+            if (result < 0) throw FFTool.failure("avcodec_parameters_from_context", result);
+            if (source != null) for (final int type: SIDES) {
+                final AVPacketSideData found = source.parameters.nb_coded_side_data() <= 0 ? null
+                        : avcodec.av_packet_side_data_get(source.parameters.coded_side_data(), source.parameters.nb_coded_side_data(), type);
+                if (!FFTool.isNull(found)) attach(own, type, avutil.av_memdup(found.data(), found.size()), found.size());
+            }
+        } catch (final IOException | RuntimeException | Error e) {
+            avcodec.avcodec_parameters_free(own);
+            throw e;
+        }
+        final boolean sound = own.codec_type() == avutil.AVMEDIA_TYPE_AUDIO;
+        final AVPixFmtDescriptor descriptor = sound ? null : avutil.av_pix_fmt_desc_get(own.format());
+        final FFTool.Pixels pixels = sound ? null : FFTool.pixels(own.format());
+        return new FFTrack(own, encoder.time_base().num(), encoder.time_base().den(), -1, 0L, wanted.index(), wanted.kind(), pixels == null ? null : pixels.format(),
+                sound ? 0 : descriptor.comp(0).depth(), color, !sound && (descriptor.flags() & avutil.AV_PIX_FMT_FLAG_ALPHA) != 0, false, fps, 0,
+                Math.max(0L, encoder.bit_rate()), wanted.language(), config(own));
+    }
+
+    // ADDS SIDE DATA THE PARAMETERS OWN FROM HERE ON, IN PLACE OF ONE OF ITS TYPE. THE LIST MAY MOVE WHEN IT GROWS, SO ITS ADDRESS GOES BACK
+    static void attach(final AVCodecParameters parameters, final int type, final Pointer data, final long size) throws IOException {
+        final AVPacketSideData list = FFTool.isNull(parameters.coded_side_data()) ? new AVPacketSideData(null) : parameters.coded_side_data();
+        try (final IntPointer count = new IntPointer(1).put(parameters.nb_coded_side_data())) {
+            if (FFTool.isNull(data) || FFTool.isNull(avcodec.av_packet_side_data_add(list, count, type, data, size, 0))) {
+                avutil.av_free(data);
+                throw new IOException(DataTool.errCode(WaterMedia.ERR_FFTRACK_SIDE_DATA) + "Failed to attach the side data of the track due to no memory");
+            }
+            parameters.coded_side_data(list).nb_coded_side_data(count.get());
+        }
     }
 
     // THE SAME TRACK WITH A MEASURED BITRATE

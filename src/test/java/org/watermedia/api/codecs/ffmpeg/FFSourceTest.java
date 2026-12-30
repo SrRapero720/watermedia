@@ -16,6 +16,8 @@ import org.watermedia.api.codecs.Packet;
 import org.watermedia.api.codecs.UnsupportedFormatException;
 import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.util.HttpHeaders;
+import org.watermedia.natives.ffmpeg.avformat.Read_packet_Pointer_BytePointer_int;
+import org.watermedia.natives.ffmpeg.avformat.Seek_Pointer_long_int;
 import org.watermedia.natives.ffmpeg.avutil.AVDictionary;
 import org.watermedia.natives.ffmpeg.avutil.AVDictionaryEntry;
 import org.watermedia.test.support.Fixtures;
@@ -238,6 +240,18 @@ public class FFSourceTest {
             final long grown = Pointer.physicalBytes() - before;
             // EACH KEPT READER ALONE WOULD LEAVE 64 KiB, 25 MiB IN ALL, AND ITS CONTEXT MORE
             assertTrue(grown < 20L << 20, "400 sources grew the process by " + (grown >> 10) + " KiB");
+        }
+
+        @Test
+        @DisplayName("Nothing the native callbacks run into ever crosses the C of FFmpeg")
+        void callbacks() throws Exception {
+            final Class<?> input = Class.forName(FFSource.class.getName() + "$Input");
+            final Field read = input.getDeclaredField("READ"), seek = input.getDeclaredField("SEEK");
+            read.setAccessible(true);
+            seek.setAccessible(true);
+            assertTrue(((Read_packet_Pointer_BytePointer_int) read.get(null)).call(null, null, 10) < 0, "a read without its source");
+            assertTrue(((Seek_Pointer_long_int) seek.get(null)).call(null, 0L, 0) < 0L, "a seek without its source");
+            assertEquals(1, FFAbort.INTERRUPT.call(null), "a poll without its flag cuts the call");
         }
 
         @Test

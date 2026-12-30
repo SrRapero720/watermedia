@@ -44,7 +44,7 @@ public final class FFResampler implements Closeable {
     // PICTURES
     private SwsContext scaler;
     private int fromFormat, fromWidth, fromHeight, toFormat, toWidth, toHeight;
-    private Colorimetry fromColor;
+    private Colorimetry fromColor, toColor;
     private AVFrame loaded, scaled; // PADDED COPIES, REUSED WHILE THE SIZE STAYS
     private AVFrame reading, writing; // SHELLS OVER THE BUFFERS OF THE CALLER
 
@@ -152,13 +152,13 @@ public final class FFResampler implements Closeable {
 
     // INTERNAL API
     // A DECODED PICTURE WHOSE LAYOUT HAS NO PixelFormat AS BGRA, OR AS 16-BIT RGBA WHEN IT IS DEEP
-    FFFrame plain(final AVFrame from, final Colorimetry color, final boolean deep, final long timeMs, final long durationMs) throws IOException {
+    FFFrame plain(final AVFrame from, final Colorimetry color, final boolean deep, final long timeMs, final long durationMs, final long timeUs) throws IOException {
         final PixelFormat format = deep ? PixelFormat.RGBA : PixelFormat.BGRA;
         final int bits = deep ? 16 : 8;
         final AVFrame into = padded(null, FFTool.avPixelFormat(format, bits), from.width(), from.height());
         try {
             final Colorimetry converted = this.scale(from, color, format, bits, from.width(), from.height(), into);
-            return new FFFrame(into, format, bits, converted, timeMs, durationMs);
+            return new FFFrame(into, format, bits, converted, timeMs, durationMs, timeUs);
         } catch (final IOException | RuntimeException | Error e) {
             avutil.av_frame_free(into);
             throw e;
@@ -179,6 +179,35 @@ public final class FFResampler implements Closeable {
             avutil.av_channel_layout_uninit(layout);
         }
     }
+
+    // A PICTURE OF ANY KIND IN THE LAYOUT AND SIZE OF into, WHICH IS FFMPEG'S OWN AND WRITABLE, AND IN THE MATRIX AND RANGE OF color
+    void convert(final IFrame source, final AVFrame into, final Colorimetry color) throws IOException {
+        if (source instanceof final VkFrame gpu) {
+            try (final FFFrame ram = gpu.fetch()) { this.apply(ram.frame(), ram.color(), into, color); }
+            return;
+        }
+        this.apply(source instanceof final FFFrame own ? own.frame() : this.load(source.download()), source.color(), into, color);
+    }
+
+    // WHAT A CONVERTER OF ANOTHER RATE STILL HOLDS WHEN frame NEEDS A NEW ONE, OR AT THE END WHEN NULL. NULL WITHOUT ANY
+    Samples rest(final AVFrame frame) throws IOException {
+        final AVChannelLayout layout = new AVChannelLayout();
+        try {
+            if (this.resampler == null || this.inputRate == this.outputRate) return null;
+            if (frame != null) {
+                if (frame.ch_layout().order() == avutil.AV_CHANNEL_ORDER_UNSPEC) FFTool.layout(layout, frame.ch_layout().nb_channels());
+                else avutil.av_channel_layout_copy(layout, frame.ch_layout());
+                if (!this.changed(layout, frame.format(), frame.sample_rate(), this.outputType, this.outputRate, this.outputChannels)) return null;
+            }
+            final ByteBuffer tail = this.drain();
+            return tail == null || !tail.hasRemaining() ? null : Samples.of(tail, this.outputType, this.outputChannels, this.outputRate);
+        } finally {
+            avutil.av_channel_layout_uninit(layout);
+        }
+    }
+
+    // HOW MUCH SOUND IT HOLDS, IN MICROSECONDS
+    long heldUs() { return this.resampler == null ? 0L : swresample.swr_get_delay(this.resampler, 1_000_000L); }
 
     // PRIVATE HELPERS
     // THE PIXELS OF A PICTURE FOR THE SCALER: AS THEY ARE, OR IN A PADDED COPY
@@ -209,8 +238,7 @@ public final class FFResampler implements Closeable {
 
     // SCALES AND CONVERTS from INTO to, AND RETURNS THE COLOR IT LEFT WITH
     private Colorimetry scale(final AVFrame from, final Colorimetry color, final PixelFormat format, final int bits, final int width, final int height, final AVFrame to) throws IOException {
-        final int source = from.format();
-        final int target = FFTool.avPixelFormat(format, bits);
+        to.format(FFTool.avPixelFormat(format, bits)).width(width).height(height);
         final boolean rgb = format == PixelFormat.RGB || format == PixelFormat.RGBA || format == PixelFormat.BGRA;
         // RGB HAS NO MATRIX: LUMA ALONE FOLLOWS BT.601, AS THE HOUSE-MADE CONVERSION DOES, AND YUV THE ONE ITS SIZE SUGGESTS
         final Colorimetry guess = Colorimetry.guess(format, width, height);
@@ -218,14 +246,23 @@ public final class FFResampler implements Closeable {
         final boolean full = rgb || format == PixelFormat.GRAY || color.matrix() != Matrix.RGB && color.full();
         final boolean yuv = !rgb && color.matrix() != Matrix.RGB;
         final Colorimetry result = new Colorimetry(matrix, full, !rgb && (yuv ? color.cositedX() : guess.cositedX()), yuv && color.cositedY(), color.transfer(), color.wide());
+        this.apply(from, color, to, result);
+        return result;
+    }
 
+    // SCALES from INTO to, FROM ONE MATRIX AND RANGE INTO ANOTHER
+    private void apply(final AVFrame from, final Colorimetry color, final AVFrame to, final Colorimetry into) throws IOException {
+        final int source = from.format();
+        final int target = to.format();
+        final int width = to.width();
+        final int height = to.height();
         final boolean moved = this.scaler == null || source != this.fromFormat || from.width() != this.fromWidth || from.height() != this.fromHeight
                 || target != this.toFormat || width != this.toWidth || height != this.toHeight;
         if (moved) {
             if (this.scaler != null) swscale.sws_freeContext(this.scaler);
             this.scaler = null;
             if (swscale.sws_isSupportedInput(source) == 0 || swscale.sws_isSupportedOutput(target) == 0)
-                throw new UnsupportedFormatException(DataTool.errCode(WaterMedia.ERR_FFRESAMPLER_PAIR) + "Failed to convert the picture, the scaler does not turn " + FFTool.string(avutil.av_get_pix_fmt_name(source), source) + " into " + format);
+                throw new UnsupportedFormatException(DataTool.errCode(WaterMedia.ERR_FFRESAMPLER_PAIR) + "Failed to convert the picture, the scaler does not turn " + FFTool.string(avutil.av_get_pix_fmt_name(source), source) + " into " + FFTool.string(avutil.av_get_pix_fmt_name(target), target));
             // THE AREA AVERAGE IS EXACT ON WHOLE FACTORS
             final boolean whole = (width != from.width() || height != from.height()) && from.width() % width == 0 && from.height() % height == 0;
             this.scaler = swscale.sws_getContext(from.width(), from.height(), source, width, height, target, whole ? swscale.SWS_AREA : swscale.SWS_BILINEAR, null, null, (double[]) null);
@@ -241,15 +278,17 @@ public final class FFResampler implements Closeable {
             this.toHeight = height;
         }
         // WITHOUT THE SOURCE'S MATRIX AND RANGE IT TAKES EVERY PICTURE AS BT.601
-        if (moved || !color.equals(this.fromColor)) {
-            final int details = swscale.sws_setColorspaceDetails(this.scaler, swscale.sws_getCoefficients(coefficients(color.matrix() == Matrix.RGB ? matrix : color.matrix())), color.full() ? 1 : 0,
-                    swscale.sws_getCoefficients(coefficients(rgb ? color.matrix() : matrix)), full ? 1 : 0, 0, 1 << 16, 1 << 16);
-            if (details < 0 && (yuv || rgb != (color.matrix() == Matrix.RGB))) LOGGER.warn(IT, "The scaler refused {} (code {}) and keeps its default colorimetry", color, details);
+        if (moved || !color.equals(this.fromColor) || !into.equals(this.toColor)) {
+            final boolean fromRgb = color.matrix() == Matrix.RGB;
+            final boolean toRgb = into.matrix() == Matrix.RGB;
+            final int details = swscale.sws_setColorspaceDetails(this.scaler, swscale.sws_getCoefficients(coefficients(fromRgb ? into.matrix() : color.matrix())), color.full() ? 1 : 0,
+                    swscale.sws_getCoefficients(coefficients(toRgb ? color.matrix() : into.matrix())), into.full() ? 1 : 0, 0, 1 << 16, 1 << 16);
+            if (details < 0 && !(fromRgb && toRgb)) LOGGER.warn(IT, "The scaler refused {} into {} (code {}) and keeps its default colorimetry", color, into, details);
             this.fromColor = color;
+            this.toColor = into;
         }
         final int rows = swscale.sws_scale(this.scaler, from.data(), from.linesize(), 0, from.height(), to.data(), to.linesize());
         if (rows <= 0) throw FFTool.failure("sws_scale", rows);
-        return result;
     }
 
     private boolean changed(final AVChannelLayout layout, final int format, final int rate, final SampleType type, final int outRate, final int channels) {

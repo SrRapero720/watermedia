@@ -41,12 +41,23 @@ final class Placebo {
     /** Builds the graph for the pool of {@code frame}, timed in {@code timeBase} and run on {@code device}; throws an {@code IllegalStateException} naming the step FFmpeg refused. */
     static Placebo open(final AVFrame frame, final AVBufferRef device, final AVRational timeBase) {
         final AVFilterGraph graph = avfilter.avfilter_graph_alloc();
+        if (FFTool.isNull(graph)) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_FFDEC_PLACEBO_GRAPH) + "Failed to allocate the libplacebo graph");
+        // A CUSTOM FFMPEG MAY LACK THE FILTER
+        for (final String name: new String[] { "buffer", "libplacebo", "buffersink" }) if (FFTool.isNull(avfilter.avfilter_get_by_name(name))) {
+            avfilter.avfilter_graph_free(graph);
+            throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_FFDEC_PLACEBO_MISSING) + "Failed to run libplacebo, this FFmpeg has no " + name + " filter");
+        }
         final AVFilterContext source = avfilter.avfilter_graph_alloc_filter(graph, avfilter.avfilter_get_by_name("buffer"), "in");
         final AVFilterContext placebo = avfilter.avfilter_graph_alloc_filter(graph, avfilter.avfilter_get_by_name("libplacebo"), "placebo");
         final AVFilterContext sink = avfilter.avfilter_graph_alloc_filter(graph, avfilter.avfilter_get_by_name("buffersink"), "out");
+        final AVBufferSrcParameters parameters = avfilter.av_buffersrc_parameters_alloc();
+        if (FFTool.isNull(source) || FFTool.isNull(placebo) || FFTool.isNull(sink) || FFTool.isNull(parameters)) {
+            av_free(parameters);
+            avfilter.avfilter_graph_free(graph);
+            throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_FFDEC_PLACEBO_ALLOC) + "Failed to allocate the libplacebo filters");
+        }
         placebo.hw_device_ctx(av_buffer_ref(device)); // THE FILTER OWNS THIS REFERENCE AND FREES IT WITH THE GRAPH
         // THE PARAMETERS TAKE THEIR OWN REFERENCE TO THE POOL
-        final AVBufferSrcParameters parameters = avfilter.av_buffersrc_parameters_alloc();
         parameters.format(AV_PIX_FMT_VULKAN).width(frame.width()).height(frame.height()).time_base(timeBase)
                 .sample_aspect_ratio(frame.sample_aspect_ratio()).hw_frames_ctx(frame.hw_frames_ctx())
                 .color_space(frame.colorspace()).color_range(frame.color_range());

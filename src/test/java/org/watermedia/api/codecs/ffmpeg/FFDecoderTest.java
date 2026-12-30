@@ -360,6 +360,21 @@ public class FFDecoderTest {
         }
 
         @Test
+        @DisplayName("Sound under the rates Samples takes comes at the lowest one, whole and from its start")
+        void slowSound(@TempDir final Path directory) throws IOException {
+            final Path file = directory.resolve("slow.wav");
+            Fixtures.wav(file, 2_000, 1, Fixtures.tone((short) 5_000, 4_000));
+            long count = 0L;
+            try (final FFDemuxer demuxer = open(file)) {
+                for (Samples block; (block = demuxer.samples()) != null; count += block.count()) {
+                    assertEquals(4_000, block.sampleRate());
+                    assertEquals(count * 1_000L / 4_000, block.timeMs(), 1L, "blocks follow each other from zero");
+                }
+            }
+            assertEquals(8_000, count, 2, "two seconds stay two seconds");
+        }
+
+        @Test
         @DisplayName("Four channels come in OpenAL's quad order, so a 4.0 center plays from the front")
         void quad(@TempDir final Path directory) throws IOException {
             final ByteBuffer pcm = ByteBuffer.allocate(8_000 * 8).order(ByteOrder.LITTLE_ENDIAN);
@@ -449,11 +464,39 @@ public class FFDecoderTest {
                 packets.forEach(Packet::close);
             }
             assertEquals(30, count, "every frame, the delayed ones included");
+            final VkFrame closed = last.retain();
+            closed.close();
+            closed.close();
+            assertThrows(IllegalStateException.class, closed::codedWidth);
+            assertThrows(IllegalStateException.class, closed::images);
+            assertThrows(IllegalStateException.class, closed::poolId);
+            assertThrows(IllegalStateException.class, closed::fetch);
             try (final VkFrame kept = last) {
                 final Frame ram = kept.download();
                 final int luma = ram.width() * ram.height();
                 if (kept.format() == PixelFormat.NV12) assertEquals(expected.get(29).pixels().slice(0, luma), ram.pixels().slice(0, luma), "the luma of the last frame, after the decoder closed");
                 else assertEquals(255, ram.pixels().get(3) & 0xFF, "opaque RGBA");
+            }
+        }
+
+        @Test
+        @DisplayName("Closing a picture waits for the thread that reads it, so its memory is never freed under a copy nor twice")
+        void closedWhileRead() throws Exception {
+            final List<Packet> packets = packets(Fixtures.MP4_H264, false).subList(0, 10);
+            try (final FFDecoder decoder = FFDecoder.open(packets.get(0).track(), new FFDecoder.Target(true, false, 1, null), new Warnings())) {
+                for (final Packet packet: packets) decoder.packet(packet);
+                decoder.packet(null);
+                final VirtualFrame frame = (VirtualFrame) decoder.frame();
+                final Thread closing = new Thread(frame::close);
+                // EVERY READ OF A PICTURE HOLDS ITS MONITOR
+                synchronized (frame) {
+                    closing.start();
+                    assertTrue(PlayerWait.awaitCondition(() -> closing.getState() == Thread.State.BLOCKED || !closing.isAlive(), TIMEOUT_MS));
+                    assertTrue(closing.isAlive(), "the close must wait");
+                    assertNotNull(frame.download());
+                }
+                closing.join(TIMEOUT_MS);
+                assertThrows(IllegalStateException.class, frame::download);
             }
         }
 

@@ -229,6 +229,12 @@ public final class FFSource implements Closeable {
         if (!FFTool.isNull(pb)) pb.eof_reached(0).error(0);
     }
 
+    // WHETHER ITS CONNECTION ONLY GOES FORWARD. PLAYLISTS AND PROTOCOLS THAT SEEK BY TIME HAVE NO BUFFER HERE, OR SAY SO
+    boolean fixed() throws IOException {
+        final AVIOContext pb = this.context().pb();
+        return !FFTool.isNull(pb) && pb.seekable() == 0;
+    }
+
     // WHAT TO TRY WHEN A STREAM FAILS: MANY FORMATS KEEP THEIR INDEX AT THE END
     String hint() { return this.streamed() && this.failure() == null ? ", a format that needs to go back opens from a ByteBuffer or a Path" : ""; }
 
@@ -340,11 +346,12 @@ public final class FFSource implements Closeable {
         private static final Read_packet_Pointer_BytePointer_int READ = new Read_packet_Pointer_BytePointer_int() {
             @Override
             public int call(final Pointer opaque, final BytePointer into, final int size) {
-                final Input input = INPUTS.get(opaque.address());
-                if (input == null) return avutil.AVERROR_EXIT;
-                try { return input.read(into, size); }
-                catch (final Throwable e) {
-                    input.failure = e;
+                Input input = null;
+                try {
+                    input = opaque == null ? null : INPUTS.get(opaque.address());
+                    return input == null ? avutil.AVERROR_EXIT : input.read(into, size);
+                } catch (final Throwable e) {
+                    if (input != null) input.failure = e;
                     return avutil.AVERROR_EXTERNAL;
                 }
             }
@@ -352,16 +359,22 @@ public final class FFSource implements Closeable {
         private static final Seek_Pointer_long_int SEEK = new Seek_Pointer_long_int() {
             @Override
             public long call(final Pointer opaque, final long offset, final int whence) {
-                final Input input = INPUTS.get(opaque.address());
-                if (input == null) return avutil.AVERROR_EXIT;
-                final int size = input.data.limit();
-                final int from = whence & ~avformat.AVSEEK_FORCE;
-                if (from == avformat.AVSEEK_SIZE) return size;
-                // SEEK_SET, SEEK_CUR AND SEEK_END OF C
-                final long target = from == 0 ? offset : from == 1 ? input.position + offset : from == 2 ? size + offset : -1L;
-                if (target < 0) return -ENOSYS;
-                input.position = target;
-                return target;
+                Input input = null;
+                try {
+                    input = opaque == null ? null : INPUTS.get(opaque.address());
+                    if (input == null) return avutil.AVERROR_EXIT;
+                    final int size = input.data.limit();
+                    final int from = whence & ~avformat.AVSEEK_FORCE;
+                    if (from == avformat.AVSEEK_SIZE) return size;
+                    // SEEK_SET, SEEK_CUR AND SEEK_END OF C. A CRAFTED OFFSET THAT WRAPS TURNS NEGATIVE
+                    final long target = from == 0 ? offset : from == 1 ? input.position + offset : from == 2 ? size + offset : -1L;
+                    if (target < 0) return -ENOSYS;
+                    input.position = target;
+                    return target;
+                } catch (final Throwable e) {
+                    if (input != null) input.failure = e;
+                    return avutil.AVERROR_EXTERNAL;
+                }
             }
         };
 

@@ -16,7 +16,11 @@ public final class FFAbort {
     // ONE CALLBACK FOR EVERY SOURCE, READING THE FLAG ITS opaque POINTS AT: JAVACPP BINDS AT MOST 10 LIVE INSTANCES PER CALLBACK CLASS
     static final Callback_Pointer INTERRUPT = new Callback_Pointer() {
         @Override
-        public int call(final Pointer opaque) { return new IntPointer(opaque).get(); }
+        public int call(final Pointer opaque) {
+            // NOTHING THROWN MAY CROSS THE C OF FFMPEG: WITHOUT ITS FLAG THE CALL IS CUT
+            try { return opaque == null || opaque.isNull() ? 1 : new IntPointer(opaque).get(); }
+            catch (final Throwable e) { return 1; }
+        }
     };
 
     final IntPointer flag = new IntPointer(new int[1]); // FREED BY JAVACPP ONCE NOBODY HOLDS THIS OBJECT, AND ITS SOURCE DOES

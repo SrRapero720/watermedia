@@ -22,10 +22,11 @@ public final class FFFrame implements VirtualFrame {
     private final int bits;
     private final Colorimetry color;
     private final long timeMs, durationMs;
+    final long timeUs; // THE EXACT TIME BEHIND timeMs, WHICH A TRANSMUX KEEPS
     private boolean closed;
 
     // OWNS frame FROM HERE ON
-    FFFrame(final AVFrame frame, final PixelFormat format, final int bits, final Colorimetry color, final long timeMs, final long durationMs) {
+    FFFrame(final AVFrame frame, final PixelFormat format, final int bits, final Colorimetry color, final long timeMs, final long durationMs, final long timeUs) {
         this.frame = frame;
         this.width = frame.width();
         this.height = frame.height();
@@ -34,6 +35,7 @@ public final class FFFrame implements VirtualFrame {
         this.color = color;
         this.timeMs = timeMs;
         this.durationMs = durationMs;
+        this.timeUs = timeUs;
     }
 
     // PUBLIC API
@@ -46,26 +48,27 @@ public final class FFFrame implements VirtualFrame {
     @Override public long durationMs() { return this.durationMs; }
 
     /** Returns FFmpeg's frame, which this one keeps owning. */
-    public AVFrame frame() {
+    public synchronized AVFrame frame() {
         if (this.closed) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_FFFRAME_CLOSED) + "Failed to read the picture, it is closed");
         return this.frame;
     }
 
     /** Returns the address of the first row of a plane. */
-    public long address(final int plane) { return address(this.frame().data(plane)); }
+    public synchronized long address(final int plane) { return address(this.frame().data(plane)); }
 
     /** Returns the bytes from one row of a plane to the next, negative when it is stored upside down. */
-    public int stride(final int plane) { return this.frame().linesize(plane); }
+    public synchronized int stride(final int plane) { return this.frame().linesize(plane); }
 
     @Override
-    public Frame download() throws IOException {
+    public synchronized Frame download() throws IOException {
+        this.frame();
         final ByteBuffer pixels = ByteBuffer.allocateDirect(Math.toIntExact(this.format.frameBytes(this.width, this.height, this.bits))).order(ByteOrder.LITTLE_ENDIAN);
         pack(this.frame(), this.format, this.bits, pixels);
         return new Frame(pixels, this.width, this.height, this.format, this.bits, this.color, this.timeMs, this.durationMs);
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
         if (this.closed) return;
         this.closed = true;
         avutil.av_frame_free(this.frame);

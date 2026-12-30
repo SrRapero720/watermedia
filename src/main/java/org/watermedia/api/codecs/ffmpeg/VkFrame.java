@@ -47,8 +47,8 @@ public final class VkFrame implements VirtualFrame {
     }
 
     // PUBLIC API
-    @Override public int width() { return this.open().width() - this.cropLeft(); }
-    @Override public int height() { return this.open().height() - this.cropTop(); }
+    @Override public synchronized int width() { return this.open().width() - this.cropLeft(); }
+    @Override public synchronized int height() { return this.open().height() - this.cropTop(); }
     @Override public PixelFormat format() { return this.format; }
     @Override public int bits() { return this.bits; }
     @Override public Colorimetry color() { return this.color; }
@@ -57,47 +57,49 @@ public final class VkFrame implements VirtualFrame {
 
     // THE PICTURE INSIDE ITS IMAGES
     /** Returns the width of the images, which the picture is a part of. */
-    public int codedWidth() { return this.pool.width(); }
+    public synchronized int codedWidth() { return this.pool().width(); }
     /** Returns the height of the images, which the picture is a part of. */
-    public int codedHeight() { return this.pool.height(); }
+    public synchronized int codedHeight() { return this.pool().height(); }
     /** Returns the column of the images the picture starts at. */
-    public int cropLeft() { return (int) this.open().crop_left(); }
+    public synchronized int cropLeft() { return (int) this.open().crop_left(); }
     /** Returns the row of the images the picture starts at. */
-    public int cropTop() { return (int) this.open().crop_top(); }
+    public synchronized int cropTop() { return (int) this.open().crop_top(); }
 
     // THE POOL
     /** Returns the number that names the pool, equal in every frame of it. */
-    public long poolId() { return this.pool.address(); }
+    public synchronized long poolId() { return this.pool().address(); }
     /** Returns the address of the {@code VkDevice} the images live on. */
-    public long device() { return new AVVulkanDeviceContext(this.pool.device_ctx().hwctx()).act_dev(); }
+    public synchronized long device() { return new AVVulkanDeviceContext(this.pool().device_ctx().hwctx()).act_dev(); }
     /** Returns the pool, for its size and its device. */
-    public AVHWFramesContext pool() { return this.pool; }
+    public synchronized AVHWFramesContext pool() { this.open(); return this.pool; }
     /** Returns how the pool makes its images: formats, usage, tiling and flags. */
-    public AVVulkanFramesContext layout() { return this.layout; }
+    public synchronized AVVulkanFramesContext layout() { this.open(); return this.layout; }
     /** Returns a new reference that keeps the pool alive, for the caller to free with {@code av_buffer_unref}. */
-    public AVBufferRef retainPool() { return avutil.av_buffer_ref(this.open().hw_frames_ctx()); }
+    public synchronized AVBufferRef retainPool() { return avutil.av_buffer_ref(this.open().hw_frames_ctx()); }
 
     // THE IMAGES
     /** Returns how many images hold the planes: one multiplanar image, or one per plane. */
-    public int images() {
+    public synchronized int images() {
+        this.open();
         int count = 0;
         while (count < AVFrame.AV_NUM_DATA_POINTERS && this.images.img(count) != 0L) count++;
         return count;
     }
     /** Returns the images with their memory, layout, semaphores and values; the changing ones are read with {@link #lock()} held. */
-    public AVVkFrame image() { this.open(); return this.images; }
-    /** Takes the lock that guards the state of the images, which the decoder takes too. */
+    public synchronized AVVkFrame image() { this.open(); return this.images; }
+    // BOTH WORK OUTSIDE THE MONITOR: A THREAD THAT WAITED FOR THE LOCK INSIDE IT WOULD NEVER LET THE OTHER ONE GIVE IT BACK
+    /** Takes the lock that guards the state of the images, which the decoder takes too; close this only after {@link #unlock()}. */
     public void lock() { this.layout.lock_frame().call(this.pool, this.image()); }
     /** Releases the lock taken by {@link #lock()}. */
     public void unlock() { this.layout.unlock_frame().call(this.pool, this.image()); }
 
     /** States, with {@link #lock()} held, how the reader left an image: the value its semaphore reaches, its layout, the pending access and its queue family. */
-    public void update(final int image, final long semaphore, final int layout, final long access, final int family) {
+    public synchronized void update(final int image, final long semaphore, final int layout, final long access, final int family) {
         this.image().sem_value(image, semaphore).layout(image, layout).access(image, access).queue_family(image, family);
     }
 
     /** Returns another handle over the same images, which stay out of the decoder's pool until both close. */
-    public VkFrame retain() throws IOException {
+    public synchronized VkFrame retain() throws IOException {
         final AVFrame copy = avutil.av_frame_clone(this.open());
         if (FFTool.isNull(copy)) throw new IOException(DataTool.errCode(WaterMedia.ERR_VKFRAME_RETAIN) + "Failed to retain the GPU picture due to no memory");
         return new VkFrame(copy, this.format, this.bits, this.color, this.timeMs, this.durationMs);
@@ -105,11 +107,16 @@ public final class VkFrame implements VirtualFrame {
 
     /** Returns this picture in RAM with its own strides, for an engine that cannot sample it. */
     public FFFrame fetch() throws IOException {
-        final AVFrame ram = avutil.av_frame_alloc();
-        if (FFTool.isNull(ram)) throw new IOException(DataTool.errCode(WaterMedia.ERR_VKFRAME_ALLOC) + "Failed to allocate the picture");
-        final int result = FFFrame.transfer(this.open(), ram);
+        // THE COPY TAKES THE LOCK OF THE IMAGES, SO IT READS A REFERENCE OF ITS OWN OUTSIDE THE MONITOR (SEE lock)
+        final int result;
+        final AVFrame ram;
+        try (final VkFrame own = this.retain()) {
+            ram = avutil.av_frame_alloc();
+            if (FFTool.isNull(ram)) throw new IOException(DataTool.errCode(WaterMedia.ERR_VKFRAME_ALLOC) + "Failed to allocate the picture");
+            result = FFFrame.transfer(own.frame, ram);
+        }
         final FFTool.Pixels pixels = result < 0 ? null : FFTool.pixels(ram.format());
-        if (pixels != null) return new FFFrame(ram, pixels.format(), pixels.bits(), this.color, this.timeMs, this.durationMs);
+        if (pixels != null) return new FFFrame(ram, pixels.format(), pixels.bits(), this.color, this.timeMs, this.durationMs, this.timeMs == Frame.NO_TIME ? Frame.NO_TIME : this.timeMs * 1_000L);
         final int format = ram.format();
         avutil.av_frame_free(ram);
         if (result < 0) throw FFTool.failure("av_hwframe_transfer_data", result);
@@ -122,7 +129,7 @@ public final class VkFrame implements VirtualFrame {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
         if (this.closed) return;
         this.closed = true;
         avutil.av_frame_free(this.frame);

@@ -65,6 +65,7 @@ public final class FFDemuxer extends Demuxer {
     private final boolean hls;
     private FFTrack[] streams;                  // THE TRACK EACH NATIVE STREAM FEEDS, null FOR THE ONES NOBODY READS
     private List<FFTrack> selected;
+    private FFTrack lost;                       // CHOSEN AFTER THE SOURCE OPENED AGAIN WITHOUT IT
     private boolean soundOnly;
     // THE SELECTED COVERS NOT GIVEN SINCE THE LAST SEEK, WHICH COME FROM THEIR STREAMS: A SEEK FFMPEG REFUSES DROPS THE COPIES IT QUEUED
     private final ArrayDeque<FFTrack> covers = new ArrayDeque<>();
@@ -128,7 +129,7 @@ public final class FFDemuxer extends Demuxer {
         // A LIVE SOURCE GOES ON COUNTING FROM WHERE IT FIRST OPENED, UNLESS ITS CLOCK STARTED OVER
         final long start = context.start_time() == AV_NOPTS_VALUE ? 0L : context.start_time();
         if (!this.live() || start < this.startUs) this.startUs = start;
-        if (this.selected != null) this.match(context);
+        this.match(context);
         this.settle();
     }
 
@@ -145,8 +146,9 @@ public final class FFDemuxer extends Demuxer {
         final List<FFTrack> wanted = new ArrayList<>();
         this.soundOnly = !tracks.isEmpty();
         for (final MediaInfo.Track track: tracks) {
-            wanted.add((FFTrack) track);
+            if (!wanted.contains(track)) wanted.add((FFTrack) track);
             this.soundOnly &= track.kind() == MediaType.AUDIO;
+            if (!Arrays.asList(this.streams).contains(track)) this.lost = (FFTrack) track;
         }
         this.selected = wanted;
         for (int i = 0; i < this.streams.length; i++) if (!wanted.contains(this.streams[i])) this.streams[i] = null;
@@ -157,6 +159,7 @@ public final class FFDemuxer extends Demuxer {
 
     @Override
     protected Packet read() throws IOException {
+        if (this.lost != null) throw new IOException(DataTool.errCode(WaterMedia.ERR_FFDEMUXER_LOST) + "Failed to read the source, it opened again without the track " + this.lost);
         if (!this.ahead.isEmpty()) return this.ahead.poll();
         final AVFormatContext context = this.source.context();
         final AVPacket packet = avcodec.av_packet_alloc();
@@ -215,14 +218,17 @@ public final class FFDemuxer extends Demuxer {
         final AVFormatContext context = this.source.context();
         final long target = this.restarts && !this.hls ? this.early(timeMs, LAND_LEAD_MS) : Math.min(timeMs, MAX_SEEK_MS) * 1_000L + this.startUs;
         // EVERY PACKET OF SOUND IS AN ENTRY POINT, SO ALONE IT LANDS ON THE TARGET: OTHERWISE A WEBM LANDS ON THE CUE BEFORE IT (UP TO 10 s)
-        int result = avformat.av_seek_frame(context, -1, target, avformat.AVSEEK_FLAG_BACKWARD | (this.soundOnly ? avformat.AVSEEK_FLAG_ANY : 0));
-        if (result < 0 && !abort.raised()) result = avformat.av_seek_frame(context, -1, target, 0);
+        // A CONNECTION THAT CANNOT GO BACK OFTEN TAKES THE SEEK AND THEN GIVES NOTHING, SO IT IS NOT EVEN TRIED
+        int result = this.source.fixed() ? avutil.AVERROR_EXIT : avformat.av_seek_frame(context, -1, target, avformat.AVSEEK_FLAG_BACKWARD | (this.soundOnly ? avformat.AVSEEK_FLAG_ANY : 0));
+        if (result < 0 && !abort.raised() && !this.source.fixed()) result = avformat.av_seek_frame(context, -1, target, 0);
         if (abort.raised()) throw new IOException(DataTool.errCode(WaterMedia.ERR_FFDEMUXER_SEEK_CUT) + "Failed to seek to " + timeMs + " ms, the seek was cut short");
         if (result < 0) {
             LOGGER.debug(IT, "The source does not seek to {} ms ({}), opening it again", timeMs, FFTool.error(result));
             this.reopen();
             final long again = Math.min(timeMs, MAX_SEEK_MS) * 1_000L + this.startUs;
-            if (timeMs > 0 && avformat.av_seek_frame(this.source.context(), -1, again, 0) < 0) {
+            // THE KEYFRAME BEFORE THE TARGET, AS ON THE FIRST TRY, OR ANY OTHER
+            if (timeMs > 0 && (this.source.fixed() || avformat.av_seek_frame(this.source.context(), -1, again, avformat.AVSEEK_FLAG_BACKWARD | (this.soundOnly ? avformat.AVSEEK_FLAG_ANY : 0)) < 0
+                    && avformat.av_seek_frame(this.source.context(), -1, again, 0) < 0)) {
                 this.source.rearm();
                 this.warnings.add(IT, WaterMedia.WARN_DEMUXER_REWOUND, "The source does not seek, it goes on from its start");
             }
@@ -289,7 +295,7 @@ public final class FFDemuxer extends Demuxer {
         final String brand = FFTrack.tag(context.metadata(), "major_brand");
         final String path = this.source.uri() == null || this.source.uri().getPath() == null ? "" : this.source.uri().getPath().toLowerCase(Locale.ROOT);
         final Muldex muldex = switch (name.split(",", 2)[0]) {
-            case "mov" -> brand == null || brand.startsWith("qt") ? Muldex.MOV : brand.startsWith("M4A") || brand.startsWith("M4B") ? Muldex.M4A : Muldex.MP4;
+            case "mov" -> brand == null || brand.startsWith("qt") ? Muldex.MOV : brand.toUpperCase(Locale.ROOT).startsWith("M4A") || brand.toUpperCase(Locale.ROOT).startsWith("M4B") ? Muldex.M4A : Muldex.MP4;
             case "matroska" -> new String(this.source.head(), StandardCharsets.ISO_8859_1).contains("webm") || path.endsWith(".webm") ? Muldex.WEBM : Muldex.MKV;
             case "ogg" -> Muldex.OGG;
             case "mp3" -> Muldex.MP3;
@@ -378,12 +384,17 @@ public final class FFDemuxer extends Demuxer {
     // SO THE CODEC MUST BE THE SAME, AND THE LANGUAGE, THE SIZE AND THE PLACE DECIDE BETWEEN SEVERAL
     private void match(final AVFormatContext context) throws IOException {
         this.streams = new FFTrack[context.nb_streams()];
-        for (final FFTrack track: this.selected) {
+        // BEFORE THE FIRST READ NOBODY CHOSE YET, SO EVERY TRACK IS LOOKED FOR AND ONE THAT IS GONE ONLY FAILS WHEN IT IS CHOSEN
+        final List<MediaInfo.Track> wanted = this.selected == null ? this.info.tracks() : List.copyOf(this.selected);
+        for (final MediaInfo.Track asked: wanted) {
+            final FFTrack track = (FFTrack) asked;
             int pick = -1;
             int best = -1;
             for (int i = 0; i < this.streams.length; i++) {
                 final AVStream stream = context.streams(i);
-                if (this.streams[i] != null || stream.codecpar().codec_id() != track.parameters().codec_id()) continue;
+                // A COVER AND A VIDEO MAY SHARE THEIR CODEC
+                if (this.streams[i] != null || stream.codecpar().codec_id() != track.parameters().codec_id()
+                        || (stream.disposition() & avformat.AV_DISPOSITION_ATTACHED_PIC) != 0 != track.cover()) continue;
                 final String language = FFTrack.tag(stream.metadata(), "language");
                 final int score = (language == null ? track.language() == null : language.equals(track.language())) ? 4 : 0;
                 final int sized = stream.codecpar().width() == track.parameters().width() && stream.codecpar().height() == track.parameters().height() ? 2 : 0;
@@ -392,10 +403,11 @@ public final class FFDemuxer extends Demuxer {
                 best = total;
                 pick = i;
             }
+            if (pick < 0 && this.selected == null) continue;
             if (pick < 0) throw new IOException(DataTool.errCode(WaterMedia.ERR_FFDEMUXER_MATCH) + "Failed to open the source again, it no longer has the track " + track);
             this.streams[pick] = track;
         }
-        this.discard(context);
+        if (this.selected != null) this.discard(context);
     }
 
     // MOVES THE TIMESTAMPS OF A PACKET, IN THE UNIT OF ITS TRACK, TO COUNT FROM THE START, AND RETURNS WHETHER A CLOCK JUMP MOVED THEM TOO

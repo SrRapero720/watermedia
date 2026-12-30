@@ -38,6 +38,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -358,9 +360,47 @@ public class FFDemuxerTest {
         }
 
         @Test
-        @DisplayName("A source without an index, which refuses the seek, opens again and gives the picture of the target anyway")
-        void reopens(@TempDir final Path directory) throws Exception {
-            final byte[] webm = Fixtures.webm(64, 64, 90, 30);
+        @DisplayName("A source that only seeks once it opened again lands on the keyframe before the target too")
+        void seeksAfterReopening() throws Exception {
+            final byte[] webm = Fixtures.webm(640, 360, 180, 30); // A KEYFRAME EVERY TWO SECONDS, AND MORE THAN FFMPEG BUFFERS
+            final AtomicBoolean ranges = new AtomicBoolean(), opened = new AtomicBoolean();
+            final ExecutorService workers = Executors.newCachedThreadPool();
+            try (final LocalHttp origin = LocalHttp.start("/", exchange -> {
+                // AFTER THE FIRST PASS THE OPEN CONNECTION CANNOT GO BACK: ONLY A NEW ONE, FROM THE FIRST BYTE, MAKES THE FILE SEEKABLE
+                if (ranges.get()) {
+                    if (String.valueOf(exchange.getRequestHeaders().getFirst("Range")).equals("bytes=0-")) opened.set(true);
+                    if (opened.get()) LocalHttp.respondRange(exchange, "video/webm", webm);
+                    else {
+                        exchange.sendResponseHeaders(404, -1);
+                        exchange.close();
+                    }
+                    return;
+                }
+                exchange.getResponseHeaders().set("Content-Type", "video/webm");
+                exchange.sendResponseHeaders(200, 0);
+                try (exchange) { exchange.getResponseBody().write(webm); }
+            }, workers); final FFDemuxer demuxer = new FFDemuxer(FFSource.open(origin.uri("/clip.webm"), new HttpHeaders(), null))) {
+                while (true) try (final Packet packet = demuxer.packet()) { if (packet == null) break; }
+                ranges.set(true);
+                assertTrue(demuxer.seek(3_000));
+                assertTrue(opened.get(), "the seek opened it again");
+                try (final Packet packet = demuxer.packet()) {
+                    assertTrue(packet.key());
+                    assertEquals(2_000L, packet.timeMs(), 1L);
+                }
+            } finally {
+                workers.shutdownNow();
+            }
+        }
+
+        @ParameterizedTest(name = "{displayName}: {0}")
+        @DisplayName("A connection that cannot go back opens again and gives the picture of the target anyway")
+        @CsvSource({ "WEBM, VP9", "MP4, H264" })
+        void reopens(final Container container, final VideoCodec codec, @TempDir final Path directory) throws Exception {
+            // MORE THAN FFMPEG BUFFERS: WHAT IT STILL HOLDS IT CAN GO BACK IN
+            final Path clip = directory.resolve("clip.bin");
+            Fixtures.clip(clip, container, codec, null, 640, 360, 30, 6);
+            final byte[] webm = Files.readAllBytes(clip);
             final ExecutorService workers = Executors.newCachedThreadPool();
             // NO LENGTH AND NO RANGES: FFMPEG CANNOT GO BACK
             try (final LocalHttp origin = LocalHttp.start("/", exchange -> {
@@ -371,7 +411,7 @@ public class FFDemuxerTest {
                 final MediaInfo.Track track = demuxer.info().video();
                 int count = 0;
                 while (demuxer.frame() != null) count++;
-                assertEquals(90, count);
+                assertEquals(180, count);
                 assertTrue(demuxer.seek(1_000));
                 assertEquals(1_000L, demuxer.frame().timeMs());
                 assertSame(track, demuxer.info().video(), "the tracks stay");
@@ -405,6 +445,30 @@ public class FFDemuxerTest {
                     assertEquals(count * 100L, packet.timeMs());
                 }
                 assertEquals(20, count);
+            }
+        }
+
+        @Test
+        @DisplayName("A source that lists its streams in another order when it opens again, before anything was chosen, keeps its tracks")
+        void reorderedBeforeTheFirstRead(@TempDir final Path directory) throws Exception {
+            final Path first = directory.resolve("first.mkv"), second = directory.resolve("second.mkv"), third = directory.resolve("third.mkv");
+            Fixtures.dubbed(first, 8_000, 1, 0, "eng", "spa");
+            Fixtures.dubbed(second, 8_000, 1, 1, "spa", "eng"); // level(0) IS SPANISH NOW
+            Fixtures.dubbed(third, 8_000, 1, 0, "eng");
+            final AtomicReference<byte[]> body = new AtomicReference<>(Files.readAllBytes(first));
+            try (final LocalHttp origin = LocalHttp.start("/", exchange -> LocalHttp.respondRange(exchange, "video/x-matroska", body.get()));
+                 final FFDemuxer moved = new FFDemuxer(FFSource.open(origin.uri("/a.mkv"), new HttpHeaders(), null)); final FFDemuxer lost = new FFDemuxer(FFSource.open(origin.uri("/b.mkv"), new HttpHeaders(), null))) {
+                body.set(Files.readAllBytes(second));
+                moved.reopen();
+                final MediaInfo.Track spanish = moved.info().tracks().get(1);
+                assertEquals("spa", spanish.language());
+                moved.select(spanish);
+                try (final Packet packet = moved.packet()) { assertEquals(Fixtures.level(0), packet.data().getShort(0), "the Spanish samples, wherever they are"); }
+
+                body.set(Files.readAllBytes(third));
+                lost.reopen();
+                lost.select(lost.info().tracks().get(1));
+                assertThrows(IOException.class, lost::packet, "a track that is gone never passes for the end");
             }
         }
 
@@ -493,6 +557,38 @@ public class FFDemuxerTest {
             assertTrue(info.video().bitrate() > 0);
             assertEquals("MPEG2VIDEO", info.video().codec());
             assertEquals(0L, FFProbe.probe(FFSource.open(media, null)).video().bitrate(), "a plain probe invents nothing");
+        }
+
+        @Test
+        @DisplayName("A probe stopped while it measures throws instead of giving half a measure")
+        void aborted(@TempDir final Path directory) throws Exception {
+            final int count = 12;
+            final StringBuilder playlist = new StringBuilder("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n");
+            final List<Path> segments = Fixtures.transportSegments(directory, 320, 240, FPS, 2, count, 4);
+            for (final Path segment: segments) playlist.append("#EXTINF:2.0,\n").append(segment.getFileName()).append('\n');
+            final byte[] list = playlist.append("#EXT-X-ENDLIST\n").toString().getBytes(StandardCharsets.US_ASCII);
+            final FFAbort abort = new FFAbort();
+            try (final LocalHttp origin = LocalHttp.start("/", exchange -> {
+                final String name = exchange.getRequestURI().getPath().substring(1);
+                // THE SECOND WINDOW STARTS AT A THIRD OF THE MEDIA, WHICH THE OPEN NEVER READS
+                if (name.equals("segment5.ts")) abort.abort();
+                LocalHttp.respondRange(exchange, "application/octet-stream", name.endsWith(".m3u8") ? list : Files.readAllBytes(directory.resolve(name)));
+            })) {
+                assertThrows(IOException.class, () -> FFProbe.probe(origin.uri("/media.m3u8"), new HttpHeaders(), abort));
+                assertTrue(abort.aborted(), "the measure reached the segment");
+            }
+        }
+
+        @Test
+        @DisplayName("The brand of an M4A counts in either case")
+        void brand(@TempDir final Path directory) throws IOException {
+            final Path file = directory.resolve("song.m4a");
+            Fixtures.clip(file, Container.M4A, null, AudioCodec.AAC, 0, 0, FPS, 1);
+            final byte[] bytes = Files.readAllBytes(file);
+            assertEquals("M4A ", new String(bytes, 8, 4, StandardCharsets.US_ASCII));
+            bytes[8] = 'm';
+            bytes[10] = 'a';
+            assertEquals(Muldex.M4A, FFProbe.probe(FFSource.open(ByteBuffer.wrap(bytes), null)).muldex());
         }
 
         @Test

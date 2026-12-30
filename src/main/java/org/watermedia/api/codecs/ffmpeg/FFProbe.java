@@ -54,6 +54,8 @@ public final class FFProbe {
                 for (int i = 0; i < context.nb_streams(); i++)
                     if ((video == null || i != video.stream()) && (audio == null || i != audio.stream())) context.streams(i).discard(avcodec.AVDISCARD_ALL);
                 final long[] measured = measure(context, info.durationMs() * 1_000L);
+                // A MEASURE CUT SHORT IS NO MEASURE
+                if (source.abort().aborted()) throw new IOException(DataTool.errCode(WaterMedia.ERR_FFPROBE_ABORTED) + "Failed to probe the source, it was aborted");
                 if (video != null && videoRate <= 0) videoRate = measured[video.stream()];
                 if (audio != null && audioRate <= 0) audioRate = measured[audio.stream()];
             }

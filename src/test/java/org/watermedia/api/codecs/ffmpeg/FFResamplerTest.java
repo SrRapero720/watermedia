@@ -1,5 +1,6 @@
 package org.watermedia.api.codecs.ffmpeg;
 
+import org.bytedeco.javacpp.BytePointer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -17,6 +18,7 @@ import org.watermedia.api.codecs.VideoCodec;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.SampleType;
+import org.watermedia.natives.ffmpeg.avutil.AVFrame;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.YuvFrames;
@@ -32,6 +34,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.watermedia.natives.ffmpeg.global.avutil.AV_PIX_FMT_GRAY8;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_frame_alloc;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_frame_free;
 
 /**
  * Verifies {@link FFResampler}: pictures of every layout and depth into the 8-bit ones by their matrix and range, whole factors
@@ -117,6 +122,31 @@ public class FFResamplerTest {
         }
 
         @Test
+        @DisplayName("A picture on the heap reads and writes as one in direct memory, row by row, also when it is stored upside down")
+        void heap() throws IOException {
+            final int width = 67, height = 41;
+            final ByteBuffer direct = ByteBuffer.allocateDirect((int) PixelFormat.YUV420P.frameBytes(width, height, 8));
+            for (int i = 0; i < direct.capacity(); i++) direct.put(i, (byte) (i * 37 + i / 67 * 11));
+            final ByteBuffer heap = ByteBuffer.allocate(direct.capacity() + 5).position(5).put(direct.duplicate()).position(5);
+            try (final FFResampler resampler = new FFResampler()) {
+                final Frame expected = resampler.frame(new Frame(direct, width, height, PixelFormat.YUV420P, 8, BT601, 0, 0), PixelFormat.BGRA, width, height, ByteBuffer.allocateDirect(width * height * 4));
+                final Frame found = resampler.frame(new Frame(heap, width, height, PixelFormat.YUV420P, 8, BT601, 0, 0), PixelFormat.BGRA, width, height, ByteBuffer.allocate(width * height * 4));
+                assertEquals(expected.pixels(), found.pixels());
+            }
+            // THE LAST ROW FIRST: ITS PLANE STARTS AT THE END AND ITS STRIDE IS NEGATIVE
+            final AVFrame frame = av_frame_alloc();
+            try (final BytePointer data = new BytePointer(direct)) {
+                frame.format(AV_PIX_FMT_GRAY8).width(width).height(height).data(0, data.getPointer((height - 1L) * width)).linesize(0, -width);
+                for (final ByteBuffer out: new ByteBuffer[] { ByteBuffer.allocate(width * height), ByteBuffer.allocateDirect(width * height) }) {
+                    FFFrame.pack(frame, PixelFormat.GRAY, 8, out);
+                    for (int y = 0; y < height; y++) assertEquals(direct.slice((height - 1 - y) * width, width), out.slice(y * width, width), "row " + y);
+                }
+            } finally {
+                av_frame_free(frame);
+            }
+        }
+
+        @Test
         @DisplayName("Whole factors average their pixels")
         void average() throws IOException {
             final ByteBuffer checkers = ByteBuffer.allocate(128 * 128);
@@ -181,6 +211,22 @@ public class FFResamplerTest {
                 assertEquals(to, count, 2, "one second stays one second");
                 assertEquals(0, resampler.samples(null, SampleType.S16, to, 2).count(), "the tail comes once");
             }
+        }
+
+        @Test
+        @DisplayName("Empty blocks between the others change nothing")
+        void empty() throws IOException {
+            final ByteBuffer[] results = new ByteBuffer[2];
+            for (int pass = 0; pass < 2; pass++) try (final FFResampler resampler = new FFResampler()) {
+                final ByteBuffer all = ByteBuffer.allocate(48_000 * 8).order(ByteOrder.LITTLE_ENDIAN);
+                for (int i = 0; i <= 10; i++) {
+                    final Samples block = resampler.samples(i == 10 ? null : tone(44_100, 2, 4_410, (short) (i * 900), i * 100L), SampleType.S16, 48_000, 2);
+                    all.put(block.pcm().duplicate());
+                    if (pass == 1 && i < 10) assertEquals(0, resampler.samples(tone(44_100, 2, 0, (short) 0, Frame.NO_TIME), SampleType.S16, 48_000, 2).count(), "after block " + i);
+                }
+                results[pass] = all.flip();
+            }
+            assertEquals(results[0], results[1]);
         }
 
         @Test

@@ -100,6 +100,7 @@ public final class FFDecoder extends Decoder {
     private final ArrayDeque<Input> sent = new ArrayDeque<>();
     private boolean fed;                      // THE CODEC TOOK SOMETHING SINCE THE LAST FLUSH
     private boolean draining, drained, ended; // null CAME, THE CODEC TOOK IT, AND IT GAVE ITS LAST FRAME
+    private boolean kept;                     // temp HOLDS SOUND THAT IS NOT CONVERTED YET
 
     // OUTPUT
     private volatile long floorMs = NO_FLOOR;
@@ -169,7 +170,8 @@ public final class FFDecoder extends Decoder {
     public synchronized Samples samples() throws IOException {
         if (!this.sound) return super.samples();
         this.checkOpen();
-        while (this.receive()) try {
+        while (this.kept || this.receive()) try {
+            this.kept = false;
             final int rate = this.temp.sample_rate();
             final int channels = this.temp.ch_layout().nb_channels();
             final int count = this.temp.nb_samples();
@@ -179,6 +181,13 @@ public final class FFDecoder extends Decoder {
                 continue;
             }
             if (count <= 0) continue;
+
+            // SOUND THAT CHANGES ITS RATE MIDWAY WAITS HERE UNTIL WHAT IS LEFT OF THE ONE BEFORE IS OUT
+            final Samples rest = this.rest(this.temp);
+            if (rest != null) {
+                this.kept = true;
+                return rest;
+            }
 
             final long stamp = this.stamp();
             final long us = stamp != AV_NOPTS_VALUE ? this.source.us(stamp) : this.nextUs == Long.MIN_VALUE ? 0L : this.nextUs;
@@ -198,6 +207,7 @@ public final class FFDecoder extends Decoder {
                 ordered = av_channel_layout_compare(this.temp.ch_layout(), engine) == 0;
                 av_channel_layout_uninit(engine);
             }
+            final long heldUs = this.resampler.heldUs(); // COMES OUT FIRST, SO THE BLOCK STARTS THAT MUCH EARLIER
             final ByteBuffer pcm;
             if (own != null && ordered && out == channels && outRate == rate && av_sample_fmt_is_planar(this.temp.format()) == 0) {
                 final int bytes = Math.multiplyExact(count, channels * type.bytes());
@@ -206,11 +216,11 @@ public final class FFDecoder extends Decoder {
             } else {
                 pcm = this.resampler.pcm(this.temp, type, outRate, out);
             }
-            if (pcm.hasRemaining()) return new Samples(pcm, type, out, outRate, Math.floorDiv(us, 1_000L));
+            if (pcm.hasRemaining()) return new Samples(pcm, type, out, outRate, Math.floorDiv(us - heldUs, 1_000L));
         } finally {
-            av_frame_unref(this.temp);
+            if (!this.kept) av_frame_unref(this.temp);
         }
-        return null;
+        return this.ended ? this.rest(null) : null;
     }
 
     /** Drops what the codec holds, after a seek, and the floor with it. A drained decoder takes packets again. */
@@ -223,6 +233,8 @@ public final class FFDecoder extends Decoder {
         this.unfilter();
         this.placeboDrained = false;
         this.resampler.flush();
+        av_frame_unref(this.temp);
+        this.kept = false;
         this.fed = this.draining = this.drained = this.ended = false;
         this.floorMs = NO_FLOOR;
         this.nextUs = Long.MIN_VALUE;
@@ -254,7 +266,7 @@ public final class FFDecoder extends Decoder {
     public void floor(final long ms) { this.floorMs = ms; }
 
     /** Returns whether everything fed was decoded and delivered after a drain. */
-    public synchronized boolean ended() { return this.ended; }
+    public synchronized boolean ended() { return this.ended && !this.kept && (this.placebo == null || this.placeboDrained) && this.inside.isEmpty(); }
 
     /** Returns how many pictures or blocks came out of the codec, the ones a floor dropped included. */
     public long decoded() { return this.decoded; }
@@ -427,7 +439,8 @@ public final class FFDecoder extends Decoder {
                 // THE DRAINED CODEC LEAVES THE FRAMES LIBPLACEBO STILL HOLDS TO TIME THEM
                 if (!this.ended || this.placebo == null || this.placeboDrained) return null;
                 this.placeboDrained = true;
-                this.placebo.push(null);
+                final int pushed = this.placebo.push(null);
+                if (pushed < 0) this.unfilter(pushed);
                 continue;
             }
             try {
@@ -439,6 +452,13 @@ public final class FFDecoder extends Decoder {
         }
     }
 
+    // WHAT A CONVERTER BETWEEN TWO RATES HELD BACK, BEFORE A FRAME THAT NEEDS ANOTHER ONE OR AT THE END, OR NULL
+    private Samples rest(final AVFrame frame) throws IOException {
+        final long heldUs = this.resampler.heldUs();
+        final Samples rest = this.resampler.rest(frame);
+        return rest == null ? null : new Samples(rest.pcm(), rest.type(), rest.channels(), rest.sampleRate(), Math.floorDiv(this.nextUs - heldUs, 1_000L));
+    }
+
     // THE NEXT FRAME LIBPLACEBO HAS READY, OR NULL. A GRAPH THAT FAILS MID-STREAM WOULD SWALLOW EVERY LATER FRAME, SO IT GOES
     private VkFrame filtered() throws IOException {
         final int pulled = this.placebo == null ? AVERROR_EOF : this.placebo.pull(this.temp);
@@ -447,7 +467,8 @@ public final class FFDecoder extends Decoder {
             final long timeMs = (long) Math.floor(this.temp.pts() * this.placebo.timeBase * 1_000.0 + 1e-6);
             final FFTool.Pixels pixels = FFTool.pixels(new AVHWFramesContext(this.temp.hw_frames_ctx().data()).sw_format());
             while (!this.inside.isEmpty() && this.inside.peek().timeMs() <= timeMs) this.inside.poll().close();
-            return new VkFrame(this.moved(this.temp), pixels.format(), pixels.bits(), Colorimetry.SRGB, timeMs, this.track.fps() > 0f ? this.frameUs / 1_000L : 0L);
+            try { return new VkFrame(this.moved(this.temp), pixels.format(), pixels.bits(), Colorimetry.SRGB, timeMs, this.track.fps() > 0f ? this.frameUs / 1_000L : 0L); }
+            finally { av_frame_unref(this.temp); }
         }
         if (pulled != AVERROR_EAGAIN() && pulled != AVERROR_EOF) this.unfilter(pulled);
         return this.placebo == null ? this.inside.poll() : null;
@@ -480,9 +501,13 @@ public final class FFDecoder extends Decoder {
         if (this.vulkan && layout == AV_PIX_FMT_VULKAN) {
             // A FRAME WITHOUT ANY TIMESTAMP STAYS OUT OF THE GRAPH, WHICH ORDERS FRAMES BY pts. THE ENGINE CONVERTS IT ITSELF
             if (this.filtering && timed) {
+                // ANOTHER POOL (THE STREAM CHANGED ITS SIZE) NEEDS ANOTHER GRAPH. WHAT THE OLD ONE HELD, AND THIS FRAME BEHIND IT, GO OUT AS DECODED
                 if (this.placebo != null && this.placebo.pool != this.temp.hw_frames_ctx().data().address()) {
                     this.placebo.close();
                     this.placebo = null;
+                    final VkFrame plain = this.sampled(timeMs, durationMs);
+                    if (plain != null) this.inside.add(plain);
+                    if (plain != null) return null;
                 }
                 try {
                     if (this.placebo == null) this.placebo = Placebo.open(this.temp, this.device, this.source.timeBase());
@@ -507,7 +532,7 @@ public final class FFDecoder extends Decoder {
                 return null;
             }
         }
-        if (this.device == null || layout != this.deviceFormat) return this.ram(this.temp, timeMs, durationMs);
+        if (this.device == null || layout != this.deviceFormat) return this.ram(this.temp, timeMs, durationMs, us);
 
         // DOWN TO RAM
         final long started = System.nanoTime();
@@ -526,7 +551,7 @@ public final class FFDecoder extends Decoder {
             }
             this.transferFails = 0;
             this.transferNs += System.nanoTime() - started;
-            final VirtualFrame picture = this.ram(transfer, timeMs, durationMs);
+            final VirtualFrame picture = this.ram(transfer, timeMs, durationMs, us);
             // WHEN THE TRANSFER ALONE EATS THE FRAME BUDGET, SOFTWARE DECODING IS FASTER, SO EVERY WINDOW OF FRAMES IS EVALUATED
             if (++this.transfers >= TRANSFER_WINDOW) {
                 final double averageUs = this.transferNs / 1_000.0 / this.transfers;
@@ -544,13 +569,13 @@ public final class FFDecoder extends Decoder {
     }
 
     // A FRAME IN SYSTEM MEMORY AS A PICTURE THAT TAKES ITS REFERENCE, CONVERTED WHEN NO PixelFormat NAMES ITS LAYOUT
-    private FFFrame ram(final AVFrame frame, final long timeMs, final long durationMs) throws IOException {
+    private FFFrame ram(final AVFrame frame, final long timeMs, final long durationMs, final long timeUs) throws IOException {
         final int layout = frame.format();
         final FFTool.Pixels pixels = FFTool.pixels(layout);
         final Colorimetry color = this.color(frame, layout);
-        if (pixels != null) return new FFFrame(this.moved(frame), pixels.format(), pixels.bits(), color, timeMs, durationMs);
+        if (pixels != null) return new FFFrame(this.moved(frame), pixels.format(), pixels.bits(), color, timeMs, durationMs, timeUs);
         final AVPixFmtDescriptor descriptor = av_pix_fmt_desc_get(layout);
-        return this.resampler.plain(frame, color, !FFTool.isNull(descriptor) && descriptor.comp(0).depth() > 8, timeMs, durationMs);
+        return this.resampler.plain(frame, color, !FFTool.isNull(descriptor) && descriptor.comp(0).depth() > 8, timeMs, durationMs, timeUs);
     }
 
     private AVFrame moved(final AVFrame frame) throws IOException {
