@@ -147,6 +147,27 @@ public class ErrorCodeInventoryTest {
         assertEquals(List.of(), wrong, "Broken constants");
     }
 
+    @Test
+    @DisplayName("every WARN_* constant has its own value and is listed by one warnings.add(...) of the package that owns its range")
+    void everyWarningIsListed() {
+        final Map<Integer, String> values = new TreeMap<>();
+        final List<String> wrong = new ArrayList<>();
+        final Matcher declaration = Pattern.compile("\\bpublic static final int (WARN_[A-Z0-9_]+) = (\\d+);").matcher(FILES.get("WaterMedia.java").code());
+        while (declaration.find()) {
+            final String name = declaration.group(1);
+            final int value = Integer.parseInt(declaration.group(2));
+            final String first = values.putIfAbsent(value, name);
+            if (first != null) wrong.add(name + " repeats the value " + value + " of " + first);
+            final Pattern site = Pattern.compile("\\bwarnings(?:\\(\\))?\\s*\\.add\\([^;]*\\b" + name + "\\b");
+            final List<String> sites = FILES.entrySet().stream().filter(entry -> site.matcher(entry.getValue().code()).find()).map(Map.Entry::getKey).toList();
+            if (sites.isEmpty()) wrong.add(name + " is never listed");
+            for (final String file: sites)
+                RANGES.forEach((path, range) -> { if (!path.isEmpty() && file.startsWith(path) && (value < range[0] || value > range[1])) wrong.add(name + " (" + value + ") is outside the range of " + file); });
+        }
+        assertFalse(values.isEmpty(), "No warning code was found: the scan is broken");
+        assertEquals(List.of(), wrong, "Broken warnings");
+    }
+
     // UTILITY
     // THE SOURCE WITH ITS COMMENTS AND THE CONTENT OF ITS STRING AND CHAR LITERALS BLANKED: SAME LENGTH, SAME LINES, SO A
     // MATCH IN IT IS REAL CODE AND ITS OFFSET POINTS AT THE SAME PLACE OF THE SOURCE

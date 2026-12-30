@@ -15,7 +15,7 @@ import org.watermedia.api.codecs.readers.JpegReader;
 import org.watermedia.api.codecs.readers.NetpbmReader;
 import org.watermedia.api.codecs.readers.PngReader;
 import org.watermedia.api.codecs.readers.WebPReader;
-import org.watermedia.api.codecs.readers.svg.SvgReader;
+import org.watermedia.api.codecs.svg.SvgReader;
 import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.binaries.WaterMediaBinaries;
@@ -499,6 +499,35 @@ public final class CodecsAPI extends WaterMedia.Module {
         if (DataTool.startsWith(b, t, WEBVTT_HEADER) || DataTool.startsWith(b, t, ASS_HEADER)) return MediaType.SUBTITLES;
 
         return MediaType.UNKNOWN;
+    }
+
+    // PUBLIC API: REGISTRY
+    /**
+     * Registers a codec by its classes, from any thread and even before WaterMedia starts; one of them may be null. FFmpeg's own
+     * implementation of a name goes first in the formats it opens.
+     *
+     * @param name    codec name, ignoring case
+     * @param kind    {@code IMAGE}, {@code VIDEO} or {@code AUDIO}
+     * @param decoder public class with a public {@code (MediaInfo.Track)} constructor, or null
+     * @param encoder public class with a public {@code (MediaInfo.Track, Encoding)} constructor, or null
+     * @throws IllegalArgumentException when the name is taken or a class lacks its constructor
+     */
+    public static void register(final String name, final MediaType kind, final Class<? extends Decoder> decoder, final Class<? extends Encoder> encoder) {
+        Registry.register(name, kind, decoder, encoder);
+    }
+
+    /**
+     * Registers a file format by its classes, from any thread and even before WaterMedia starts; one of them may be null.
+     *
+     * @param muldex  the format, with the codecs it carries
+     * @param type    what {@link #sniff(ByteBuffer)} answers for it
+     * @param magic   bytes its files start with, or empty to open it only when forced
+     * @param demuxer public class with a public {@code (ByteBuffer)} constructor, or null
+     * @param muxer   public class with a public {@code (OutputStream, Encoding)} constructor, or null
+     * @throws IllegalArgumentException when the name is taken or a class lacks its constructor
+     */
+    public static void register(final Muldex muldex, final MediaType type, final byte[] magic, final Class<? extends Demuxer> demuxer, final Class<? extends Muxer> muxer) {
+        Registry.register(muldex, type, magic, demuxer, muxer);
     }
 
     // PUBLIC API: FFMPEG

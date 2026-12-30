@@ -86,6 +86,12 @@ public final class DataTool {
         return "(wm_err:" + "0000".substring(Math.min(4, digits.length())) + digits + ") ";
     }
 
+    /** Returns the {@code (wm_warn:0000) } prefix of a warning, its code padded to four digits. */
+    public static String warnCode(final int code) {
+        final String digits = Integer.toString(code);
+        return "(wm_warn:" + "0000".substring(Math.min(4, digits.length())) + digits + ") ";
+    }
+
     /** Converts a configuration value in megabytes (MiB) to bytes. */
     public static long megabytes(final long megabytes) {
         return megabytes << 20;

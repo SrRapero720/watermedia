@@ -64,6 +64,8 @@ public final class LogUploader {
     private static final String USER_MASK = "$1********";
     // A CODE OF DataTool.errCode INSIDE A LOG LINE OR AN EXCEPTION MESSAGE
     private static final Pattern ERROR_CODE = Pattern.compile("\\bwm_err:(\\d{4})\\b");
+    // A CODE OF DataTool.warnCode
+    private static final Pattern WARN_CODE = Pattern.compile("\\bwm_warn:(\\d{4})\\b");
 
     public volatile boolean visible;
     public volatile boolean working;
@@ -87,6 +89,8 @@ public final class LogUploader {
     private final Runnable repaint;
     // THE SORTED wm_err CODES FOUND IN THE FILES READ FOR THE UPLOAD
     final Set<String> codes = new ConcurrentSkipListSet<>();
+    // THE SORTED wm_warn CODES FOUND IN THEM
+    final Set<String> warnCodes = new ConcurrentSkipListSet<>();
 
     LogUploader(final Runnable repaint) {
         this.repaint = repaint;
@@ -131,6 +135,7 @@ public final class LogUploader {
             this.stage = 1;
             this.files.clear();
             this.codes.clear();
+            this.warnCodes.clear();
             this.visible = true;
             this.working = true;
             ThreadTool.thread("LogUploader-Scan", () -> this.scan(AppEnvironment.CURRENT.home()));
@@ -202,6 +207,8 @@ public final class LogUploader {
             final String content = maskUser(DataTool.redact(sb.toString()), HOME_PATH);
             final Matcher found = ERROR_CODE.matcher(content);
             while (found.find()) this.codes.add(found.group(1));
+            final Matcher warned = WARN_CODE.matcher(content);
+            while (warned.find()) this.warnCodes.add(warned.group(1));
             return content;
         } catch (final Exception e) {
             entry.state = "READ ERROR";
@@ -214,7 +221,7 @@ public final class LogUploader {
 
     // ISSUE BODY IN GITHUB MARKDOWN: THE DESCRIPTION WHEN THERE IS ONE, THEN THE ALERTS, THE SUSPECTED MODS, THE ERROR
     // CODES, THE FILE LINKS AND THE SYSTEM FACTS, WITH THE USER NAME OF EVERY PATH MASKED
-    static String body(final String description, final SystemInfo info, final List<String> jars, final List<FileEntry> files, final Set<String> codes) {
+    static String body(final String description, final SystemInfo info, final List<String> jars, final List<FileEntry> files, final Set<String> codes, final Set<String> warnCodes) {
         final StringBuilder sb = new StringBuilder();
         final String text = description.strip();
         if (!text.isEmpty()) sb.append(text).append("\n\n");
@@ -231,6 +238,9 @@ public final class LogUploader {
 
         sb.append("\n## Error codes\n");
         sb.append(codes.isEmpty() ? "- None detected\n" : "- `wm_err:" + String.join("`, `wm_err:", codes) + "`\n");
+
+        sb.append("\n## Warning codes\n");
+        sb.append(warnCodes.isEmpty() ? "- None detected\n" : "- `wm_warn:" + String.join("`, `wm_warn:", warnCodes) + "`\n");
 
         sb.append("\n## Files\n");
         for (final FileEntry entry: files) sb.append("- ").append(entry.label).append(": ").append(entry.uploaded ? entry.url : "N/A").append('\n');
@@ -372,7 +382,7 @@ public final class LogUploader {
         boolean browsing = false;
         try {
             final String title = this.title.strip();
-            final String body = body(this.description, this.info, this.jars, this.files, this.codes);
+            final String body = body(this.description, this.info, this.jars, this.files, this.codes, this.warnCodes);
             final String url = issueUrl(title, body);
             final String note = issueUrl(title, PASTE_NOTE);
             // THE FULL REPORT GOES TO THE CLIPBOARD FIRST; WITHOUT IT ONLY A LINK THAT CARRIES THE REPORT IS WORTH OPENING

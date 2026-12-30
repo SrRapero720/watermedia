@@ -1088,6 +1088,123 @@ public final class WaterMedia {
     // Lookahead 5290-5299
     public static final int ERR_LOOKAHEAD_CLOSED = 5290;
     public static final int ERR_LOOKAHEAD_CANCELLED = 5291;
+    // Codec 5300-5309
+    public static final int ERR_CODEC_NULL_TRACK = 5300;
+    // Decoder 5310-5319
+    public static final int ERR_DECODER_NO_PICTURE = 5310;
+    public static final int ERR_DECODER_NO_SOUND = 5311;
+    // Encoder 5320-5329
+    public static final int ERR_ENCODER_NO_PICTURE = 5320;
+    public static final int ERR_ENCODER_NO_SOUND = 5321;
+    public static final int ERR_ENCODER_TIME = 5322;
+    // Packet 5330-5339
+    public static final int ERR_PACKET_NULL = 5330;
+    // Frame 5340-5349
+    public static final int ERR_FRAME_NULL = 5340;
+    public static final int ERR_FRAME_DIMENSIONS = 5341;
+    public static final int ERR_FRAME_BITS = 5342;
+    public static final int ERR_FRAME_SHORT = 5343;
+    // Samples 5350-5359
+    public static final int ERR_SAMPLES_NULL = 5350;
+    public static final int ERR_SAMPLES_CHANNELS = 5351;
+    public static final int ERR_SAMPLES_RATE = 5352;
+    public static final int ERR_SAMPLES_SPLIT = 5353;
+    // ImageData 5360-5369
+    public static final int ERR_IMAGE_NO_FRAMES = 5360;
+    public static final int ERR_IMAGE_MIXED = 5361;
+    public static final int ERR_IMAGE_TIMING = 5362;
+    public static final int ERR_IMAGE_OF_EMPTY = 5363;
+    // MediaInfo 5370-5379
+    public static final int ERR_MEDIAINFO_NULL = 5370;
+    public static final int ERR_TRACK_CODEC = 5371;
+    public static final int ERR_TRACK_KIND = 5372;
+    // MediaMetadata 5380-5389
+    public static final int ERR_MEDIAMETADATA_READ_ONLY = 5380;
+    // Encoding 5390-5399
+    public static final int ERR_ENCODING_QUALITY = 5390;
+    public static final int ERR_ENCODING_BITRATE = 5391;
+    public static final int ERR_ENCODING_FPS = 5392;
+    public static final int ERR_ENCODING_REPEAT = 5393;
+    public static final int ERR_ENCODING_EFFORT = 5394;
+    public static final int ERR_ENCODING_SET_QUALITY = 5395;
+    // Muldex 5400-5409
+    public static final int ERR_MULDEX_NAME = 5400;
+    // Registry 5410-5439
+    public static final int ERR_REGISTRY_CODEC_NAME = 5410;
+    public static final int ERR_REGISTRY_CODEC_UNKNOWN = 5411;
+    public static final int ERR_REGISTRY_CODEC_KIND = 5412;
+    public static final int ERR_REGISTRY_CODEC_EMPTY = 5413;
+    public static final int ERR_REGISTRY_CODEC_HOUSE = 5414;
+    public static final int ERR_REGISTRY_CODEC_OTHER_KIND = 5415;
+    public static final int ERR_REGISTRY_CODEC_TAKEN = 5416;
+    public static final int ERR_REGISTRY_FORMAT_NULL = 5417;
+    public static final int ERR_REGISTRY_FORMAT_EMPTY = 5418;
+    public static final int ERR_REGISTRY_FORMAT_TAKEN = 5419;
+    public static final int ERR_REGISTRY_CREATE = 5420;
+    public static final int ERR_REGISTRY_INSTANTIATE = 5421;
+    public static final int ERR_REGISTRY_NO_DECODER = 5422;
+    public static final int ERR_REGISTRY_NO_ENCODER = 5423;
+    public static final int ERR_REGISTRY_CONSTRUCTOR = 5424;
+    // CanvasDecoder 5440-5449
+    public static final int ERR_CANVAS_SHORT = 5440;
+    // Resampler 5450-5469
+    public static final int ERR_RESAMPLER_LAYOUT = 5450;
+    public static final int ERR_RESAMPLER_FORMAT = 5451;
+    public static final int ERR_RESAMPLER_SIZE = 5452;
+    public static final int ERR_RESAMPLER_SOUND = 5453;
+    public static final int ERR_RESAMPLER_CLOSED = 5454;
+    public static final int ERR_RESAMPLER_NO_PICTURE = 5455;
+    public static final int ERR_RESAMPLER_SHORT = 5456;
+    public static final int ERR_RESAMPLER_NO_FFMPEG = 5457;
+    public static final int ERR_RESAMPLER_SOUND_CLOSED = 5458;
+    public static final int ERR_RESAMPLER_NO_SOUND = 5459;
+    public static final int ERR_RESAMPLER_SOUND_NO_FFMPEG = 5460;
+    // Demuxer 5470-5499
+    public static final int ERR_DEMUXER_SELECT_LATE = 5470;
+    public static final int ERR_DEMUXER_SELECT_FOREIGN = 5471;
+    public static final int ERR_DEMUXER_MIXED_PACKET = 5472;
+    public static final int ERR_DEMUXER_NULL_BUFFER = 5473;
+    public static final int ERR_DEMUXER_NULL_FRAME = 5474;
+    public static final int ERR_DEMUXER_NULL_TRACK = 5475;
+    public static final int ERR_DEMUXER_NULL_RESAMPLER = 5476;
+    public static final int ERR_DEMUXER_RESAMPLE_LATE = 5477;
+    public static final int ERR_DEMUXER_CLOSED = 5478;
+    public static final int ERR_DEMUXER_MIXED_DECODE = 5479;
+    public static final int ERR_DEMUXER_SHORT_BUFFER = 5480;
+    // Muxer 5500-5549
+    public static final int ERR_MUXER_NULL_FORMAT = 5500;
+    public static final int ERR_MUXER_SIZE = 5501;
+    public static final int ERR_MUXER_FPS = 5502;
+    public static final int ERR_MUXER_DEPTH = 5503;
+    public static final int ERR_MUXER_SOUND = 5504;
+    public static final int ERR_MUXER_NULL_TRACK = 5505;
+    public static final int ERR_MUXER_COPY = 5506;
+    public static final int ERR_MUXER_COPY_ENCODER = 5507;
+    public static final int ERR_MUXER_NULL_FRAME = 5508;
+    public static final int ERR_MUXER_NULL_SAMPLES = 5509;
+    public static final int ERR_MUXER_NULL_PACKET = 5510;
+    public static final int ERR_MUXER_EMPTY = 5511;
+    public static final int ERR_MUXER_CLOSED = 5512;
+    public static final int ERR_MUXER_FAILED = 5513;
+    public static final int ERR_MUXER_LATE_TRACK = 5514;
+    public static final int ERR_MUXER_SECOND_TRACK = 5515;
+    public static final int ERR_MUXER_CODEC = 5516;
+    public static final int ERR_MUXER_NO_ENCODER = 5517;
+    public static final int ERR_MUXER_UNDECLARED = 5518;
+    public static final int ERR_MUXER_FOREIGN_TRACK = 5519;
+    public static final int ERR_MUXER_MIXED = 5520;
+    // DdsReader 5550-5569
+    // PNG DEMUXER AND DECODER 5600-5699
+    // NETPBM DEMUXER AND DECODER 5700-5739
+    // SVG DEMUXER AND DECODER 5740-5759
+    // GIF DEMUXER AND DECODER 5760-5809
+    // WEBP DEMUXER AND DECODER 5810-5869
+    // JPEG DEMUXER AND DECODER 5870-5969
+    // FFSource 6000-6029
+    // FFDemuxer 6030-6079
+    // FFDecoder 6080-6139
+    // FFResampler 6140-6169
+    // FFTrack AND FFPacket 6170-6189
 
     // BOOTSTRAP AND APP 8000-8999
     // AppBootstrap 8000-8019
@@ -1167,6 +1284,13 @@ public final class WaterMedia {
     public static final int ERR_APP_SETTINGSSCREEN_SAVE = 8200;
     // MediaDownloader 8210-8219
     public static final int ERR_APP_DOWNLOAD_RUN = 8210;
+
+    // WARNING CODES: WHAT DID NOT STOP THE WORK BUT THE USER MAY WANT TO KNOW, LISTED BY warnings() AND PRINTED BY DataTool.warnCode AS
+    // (wm_warn:0000). THEY ARE NUMBERED APART FROM THE ERRORS, BY THE SAME RANGES
+    // CODECS 4000-7999
+    public static final int WARN_MUXER_ODD_SIZE = 4000;
+    public static final int WARN_MUXER_DEPTH = 4001;
+    public static final int WARN_DEMUXER_DROPPED = 4010;
 
     // ENVIRONMENT: WRITTEN ONCE BY start() BEFORE THE VOLATILE started FLAG, WHICH PUBLISHES THEM;
     // EVERY READER CHECKS THE FLAG FIRST, SO ANY THREAD THAT SEES IT SET SEES THEM TOO

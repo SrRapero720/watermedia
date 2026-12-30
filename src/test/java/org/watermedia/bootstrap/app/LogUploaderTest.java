@@ -266,7 +266,7 @@ public class LogUploaderTest {
         @Test
         @DisplayName("the wm_err codes of every file read are collected once and sorted, and only four-digit ones count")
         void collectsErrorCodes() throws IOException {
-            write(this.instance.resolve("logs/latest.log"), "[ERROR] (wm_err:4750) Failed to parse the JPEG stream\n[ERROR] (wm_err:0720) Failed to stop\nwm_err:99 wm_err:12345\n");
+            write(this.instance.resolve("logs/latest.log"), "[ERROR] (wm_err:4750) Failed to parse the JPEG stream\n[WARN] (wm_warn:4000) VP9 needs even sides\n[ERROR] (wm_err:0720) Failed to stop\nwm_err:99 wm_err:12345\n");
             write(this.instance.resolve("crash-reports/crash-1.txt"), "IllegalStateException: (wm_err:0720) Failed to stop the file server\nCaused by: (wm_err:0005) Failed to load\n");
 
             final LogUploader uploader = new LogUploader(() -> {});
@@ -276,6 +276,7 @@ public class LogUploaderTest {
             uploader.readContent(uploader.files.get(1));
 
             assertEquals(List.of("0005", "0720", "4750"), List.copyOf(uploader.codes));
+            assertEquals(Set.of("4000"), uploader.warnCodes, "warnings are collected apart");
         }
 
         @Test
@@ -329,6 +330,9 @@ public class LogUploaderTest {
                     ## Error codes
                     - `wm_err:0720`, `wm_err:4750`
 
+                    ## Warning codes
+                    - `wm_warn:4000`
+
                     ## Files
                     - Game log: https://mclo.gs/abc1234
                     - Crash report: N/A
@@ -348,7 +352,7 @@ public class LogUploaderTest {
                     - OS: Windows 10
                     - CPU: 8 threads
                     """, LogUploader.body("\n  The video freezes after a minute.\nIt never happens in windowed mode.\n\n", info,
-                    List.of("waterframes-2.1.jar", "sodium-0.5.jar", "fancymenu-forge-1.20.1.jar"), List.of(log, crash), new TreeSet<>(List.of("4750", "0720"))));
+                    List.of("waterframes-2.1.jar", "sodium-0.5.jar", "fancymenu-forge-1.20.1.jar"), List.of(log, crash), new TreeSet<>(List.of("4750", "0720")), Set.of("4000")));
         }
 
         @Test
@@ -365,6 +369,9 @@ public class LogUploaderTest {
                     ## Error codes
                     - None detected
 
+                    ## Warning codes
+                    - None detected
+
                     ## Files
                     - App log: N/A
 
@@ -374,7 +381,7 @@ public class LogUploaderTest {
 
                     ## System Properties
                     - OS: Linux
-                    """, LogUploader.body(" \n\t", info, List.of("frames.jar", "watermedia-3.0.0.jar"), List.of(new LogUploader.FileEntry("watermedia-app.log", "App log", null)), Set.of()));
+                    """, LogUploader.body(" \n\t", info, List.of("frames.jar", "watermedia-3.0.0.jar"), List.of(new LogUploader.FileEntry("watermedia-app.log", "App log", null)), Set.of(), Set.of()));
         }
 
         @Test
@@ -382,7 +389,7 @@ public class LogUploaderTest {
         void pendingFiles() {
             final LogUploader.FileEntry entry = new LogUploader.FileEntry("latest.log", "Game log", null);
             entry.url = "https://mclo.gs/old";
-            final String body = LogUploader.body("", new SystemInfo(List.of(), "", null, ""), List.of(), List.of(entry), Set.of());
+            final String body = LogUploader.body("", new SystemInfo(List.of(), "", null, ""), List.of(), List.of(entry), Set.of(), Set.of());
             assertTrue(body.contains("## Files\n- Game log: N/A\n"), body);
         }
 
@@ -390,7 +397,7 @@ public class LogUploaderTest {
         @DisplayName("the body masks the user name of the paths in the system facts and in the description")
         void masksUserPaths() {
             final SystemInfo info = new SystemInfo(List.of(), "- FFmpeg Path: C:\\Users\\Steve\\AppData\\Local\\Temp\\watermedia\n", null, "- Java Home: /Users/alex/jdk-21\n");
-            final String body = LogUploader.body("It reads D:/Users/Steve/video.mp4", info, List.of(), List.of(), Set.of());
+            final String body = LogUploader.body("It reads D:/Users/Steve/video.mp4", info, List.of(), List.of(), Set.of(), Set.of());
             assertTrue(body.startsWith("It reads D:/Users/********/video.mp4\n"), body);
             assertTrue(body.contains("- FFmpeg Path: C:\\Users\\********\\AppData\\Local\\Temp\\watermedia\n"), body);
             assertTrue(body.endsWith("- Java Home: /Users/********/jdk-21\n"), body);
