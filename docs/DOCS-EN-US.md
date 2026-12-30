@@ -14,7 +14,7 @@ Every example in this guide is an integration fragment: variables such as `rende
 
 # 🪁 VERSION SCHEMA
 > [!IMPORTANT]
-> This schema doesn't apply to experimental APIs or internal code
+> This schema doesn't apply to internal code
 
 Each number tells you what changed and whether it can break something.
 
@@ -59,7 +59,7 @@ Command-line tools, bots, converters and services that work without a window.
 2. [Platforms](#22-platforms) and [searching](#23-searching): resolve and search links with `PlatformAPI`, no startup
    needed.
 3. [Downloads](#42-downloads): `NetRequest` with bounded, verified downloads.
-4. [Decoders](#51-decoders) and [encoders](#52-encoders): pictures, animations and video files.
+4. [Reading](#51-reading) and [writing](#52-writing) media: pictures, animations, video and sound.
 5. [Headless engine](#33-choosing-engines): capture decoded frames without a graphics context.
 6. [Synchronized playback](#35-synchronized-playback): `ServerMediaPlayer` runs on servers too.
 
@@ -87,16 +87,13 @@ Read [startup](#1-startup), [public and internal packages](#12-public-and-intern
   to keep listening.
 - Boolean controls return `true` when the call took effect and `false` when it was refused; check the result instead of
   assuming.
-- Times are in milliseconds (encoder timestamps in microseconds), volume goes from 0 to 100 and speed from just above 0
-  up to 4.
-- `ImageReader.next()` reuses its buffer: copy it before the next call. The `CodecsAPI` decode, reader, sniff and
-  encoder calls are experimental: don't use them in mods; its status checks are safe.
+- Times are in milliseconds, volume goes from 0 to 100 and speed from -4 to 4 except 0.
+- Close every `Demuxer`, `Muxer`, `Transmuxer`, `Decoder` and `Packet` you take. A `Muxer` writes nothing usable until
+  `close()`; call `abort()` to drop the file.
 - Dedicated servers get `ServerMediaPlayer`, `PlatformAPI`, `NetworkAPI` uploads, the file server and the pure Java
   image codecs; players and engines throw there.
 - Refuse to use the `java.lang.reflect` API at all costs: call methods directly inside `try {} catch (Throwable t) {}`
   or a safe call wrapper. If the existing implementation uses reflection, rewrite it to direct method calls.
-- Avoid APIs marked as experimental. When you need one, write a safe implementation that withstands unexpected breaking
-  changes in patch updates.
 
 # 0. SETUP
 On Minecraft just add WATERMeDIA and _WATERMeDIA: Binaries_ as dependencies (see
@@ -290,11 +287,6 @@ Nothing blocks you from the internals, but please use the public entry points, s
 `PlatformAPI.fetch`, and don't touch what's behind them. If you contribute, `gradle javadocInventory` lists the public
 methods without docs.
 
-> [!WARNING]
-> `CodecsAPI` is experimental: `decode`, `reader`, `sniff`, `encoder` and the readers, encoders and filters around them
-> can change in any update, without following the version schema. Don't use them in your mods yet; the players
-> already use them for you. The status checks (`ffmpegLoaded()`, `ffmpegError()`, `vulkanDecode()`) are safe to use.
-
 ## 1.3 DIAGNOSTICS AND EXAMPLES
 The project loggers are `watermedia` and `watermedia_binaries`; set those names to DEBUG for diagnostics.
 
@@ -303,15 +295,17 @@ The project loggers are `watermedia` and `watermedia_binaries`; set those names 
   through the same filter.
 - A problem that repeats (a short buffer, a refused layout, a failing callback, a rejected upload) is logged only the
   first time in each engine, player, server or cache. Slow iterations are counted and reported once at the end.
-- _FFmpeg_ still writes its own logs to the error output, outside the project loggers and their secret filter.
+- _FFmpeg_ writes its own lines to the same log under the `FFmpeg` marker, through the same secret filter.
 - Every exception message and error line carries a code such as `(wm_err:0720)`. Each code is a `WaterMedia.ERR_*`
   constant that names one place in WATERMeDIA, so quote it in bug reports; the app's **Upload Logs** lists the ones
   it finds.
+- What goes wrong without stopping the work is a warning, such as `(wm_warn:4000)`, and your UI can show it: see
+  [errors and warnings](#54-errors-and-warnings).
 - `-Dwatermedia.glchecks=true` turns on OpenGL error checks when uploading frames.
 
 `src/test/java/org/watermedia/ApiGuideExample.java` has compiling examples for every engine and for synchronized
-playback (clock and follower); the image one runs in `ApiGuideExampleTest`. If you contribute, `-Prequire_natives=true`
-makes the tests fail instead of skipping when the _FFmpeg_ natives are missing.
+playback (clock and follower), and the codec ones run in `ApiGuideExampleTest`. If you contribute,
+`-Prequire_natives=true` makes the tests fail instead of skipping when the _FFmpeg_ natives are missing.
 
 # 2. MANAGING LINKS
 > [!NOTE]
@@ -348,7 +342,7 @@ List<MRL.Source> all = mrl.sources();
 
 MediaType type = video.type();                               // IMAGE, VIDEO, AUDIO...
 Metadata info = video.metadata();                            // TITLE, DESCRIPTION, AUTHOR, DURATION...
-URI thumbnail = video.thumbnail();
+URI thumbnail = video.thumbnail();                           // OPENS WITH PlayerAPI.mrl LIKE ANY LINK; null WITHOUT ONE
 URI link = video.uri(MediaQuality.HIGH);                     // THE CLOSEST QUALITY AVAILABLE
 List<Track> dubs = video.audioTracks();                      // SEPARATE AUDIO TRACKS, THE ORIGINAL FIRST
 
@@ -362,6 +356,11 @@ A `BLOCKED` link says why through `mrl.exception()`: a `MatureContentException` 
 `WhitelistException` for a site the whitelist doesn't allow, or a `BlacklistException` for a site the blacklist forbids.
 The site lists read only the link as you wrote it, before any platform or request touches it, so the servers a platform
 streams from are never checked, and `water://global` links always pass.
+
+When the platform brings no thumbnail, `thumbnail()` of a video or a song is a `water://virtual` link: opening it takes
+a frame at 10% of the video, the first one of a live video or the cover of the song, as a picture of up to 640x360. It
+ends in `ERROR` when the media has no picture. Ask the source for the link each time instead of saving it, because it
+only opens while its MRL is loaded or its picture is in the cache. Without _FFmpeg_ it's null.
 
 ## 2.2 PLATFORMS
 Links from these platforms resolve out of the box:
@@ -424,7 +423,8 @@ PlayerAPI.mrl("water://remote/xyz12345");                    // A FILE ON YOUR F
 PlayerAPI.mrl("water://global/abcd6789");                    // A FILE ON OUR GLOBAL SERVER
 ```
 
-Remote and global links carry the file ID the server gave, not a folder path.
+Remote and global links carry the file ID the server gave, not a folder path. `water://virtual` links are the thumbnails
+WATERMeDIA takes by itself (see [resolving links](#21-resolving-links)): you get them from a source, never write them.
 
 ## 2.5 HTTPS TRUST AND CREDENTIALS
 HTTPS works out of the box with the certificates Java already trusts, and that check never turns off.
@@ -446,7 +446,7 @@ java -Djavax.net.ssl.trustStore=my-truststore.jks -Djavax.net.ssl.trustStorePass
 
 # 3. PLAYING MEDIA
 > [!NOTE]
-> Configurable: `player.defaultQuality`, `player.cacheBudget`, `player.watertx.cache` and
+> Configurable: `player.defaultQuality`, `player.cacheBudget`, `player.watertx.cache`, `player.watertx.cacheCodec` and
 > `player.watertx.texturesBudget`. See their comments in `config/watermedia.toml`.
 
 ## 3.1 CREATING AND CONTROLLING A PLAYER
@@ -499,7 +499,7 @@ boolean stepped = player.nextFrame();             // ONLY WHILE PAUSED AND NOT F
 boolean steppedBack = player.previousFrame();     // ONLY WHILE PAUSED AND NOT FOLLOWING A CLOCK
 
 // PLAYBACK OPTIONS
-boolean speedChanged = player.speed(1.25f);       // (0, 4]; false ON LIVE STREAMS, JAVA SOUND OR A RATE THE AUDIO ENGINE REFUSES
+boolean speedChanged = player.speed(1.25f);       // -4 TO 4 EXCEPT 0; false ON LIVE STREAMS, JAVA SOUND OR A RATE THE AUDIO ENGINE REFUSES
 boolean repeatChanged = player.repeat(true);      // false ONLY AFTER release()
 boolean trackChanged = player.audioTrack(track);  // SEE AUDIO TRACKS AND LANGUAGES
 boolean placed = player.spatialAudio(position);   // SEE SPATIAL AUDIO; false WITHOUT A SPATIAL OPENAL ENGINE
@@ -527,6 +527,7 @@ long duration = player.duration();                // 0 WHEN UNKNOWN OR LIVE
 int buffered = player.buffered();                 // 0 TO 100: REAL PROGRESS WHILE A VIDEO LOADS OR BUFFERS; IMAGES AND CLOCKS REPORT 100 OR 0
 float fps = player.fps();                         // 0 UNTIL KNOWN
 Throwable failure = player.exception();           // WHY IT LANDED IN ERROR
+List<Warning> warnings = player.warnings();       // WHAT WENT WRONG WITHOUT STOPPING IT; EACH START EMPTIES IT
 int width = player.width();                       // UPLOADED SIZE; sourceWidth() AND sourceHeight() GIVE THE NATIVE ONE
 int height = player.height();
 
@@ -537,8 +538,12 @@ long texture = player.texture();                  // OPENGL TEXTURE NAME OR VULK
 player.release();                                 // IDEMPOTENT, LEAVES status() AT STOPPED; NEVER FROM A LISTENER OR PLAYBACK THREAD
 ```
 
-Call `speed(...)` with the audio context current: the clock only takes a rate the audio engine accepted. The built-in
-graphics engines don't accept compressed BC textures yet.
+Call `speed(...)` with the audio context current: the player only takes a rate the audio engine accepted.
+
+A DDS texture (BC1, BC3 or BC7) goes to the GPU as it is on OpenGL and Vulkan, when the GPU can read it; on Vulkan
+`VKContext.textureCompressionBC()` says whether you enabled it on your device. AWT and JavaFX don't show it. With
+Binaries installed, animations are kept in the cache that way after the first time, so they open without decoding and
+take at least 4 times less VRAM.
 
 ```java
 final MediaPlayer.StatusListener playlist = new MediaPlayer.StatusListener() {
@@ -572,6 +577,18 @@ player.onStatus(playlist); // ADDING IT TWICE KEEPS IT ONCE
 `Status.allows(next)` tells whether a pause, resume, buffering, end, stop or failure can move straight to `next`.
 Starting, seeking and restarting follow their own rules: `LOADING` ends when the pipeline opens (or on a stop or
 failure), a seek on `ENDED` or `STOPPED` restarts, and `STOPPED` has no direct move.
+
+### Playing backwards
+```java
+player.speed(-1.0f);                                         // SPEEDS FROM -4 UP TO 4, EXCEPT 0
+```
+
+- The media must seek (`canSeek()`), so live streams never play backwards. A negative speed set before the source opens
+  is checked then, and goes back to 1 with a warning when it can't.
+- The sound plays backwards too. Java Sound can't change its speed, so it refuses.
+- `start()` begins at the end. At the beginning the player lands in `ENDED`, or jumps to the end with `repeat(true)`.
+  Without a known duration there's no end to start from, so `start()` is refused.
+- When the machine can't keep up, frames are dropped and the time goes on.
 
 ## 3.2 AUDIO TRACKS AND LANGUAGES
 Dubbed videos and files with several audio streams play their original audio (or the file's default) unless you ask
@@ -841,11 +858,38 @@ position with `syncTime(ms)` after `start()`, which starts from zero. Without a 
 (`canSeek()` is false). `release()` freezes the position and leaves it `STOPPED`: send that last snapshot before
 dropping it, or the clients keep the previous one. Release each player when its session ends.
 
+In a synchronized session, clients older than 3.0.5 reject a snapshot with a negative speed or one above 4.
+
 ### Snapshot format
 `MediaPlayer.PlayerState` is a fixed 27-byte big-endian record (version, revision, status, time, duration, speed,
 flags). `PlayerState.read(ByteBuffer)` reads only those bytes, whatever the buffer's order, and leaves the rest for
 your transport; when it rejects a snapshot, the buffer position doesn't move. Check yourself who sent each snapshot:
 the library identifies no one.
+
+## 3.6 THE PLAYER CLOCK
+Every player runs on its own `DefaultClock`: the system clock corrected by the sound. When the time is yours, such as
+the timeline of an editor, hand it over and the player follows it:
+
+```java
+player.clock(new SimpleClock(timeline::timeMs, timeline::speed)); // MILLISECONDS AND SPEED OF YOUR TIMELINE; SPEED 0 HOLDS THE PLAYER
+player.clock(null);                                          // BACK TO ITS OWN DefaultClock
+```
+
+- A speed of 0 is a pause, a negative one plays backwards and a difference past `tolerance(ms)` is a seek. The sound
+  keeps up with the clock instead of driving it.
+- With `repeat(true)` your time wraps around the media. Outside of it the last picture stays until your time comes back,
+  so the player never ends by itself.
+- `seek`, `pause` and `speed` also need the clock to accept them, and `SimpleClock` refuses because it only reads.
+  Extend `MasterClock` and override `seek`, `pause` and `speed` to take those orders. Your clock can run past 4 or -4,
+  without sound.
+- A media that can't seek, such as a live one, only takes the pause from it.
+- The player reads the clock from any thread, the render one included: answer fast. If it throws, the player goes on
+  from the last good answer and leaves a warning.
+- `clock(...)` returns false when nothing changed, on a `ServerMediaPlayer`, on a released player and while the player
+  follows a session. The other way around, `sync(...)` throws `IllegalStateException` on a clock of yours.
+
+To export a video frame by frame you don't need a player: `seek(ms)` a `Demuxer` and take one `frame()` (see
+[reading](#51-reading)).
 
 # 4. UPLOADING AND DOWNLOADING FILES
 > [!WARNING]
@@ -909,105 +953,192 @@ try (NetRequest request = new NetRequest("https://example.com/pack.zip").httpsOn
   it's JSON (null for any other type); check `statusCode()`.
 
 # 5. CODECS
-> [!WARNING]
-> Experimental: `decode`, `reader`, `sniff` and `encoder` can change in any update, so don't use them in your mods yet
-> (see [public and internal packages](#12-public-and-internal-packages)).
-
 > [!NOTE]
-> Configurable: `codecs.maxImageSourceSize`, `codecs.png.failOnCorruptedData`, `codecs.png.useBKGDChunk`,
-> `codecs.svg.maxSize` and `codecs.vp8.brokenTokens`. See their comments in `config/watermedia.toml`.
+> Configurable: `codecs.maxImageSourceSize`, `codecs.maxRegisteredSourceSize`, `codecs.png.failOnCorruptedData`,
+> `codecs.png.useBKGDChunk`, `codecs.svg.maxSize` and `codecs.vp8.brokenTokens`. See their comments in
+> `config/watermedia.toml`.
 
-`CodecsAPI` hands out a decoder (`ImageReader`) and an encoder (`Encoder`). Images use our pure-Java codecs, with no
-startup or _FFmpeg_; video goes through _FFmpeg_.
+`CodecsAPI` reads, writes and converts media without a player. Pictures use our pure-Java codecs, with no startup or
+_FFmpeg_; video and sound go through _FFmpeg_, so check `CodecsAPI.ffmpegLoaded()` first.
 
-## 5.1 DECODERS
-### Static images
-PNG, JPEG, WebP, SVG and Netpbm.
+| Format | Reads | Writes | Runs on |
+| --- | --- | --- | --- |
+| PNG, APNG, GIF | ✅ | ✅ | Java |
+| JPEG, WebP, SVG, Netpbm | ✅ | ⛔ | Java |
+| DDS (BC1, BC3, BC7) | ✅ | ✅ | Java; writing needs Binaries |
+| MP4, MOV, MKV, WebM | ✅ | ✅ | _FFmpeg_ |
+| Ogg, MP3, M4A (sound only) | ✅ | ✅ | _FFmpeg_ |
+| AVI, FLV, MPEG-TS and the rest _FFmpeg_ knows | ✅ | ⛔ | _FFmpeg_ |
 
+A `Muldex` is a file format, such as `Muldex.MP4`, and a codec is just a name, such as `Codec.H264`. `codecs()` lists
+what a format carries, while `decoders()` and `encoders()` list only what this install can read and write in it.
+
+## 5.1 READING
+### Pictures and animations
 ```java
-ImageData image = CodecsAPI.decode(bytes);                   // A byte[], A ByteBuffer OR AN InputStream
-ByteBuffer pixels = image.frames()[0];                       // TIGHTLY PACKED; JPEG AND WEBP COME ROTATED TO THEIR EXIF ORIENTATION
+ImageData image = CodecsAPI.decode(bytes);                   // A byte[], A ByteBuffer, AN InputStream OR A Path
+Frame first = image.frames().get(0);                         // A STILL PICTURE HAS ONLY THIS ONE
+ByteBuffer pixels = first.pixels();                          // TIGHTLY PACKED; JPEG AND WEBP COME ROTATED TO THEIR EXIF ORIENTATION
+long delayMs = first.durationMs();                           // HOW LONG IT STAYS ON SCREEN
 PixelFormat format = image.format();                         // BGRA (GRAY FOR GRAYSCALE JPEGS)
-int width = image.width();
-int height = image.height();
+boolean forever = image.repeat() == ImageData.REPEAT_FOREVER;
 
 ImageData rgba = CodecsAPI.decode(bytes, PixelFormat.RGBA);  // ASK FOR BGRA, RGBA OR GRAY AND IT CONVERTS
 ```
 
-### Animated images
-GIF, APNG and animated WebP. A reader walks the frames one by one instead of holding them all in memory.
+- `decode` holds every frame in memory, up to 512 MiB. For a long animation walk a `Demuxer`, below.
+- A DDS gives its compressed blocks for the GPU, so it can't be converted.
+- Some formats `sniff` recognizes as images (BMP, TIFF, AVIF...) have no decoder yet.
+
+### Video and sound
+```java
+MediaType type = CodecsAPI.sniff(path);                      // IMAGE, VIDEO, AUDIO... FROM THE FIRST BYTES
+MediaInfo info = CodecsAPI.probe(path);                      // FORMAT, LENGTH, TRACKS AND METADATA, WITHOUT DECODING
+MediaInfo.Track video = info.video();                        // THE MAIN PICTURE, OR null; info.audio() IS THE MAIN SOUND
+String codec = video.codec();                                // "H264"; ALSO width(), height(), fps(), language()...
+String title = info.metadata().title();                      // null WHEN THE FILE HAS NONE
+```
 
 ```java
-try (ImageReader reader = CodecsAPI.reader(buffer)) {        // DON'T CHANGE buffer UNTIL THE READER CLOSES
-    int frames = reader.frameCount();
-    boolean forever = reader.repeat() == ImageData.REPEAT_FOREVER;
-    reader.addFilter(new DownscaleFilter(0.5f));             // OPTIONAL: SHRINKS EVERY FRAME, NEVER ENLARGES
+try (Demuxer demuxer = CodecsAPI.demuxer(Path.of("clip.mp4"))) {
+    demuxer.resample(Resampler.frames(PixelFormat.BGRA, 640, 360)); // OPTIONAL, BEFORE THE FIRST READ
+    demuxer.seek(30_000);                                    // false WHEN THE SOURCE CAN'T
+    for (Frame frame; (frame = demuxer.frame()) != null; ) draw(frame); // null ONLY AT THE REAL END
+}
 
-    while (reader.hasNext()) {
-        ByteBuffer frame = reader.next();                    // REUSED ON THE NEXT CALL: COPY IT TO KEEP IT
-        long delayMs = reader.delay();                       // HOW LONG THIS FRAME STAYS ON SCREEN
-    }
-    boolean rewound = reader.reset();                        // BACK TO THE FIRST FRAME; false WHEN IT CAN'T
-    ImageData all = reader.readAll();                        // OR EVERY FRAME LEFT AT ONCE, AS COPIES
+try (Demuxer demuxer = CodecsAPI.demuxer(stream)) {          // CLOSES THE STREAM TOO
+    demuxer.resample(Resampler.samples(SampleType.S16, 48_000, 2));
+    for (Samples samples; (samples = demuxer.samples()) != null; ) play(samples);
 }
 ```
 
-### Any image
-```java
-MediaType type = CodecsAPI.sniff(buffer);                    // IMAGE, VIDEO, AUDIO... FROM THE FIRST BYTES
-ImageMetadata info = reader.metadata();                      // ON AN OPEN READER: title(), authors()... AND value(CodecsAPI.METAKEY_EXIF)
+- Without `resample(...)` pictures come in the size and layout of the codec, usually YUV. `Resampler.frames(format)`
+  changes only the layout, and with a size it stretches to exactly that size.
+- After `seek(ms)`, `frame()` and `samples()` resume exactly there.
+- Every frame and block is yours to keep. `frame(buffer)` writes into your own buffer, and `frame(old)` over a frame you
+  no longer need, touching only what changed when it can.
+- Reading pictures and sound from the same `Demuxer`? Take turns: what waits for its turn is held up to 32 MiB, and then
+  the oldest is dropped with a warning.
+- `info().tracks()` lists every track. A cover is one with `cover()`, and `video()` never returns it.
+- Don't change a `ByteBuffer` or a `byte[]` until its `Demuxer` closes: it's shared, not copied. A stream only goes
+  forward, so formats that need to go back ask for a buffer or a `Path`.
 
+### On your own threads
+`frame()` and `samples()` do everything on the thread that calls them. With a thread per track, use the packets:
+
+```java
+Demuxer demuxer = CodecsAPI.demuxer(source);
+Decoder decoder = demuxer.decoder(demuxer.info().video());
+
+// DEMUX THREAD
+for (Packet packet; (packet = demuxer.packet()) != null; ) queues[packet.track().index()].put(packet);
+
+// VIDEO THREAD
+decoder.packet(queue.take());                                // CLOSES THE PACKET; null AT THE END GIVES WHAT THE CODEC HOLDS
+for (IFrame frame; (frame = decoder.frame()) != null; ) draw(frame.download());
+```
+
+- Whoever takes a `Packet` closes it. `decoder.packet(...)` and `muxer.packet(...)` do it for you.
+- `demuxer.select(tracks)` picks what `packet()` returns, before the first read: by default, the main video and sound.
+- After `demuxer.seek(ms)` the packets start at the keyframe before it: call `decoder.flush()` and skip what comes
+  early.
+- A `Decoder` outlives its `Demuxer`, and you close it. Never mix `packet()` with `frame()` or `samples()`.
+- Use each object from one thread at a time. `close()` may come from any other and cuts the read in progress.
+
+## 5.2 WRITING
+```java
+CodecsAPI.encode(Muldex.PNG, Path.of("logo.png"), Frame.of(pixels, 512, 512, PixelFormat.RGBA)); // ONE PICTURE
+CodecsAPI.encode(Muldex.GIF, Path.of("clip.gif"), image);    // EVERY FRAME OF AN ImageData, WITH ITS DELAYS AND REPEATS
+
+try (Muxer muxer = CodecsAPI.muxer(Muldex.WEBM, Path.of("clip.webm"))) {
+    muxer.video(1280, 720, 60, Codec.AV1, Codec.VP9, Codec.VP8); // THE FIRST ONE THIS INSTALL ENCODES
+    muxer.audio(48_000, 2);                                  // WITHOUT NAMES THE FORMAT CHOOSES
+    muxer.frame(Frame.of(pixels, 1280, 720, PixelFormat.BGRA)); // WITHOUT A TIME, FRAME N GOES AT N / 60
+    muxer.samples(Samples.of(pcm, SampleType.S16, 48_000, 2)); // INTERLEAVED, 48 kHz AND 2 CHANNELS
+}                                                            // close() FINISHES THE FILE, WHICH REPLACES THE OLD ONE ONLY NOW
+```
+
+- Declare each track before writing, at most one of video and one of sound; every format of _FFmpeg_ takes sound alone.
+  A codec the format doesn't carry throws `IllegalArgumentException`, and `UnsupportedFormatException` when this install
+  encodes none of the ones you named.
+- Pictures of another size or layout and sound of another rate are converted for you. Frames with a time keep it, so the
+  rate can vary; times only go up.
+- If your code fails halfway, call `abort()`: `close()` would finish the file with what it has. Closing without having
+  written anything throws `IllegalStateException`, and no file is left.
+- You can write to an `OutputStream` too, and the muxer closes it.
+
+### Settings
+```java
+Encoding small = Encoding.DEFAULT.bitrate(2_000_000).effort(Encoding.Effort.SLOW).hardware(true);
+Muxer muxer = CodecsAPI.muxer(Muldex.MP4, small, Path.of("clip.mp4"));
+```
+
+`Encoding` never changes: each call returns another one. `quality(0..100)` and `bitrate(bps)` exclude each other and the
+last one wins; it also sets `audioBitrate`, `fps` (the most a re-encode keeps), `effort` (slower gives more quality at
+the same size), `hardware` (tries the GPU first), `lossless`, `alpha`, `repeat` and `metadata`. An encoder that can't do
+`lossless` or `alpha` refuses.
+
+### Changing the format
+```java
+try (Transmuxer transmuxer = CodecsAPI.transmuxer(Path.of("in.mkv"), Muldex.MP4, Path.of("out.mp4"))) {
+    transmuxer.video(Codec.H264, Codec.HEVC);                // OPTIONAL: ANY OTHER CODEC IS ENCODED INTO THE FIRST AVAILABLE
+    boolean written = transmuxer.run();                      // BLOCKS; false AFTER abort(), WHICH LEAVES NO FILE
+}
+```
+
+- A track the new format carries is copied without losing quality, and the rest is encoded again. Setting `quality`,
+  `bitrate` or `lossless` always encodes the video again, and `audioBitrate` the sound. MKV copies almost anything.
+- Between pictures and video (a GIF to MP4, for example) everything is encoded again.
+- `run()` works once, on your thread. `progress()` (0 to 1), `encoder()` and `abort()` are safe from any other.
+
+## 5.3 YOUR OWN CODECS AND FORMATS
+```java
+Muldex clip = new Muldex("CLIP", "MYCODEC", Codec.OPUS);     // A NAME AND THE CODECS IT CARRIES
+CodecsAPI.register("MYCODEC", MediaType.VIDEO, MyDecoder.class, MyEncoder.class);
+CodecsAPI.register(clip, MediaType.VIDEO, "CLP1".getBytes(StandardCharsets.US_ASCII), ClipDemuxer.class, ClipMuxer.class);
+```
+
+- Register them at any time, even before WATERMeDIA starts, with null for the half you don't have. A repeated name
+  throws `IllegalArgumentException`.
+- The classes are public, with a public constructor: `(MediaInfo.Track)` on a `Decoder`, `(MediaInfo.Track, Encoding)`
+  on an `Encoder`, `(ByteBuffer)` on a `Demuxer` and `(OutputStream, Encoding)` on a `Muxer`.
+- A `Demuxer` overrides `info()`, `read()` and `move(ms)`; a `Muxer` overrides `write(...)`, `finish()` and `discard()`.
+  The rest (decoding, seeking to the exact frame, tracks, warnings) comes done.
+- `sniff` answers your `MediaType`, and players open your format too, even without _FFmpeg_. They read it whole into
+  memory, up to `codecs.maxRegisteredSourceSize` for video and sound and `codecs.maxImageSourceSize` for images.
+- With an empty signature it only opens when you ask for it: `CodecsAPI.demuxer(clip, source)`.
+
+## 5.4 ERRORS AND WARNINGS
+```java
 try {
     ImageData image = CodecsAPI.decode(bytes);
 } catch (UnsupportedFormatException unsupported) {
-    // A VALID FILE USING A FEATURE THE DECODER LACKS: FALL BACK TO ANOTHER DECODER
+    // A VALID FILE THIS INSTALL CAN'T READ: FALL BACK TO ANOTHER DECODER
 } catch (CodecException broken) {
     // A BROKEN OR OVERSIZED FILE
 }
-```
 
-Some formats `sniff` recognizes as images (BMP, TIFF, AVIF...) have no decoder yet. For your own engines,
-`new BcReader(buffer)` reads the compressed BC1, BC3 and BC7 blocks of a DDS texture; the built-in engines don't draw
-them yet.
-
-### Video
-Video and audio decode inside the players: create one with `PlayerAPI.player` (see [playing media](#3-playing-media)).
-
-## 5.2 ENCODERS
-```java
-Set<VideoCodec> videoCodecs = Container.MP4.video();         // WHAT EACH CONTAINER ACCEPTS; A TRACK THAT
-Set<AudioCodec> audioCodecs = Container.MP4.audio();         // DOESN'T FIT IS REFUSED BEFORE THE FILE IS TOUCHED
-```
-
-Every encoder takes one frame per call, in the `Encoder.Video` format, with timestamps in microseconds that keep
-increasing; each frame lasts until the next one. Feed each encoder from a single thread.
-
-### Static and animated images
-PNG (written as APNG when it gets more than one frame) and GIF, without _FFmpeg_. They take RGBA, BGRA, RGB or GRAY
-frames.
-
-```java
-// STATIC: ONE FRAME AND NO AUDIO TRACK
-Encoder.Video png = new Encoder.Video(VideoCodec.PNG, 512, 512, PixelFormat.RGBA, 1);
-try (Encoder encoder = CodecsAPI.encoder(Container.PNG, Path.of("logo.png"), png, null)) {
-    encoder.video(pixels, 0);
-}
-
-// ANIMATED: MORE FRAMES; THE FULL CONSTRUCTOR ADDS QUALITY (0 TO 100, 50 BY DEFAULT) AND PLAYS (0 LOOPS FOREVER)
-Encoder.Video gif = new Encoder.Video(VideoCodec.GIF, 320, 240, PixelFormat.BGRA, 30, 80, 0);
-try (Encoder encoder = CodecsAPI.encoder(Container.GIF, Path.of("clip.gif"), gif, null)) {
-    for (int i = 0; i < frames.length; i++) encoder.video(frames[i], i * 33_333L);
+for (Warning warning: muxer.warnings()) switch (warning.code()) {
+    case WaterMedia.WARN_MUXER_ODD_SIZE -> show("Use even sizes to keep the video from stretching");
+    default -> show(warning.message());
 }
 ```
 
-### Video files
-MP4, MOV, MKV and WebM through _FFmpeg_, plus Ogg, MP3 and M4A for audio only. They take any raw `PixelFormat`.
+| Error | When |
+| --- | --- |
+| `UnsupportedFormatException` | Valid, but this install can't read or write it, such as a video without _FFmpeg_. |
+| `CodecException` | Broken data, or more than the memory limit. |
+| `IOException` | _FFmpeg_, the network or the disk failed. |
+| `IllegalArgumentException`, `IllegalStateException` | The call is wrong; the message says which one to use. |
 
-```java
-Encoder.Video video = new Encoder.Video(VideoCodec.H264, 1280, 720, PixelFormat.BGRA, 60); // THE FULL CONSTRUCTOR SETS QUALITY, LIKE ON IMAGES
-Encoder.Audio audio = new Encoder.Audio(AudioCodec.AAC, 48_000, 2, SampleType.S16);
-try (Encoder encoder = CodecsAPI.encoder(Container.MP4, Path.of("clip.mp4"), video, audio)) { // IOException WITHOUT FFMPEG
-    encoder.video(frame, ptsUs);                             // EXACTLY video.frameBytes() BYTES
-    encoder.audio(pcm);                                      // INTERLEAVED SAMPLES FROM TIME ZERO: PAD A LATE START WITH SILENCE
-}                                                            // close() FINISHES THE FILE, WRITTEN AS <file>.part UNTIL THEN
-```
+`warnings()` of a `Demuxer`, a `Muxer`, a `Transmuxer` and a `MediaPlayer` is a live, read-only list you can walk from
+any thread, with each code at most once:
+
+| Code | What happened |
+| --- | --- |
+| `WARN_MUXER_ODD_SIZE` | The codec needs even sizes, so the video is stretched by a pixel. |
+| `WARN_MUXER_DEPTH` | The codec can't carry the bits or the HDR of the video, so it loses them. |
+| `WARN_DEMUXER_DROPPED` | One track was read too far ahead, and part of the other was dropped. |
+| `WARN_DEMUXER_REWOUND` | The source couldn't seek, so it goes on from its start. |
+| `WARN_DECODER_DAMAGED` | Damaged parts of the media were skipped. |
+| `WARN_PLAYER_CLOCK` | Your clock failed, and the player goes on from its last answer. |

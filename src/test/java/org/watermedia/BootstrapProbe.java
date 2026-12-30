@@ -6,7 +6,7 @@ import org.apache.logging.log4j.core.LogEvent;
 import org.bytedeco.javacpp.Loader;
 import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.TLSLifecycleProbe;
-import org.watermedia.api.codecs.decoders.FFDecoder;
+import org.watermedia.api.codecs.ffmpeg.FFSource;
 import org.watermedia.api.network.NetworkAPI;
 import org.watermedia.api.player.MRL;
 import org.watermedia.api.player.PlayerAPI;
@@ -329,13 +329,13 @@ public final class BootstrapProbe {
         final AVDictionary plain = new AVDictionary();
         final AVDictionary credentials = new AVDictionary();
         try {
-            FFDecoder.inputOptions(plain, input, new HttpHeaders().set("Referer", "https://example.org/"));
+            FFSource.options(plain, input, new HttpHeaders().set("Referer", "https://example.org/"));
             for (final String name: new String[] { "Authorization", "cookie", "X-WaterMedia-Token" }) {
                 try {
-                    FFDecoder.inputOptions(credentials, input, new HttpHeaders().set("Referer", "https://example.org/").set(name, "secret"));
+                    FFSource.options(credentials, input, new HttpHeaders().set("Referer", "https://example.org/").set(name, "secret"));
                     throw new AssertionError("A stock build accepted a " + name + " header");
                 } catch (final IllegalStateException expected) {
-                    if (!expected.getMessage().startsWith("(wm_err:4582)")) throw new AssertionError("The " + name + " header was refused for another reason", expected);
+                    if (!expected.getMessage().startsWith("(wm_err:6004)")) throw new AssertionError("The " + name + " header was refused for another reason", expected);
                 }
             }
         } finally {

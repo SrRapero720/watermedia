@@ -1,12 +1,19 @@
 package org.watermedia;
 
-import org.watermedia.api.codecs.AudioCodec;
+import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.CodecsAPI;
-import org.watermedia.api.codecs.Container;
-import org.watermedia.api.codecs.DownscaleFilter;
-import org.watermedia.api.codecs.LegacyEncoder;
-import org.watermedia.api.codecs.ImageReader;
-import org.watermedia.api.codecs.VideoCodec;
+import org.watermedia.api.codecs.Decoder;
+import org.watermedia.api.codecs.Demuxer;
+import org.watermedia.api.codecs.Encoding;
+import org.watermedia.api.codecs.Frame;
+import org.watermedia.api.codecs.ImageData;
+import org.watermedia.api.codecs.MediaInfo;
+import org.watermedia.api.codecs.Muldex;
+import org.watermedia.api.codecs.Muxer;
+import org.watermedia.api.codecs.Packet;
+import org.watermedia.api.codecs.Resampler;
+import org.watermedia.api.codecs.Samples;
+import org.watermedia.api.codecs.Transmuxer;
 import org.watermedia.api.player.ALEngine;
 import org.watermedia.api.player.GFXEngine;
 import org.watermedia.api.player.MRL;
@@ -15,15 +22,22 @@ import org.watermedia.api.player.PlayerAPI;
 import org.watermedia.api.player.SFXEngine;
 import org.watermedia.api.player.SFXEngine.SpatialAudio;
 import org.watermedia.api.player.ServerMediaPlayer;
+import org.watermedia.api.player.SimpleClock;
 import org.watermedia.api.player.VKContext;
+import org.watermedia.api.util.FloatSupplier;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.SampleType;
+import org.watermedia.api.util.Warning;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /** Compiled counterparts of the public API guide's integration examples. */
@@ -120,26 +134,72 @@ public final class ApiGuideExample {
         player.sync(snapshot);
     }
 
-    public static long decode(final ByteBuffer encoded) throws IOException {
+    // A TIMELINE THE HOST OWNS DRIVES THE PLAYER, WHICH GOES BACK TO ITS OWN CLOCK WITH NULL
+    public static boolean timeline(final MediaPlayer player, final LongSupplier timeMs, final FloatSupplier speed) {
+        return player.clock(new SimpleClock(timeMs, speed));
+    }
+
+    public static MRL thumbnail(final MRL.Source source) {
+        final URI thumbnail = source.thumbnail();
+        return thumbnail == null ? null : PlayerAPI.mrl(thumbnail);
+    }
+
+    public static ImageData picture(final byte[] encoded, final Path copy) throws IOException {
+        final ImageData image = CodecsAPI.decode(encoded, PixelFormat.RGBA);
+        CodecsAPI.encode(Muldex.PNG, copy, image);
+        return image;
+    }
+
+    public static String describe(final Path file) throws IOException {
+        final MediaInfo info = CodecsAPI.probe(file);
+        final MediaInfo.Track video = info.video();
+        final MediaInfo.Track audio = info.audio();
+        return CodecsAPI.sniff(file) + " " + info.muldex() + " " + (video == null ? "-" : video.codec()) + " " + (audio == null ? "-" : audio.codec());
+    }
+
+    public static void frames(final Path file, final long fromMs, final Consumer<Frame> screen) throws IOException {
+        try (final Demuxer demuxer = CodecsAPI.demuxer(file)) {
+            demuxer.resample(Resampler.frames(PixelFormat.BGRA, 64, 36));
+            demuxer.seek(fromMs);
+            for (Frame frame; (frame = demuxer.frame()) != null;) screen.accept(frame);
+        }
+    }
+
+    public static void sound(final InputStream stream, final Consumer<Samples> speaker) throws IOException {
+        try (final Demuxer demuxer = CodecsAPI.demuxer(stream)) {
+            demuxer.resample(Resampler.samples(SampleType.S16, 48_000, 2));
+            for (Samples samples; (samples = demuxer.samples()) != null;) speaker.accept(samples);
+        }
+    }
+
+    // THE LOW LEVEL, FOR A HOST WITH A THREAD PER TRACK: THIS ONE READS AND DECODES IN TURNS
+    public static long packets(final ByteBuffer source) throws IOException {
         long frames = 0L;
-        try (final ImageReader reader = CodecsAPI.reader(encoded)) {
-            reader.addFilter(new DownscaleFilter(0.5f));
-            while (reader.hasNext()) {
-                final ByteBuffer pixels = reader.next();
-                if (!pixels.hasRemaining() || reader.frameWidth() > reader.width() || reader.frameHeight() > reader.height())
-                    throw new IOException("Filtered frame is empty or larger than its source");
-                frames++;
-            }
+        try (final Demuxer demuxer = CodecsAPI.demuxer(source); final Decoder decoder = demuxer.decoder(demuxer.info().video())) {
+            demuxer.select(demuxer.info().video());
+            Packet packet;
+            do {
+                packet = demuxer.packet();
+                decoder.packet(packet);
+                while (decoder.frame() != null) frames++;
+            } while (packet != null);
         }
         return frames;
     }
 
-    public static void encode(final Path target, final ByteBuffer frame, final long ptsUs, final ByteBuffer pcm) throws IOException {
-        final LegacyEncoder.Video video = new LegacyEncoder.Video(VideoCodec.H264, 1_280, 720, PixelFormat.BGRA, 60);
-        final LegacyEncoder.Audio audio = new LegacyEncoder.Audio(AudioCodec.AAC, 48_000, 2, SampleType.S16);
-        try (final LegacyEncoder encoder = CodecsAPI.encoder(Container.MP4, target, video, audio)) {
-            encoder.video(frame, ptsUs);
-            encoder.audio(pcm);
+    public static List<Warning> record(final Path target, final List<ByteBuffer> pictures, final ByteBuffer pcm) throws IOException {
+        try (final Muxer muxer = CodecsAPI.muxer(Muldex.WEBM, Encoding.DEFAULT.quality(70), target)) {
+            muxer.video(320, 180, 30, Codec.VP9, Codec.VP8);
+            muxer.audio(48_000, 2, Codec.OPUS);
+            for (final ByteBuffer picture: pictures) muxer.frame(Frame.of(picture, 320, 180, PixelFormat.BGRA));
+            muxer.samples(Samples.of(pcm, SampleType.S16, 48_000, 2));
+            return muxer.warnings();
+        }
+    }
+
+    public static boolean convert(final Path source, final Path target) throws IOException {
+        try (final Transmuxer transmuxer = CodecsAPI.transmuxer(source, Muldex.MKV, target)) {
+            return transmuxer.run();
         }
     }
 }

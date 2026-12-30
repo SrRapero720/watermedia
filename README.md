@@ -47,7 +47,10 @@ Depends on the mod you're using and only works when its developer wires it in. A
   speakers can play a screen's sound anywhere without loading it twice\*
 - ⏱️ Synchronized playback through a server clock, so everyone watches the same moment\*
 - 🔍 Search videos by keyword on YouTube, Twitch, Kick and Imgur\*
-- 🎥 Record videos with sound to MP4, MOV, MKV, WebM, Ogg, MP3 and M4A, and save pictures and animations as PNG, APNG and GIF (experimental)\*
+- ⏪ Playback backwards, sound included\*
+- 🖼️ Thumbnails for videos and songs whose platform brings none\*
+- 🎥 Record videos with sound to MP4, MOV, MKV, WebM, Ogg, MP3 and M4A, save pictures and animations as PNG, APNG and
+  GIF, and change files from one format to another\*
 - 🔒 HTTPS media checks certificates, and tokens, passwords and login data never reach the logs
 
 <h1 style="color: #EB622B;"><strong>🌐 SUPPORTED PLATFORMS</strong></h1>
@@ -118,7 +121,6 @@ _FFmpeg_ natives and a few extra shared libraries ship in the companion mod
 <br>
 Windows ARM64 works too. Android isn't supported.
 </p>
-
 
 <h1 style="color: #EB622B;"><strong>🎮 CREATE YOUR SERVER AT LOW PRICES</strong></h1>
 
@@ -229,6 +231,8 @@ while the game is closed is safe.
 - `codecs.ffmpeg.cacheMaxResponse`: the biggest video or music file it keeps, in MB (10 by default). Bigger files
   stream every time.
 - `player.watertx.cache` and `codecs.ffmpeg.cache`: set them to `false` to stop caching pictures or videos.
+- `player.watertx.cacheCodec`: how animations are kept for the GPU. `BC7` looks best, `BC3` saves faster at the same
+  size and `BC1` takes half the space, for animations without transparency.
 - `player.watertx.texturesBudget`: video memory for smooth animations, in MB (32 by default). Set it to 0 when your
   GPU runs short on VRAM.
 
@@ -288,8 +292,8 @@ if (mrl.status() == MRL.Status.LOADED) {
 - `PlayerAPI`: media playback and display
 - `PlatformAPI`: web platform support for loading and searching media
 - `NetworkAPI`: host and remote storage for private media
-- `CodecsAPI` (**experimental**, don't use it in your mods yet): our own picture and animation codecs, plus
-  _FFmpeg_-backed audio and video
+- `CodecsAPI`: reads, writes and converts media without a player, with our own picture and animation codecs and
+  _FFmpeg_ for video and sound
 
 The full API guide lives on the [wiki](https://github.com/SrRapero720/watermedia/wiki) in
 [English](https://github.com/SrRapero720/watermedia/wiki/EN-US-Home),

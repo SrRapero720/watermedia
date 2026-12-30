@@ -396,7 +396,7 @@ public record Frame(ByteBuffer pixels, int width, int height, PixelFormat format
 public interface VirtualFrame extends IFrame, Closeable {}
 
 /** One block of interleaved PCM. */
-public record Samples(ByteBuffer pcm, SampleType type, int channels, int sampleRate, long timeMs) {
+public record Samples(ByteBuffer pcm, SampleType type, int sampleRate, int channels, long timeMs) {
     /** Creates a block without time, which follows the previous one. */
     public static Samples of(ByteBuffer pcm, SampleType type, int channels, int sampleRate) { ... }
 }

@@ -10,7 +10,7 @@ _VLCJ_，会觉得很熟悉，不过这里的一切都已准备就绪：你永�
 
 # 🪁 版本规则
 > [!IMPORTANT]
-> 本规则不适用于实验性 API 或内部代码
+> 本规则不适用于内部代码
 
 每个数字都会告诉你改了什么，以及是否可能造成破坏。
 
@@ -52,7 +52,7 @@ _VLCJ_，会觉得很熟悉，不过这里的一切都已准备就绪：你永�
 1. [环境准备](#0-环境准备)与[启动](#1-启动)：哪些需要启动，哪些不需要。
 2. [平台](#22-平台)与[搜索](#23-搜索)：用 `PlatformAPI` 解析和搜索链接，无需启动。
 3. [下载](#42-下载)：使用 `NetRequest` 进行有大小上限且经过校验的下载。
-4. [解码器](#51-解码器)与[编码器](#52-编码器)：图片、动画和视频文件。
+4. [读取](#51-读取)与[写入](#52-写入)媒体：图片、动画、视频和声音。
 5. [无头引擎](#33-选择引擎)：无需图形上下文即可捕获解码后的帧。
 6. [同步播放](#35-同步播放)：`ServerMediaPlayer` 在服务器上也能运行。
 
@@ -76,14 +76,13 @@ _VLCJ_，会觉得很熟悉，不过这里的一切都已准备就绪：你永�
   `queueLock()` 包住，并且只要还有播放器存在，就绝不要调用 `vkDeviceWaitIdle`。
 - 状态监听器会在状态转入 `STOPPED`、`ENDED` 或 `ERROR` 时被消耗掉；想继续监听，就在回调中重新注册。
 - 布尔型控制方法在调用生效时返回 `true`，被拒绝时返回 `false`；请检查返回值，不要想当然。
-- 时间以毫秒为单位（编码器时间戳以微秒为单位），音量范围是 0 到 100，速度范围是略大于 0 到 4。
-- `ImageReader.next()` 会复用它的缓冲区：在下一次调用前先复制一份。`CodecsAPI` 的 decode、reader、sniff 和 encoder
-  调用是实验性的：不要在模组中使用；它的状态检查方法可以放心使用。
+- 时间以毫秒为单位，音量范围是 0 到 100，速度范围是 -4 到 4（0 除外）。
+- 你取得的每个 `Demuxer`、`Muxer`、`Transmuxer`、`Decoder` 和 `Packet` 都要关闭。`Muxer` 在 `close()`
+  之前不会留下可用的文件；要丢弃文件，请调用 `abort()`。
 - 专用服务器上可用的有 `ServerMediaPlayer`、`PlatformAPI`、`NetworkAPI` 上传、文件服务器和纯 Java
   图片编解码器；在那里使用播放器和引擎会抛出异常。
 - 无论如何都要拒绝使用 `java.lang.reflect` API：改为在 `try {} catch (Throwable t) {}`
   或安全调用包装器中直接调用方法。如果现有实现使用了反射，请把它改写为直接的方法调用。
-- 尽量避免使用标记为实验性的 API。确实需要时，请编写安全的实现，以应对补丁更新中意外出现的破坏性变更。
 
 # 0. 环境准备
 在 Minecraft 上，只需把 WATERMeDIA 和 _WATERMeDIA: Binaries_ 添加为依赖（见
@@ -269,11 +268,6 @@ Forge、NeoForge 和 Fabric 会在以下版本的客户端和专用服务器上�
 没有什么会阻止你访问内部代码，但请使用 `PlayerAPI.player`、`PlatformAPI.fetch`
 这类公开入口，不要碰它们背后的东西。如果你参与贡献，`gradle javadocInventory` 会列出缺少文档的公开方法。
 
-> [!WARNING]
-> `CodecsAPI` 是实验性的：`decode`、`reader`、`sniff`、`encoder` 以及与它们相关的读取器、
-> 编码器和滤镜可能在任何更新中变化，且不遵循版本规则。暂时不要在你的模组中使用它们；播放器已经替你使用了它们。
-> 状态检查方法（`ffmpegLoaded()`、`ffmpegError()`、`vulkanDecode()`）可以放心使用。
-
 ## 1.3 诊断与示例
 项目的日志记录器是 `watermedia` 和 `watermedia_binaries`；诊断时把这两个名称设为 DEBUG 级别。
 
@@ -281,13 +275,14 @@ Forge、NeoForge 和 Fabric 会在以下版本的客户端和专用服务器上�
   会话，以及任何看起来像机密的 `key=value`。应用的日志上传也经过同一个过滤器。
 - 会重复出现的问题（缓冲区过短、布局被拒绝、回调失败、上传被拒绝）在每个引擎、播放器、
   服务器或缓存中只在第一次出现时记录。过慢的迭代会被计数，并在结束时汇报一次。
-- _FFmpeg_ 仍会把它自己的日志写到错误输出，不经过项目日志记录器及其机密过滤器。
+- _FFmpeg_ 会把它自己的日志行以 `FFmpeg` 标记写入同一份日志，并经过同一个机密过滤器。
 - 每条异常消息和每行错误日志都带有形如 `(wm_err:0720)` 的代码。每个代码都是一个 `WaterMedia.ERR_*` 常量，对应 WATERMeDIA
   中的一处位置，报告问题时请附上它；应用的 **Upload Logs** 会列出找到的代码。
+- 出了问题但没有中断工作的情况是警告，例如 `(wm_warn:4000)`，你的界面可以把它显示出来：见[错误与警告](#54-错误与警告)。
 - `-Dwatermedia.glchecks=true` 会在上传帧时开启 OpenGL 错误检查。
 
 `src/test/java/org/watermedia/ApiGuideExample.java`
-包含每个引擎以及同步播放（时钟和跟随者）的可编译示例；其中的图片示例在 `ApiGuideExampleTest`
+包含每个引擎以及同步播放（时钟和跟随者）的可编译示例；编解码器的示例在 `ApiGuideExampleTest`
 中运行。如果你参与贡献，`-Prequire_natives=true` 会让测试在缺少 _FFmpeg_ 原生库时失败，而不是跳过。
 
 # 2. 管理链接
@@ -325,7 +320,7 @@ List<MRL.Source> all = mrl.sources();
 
 MediaType type = video.type();                               // IMAGE, VIDEO, AUDIO...
 Metadata info = video.metadata();                            // TITLE, DESCRIPTION, AUTHOR, DURATION...
-URI thumbnail = video.thumbnail();
+URI thumbnail = video.thumbnail();                           // OPENS WITH PlayerAPI.mrl LIKE ANY LINK; null WITHOUT ONE
 URI link = video.uri(MediaQuality.HIGH);                     // THE CLOSEST QUALITY AVAILABLE
 List<Track> dubs = video.audioTracks();                      // SEPARATE AUDIO TRACKS, THE ORIGINAL FIRST
 
@@ -339,6 +334,11 @@ MediaPlayer player = PlayerAPI.player(mrl, 1, gfx, sfx);     // PLAY THE SOURCE 
 白名单不允许的网站是 `WhitelistException`，黑名单禁止的网站是 `BlacklistException`。黑白名单只检查你写下的链接本身，
 而且在任何平台或请求接触它之前就完成检查，因此平台实际传输媒体所用的服务器永远不会被检查，`water://global`
 链接也总能通过。
+
+当平台没有提供缩略图时，视频或歌曲的 `thumbnail()` 是一个 `water://virtual` 链接：打开它时会截取视频 10%
+处的一帧、直播的第一帧或歌曲的封面，得到一张最大 640x360 的图片。媒体没有画面时，它会以 `ERROR`
+结束。每次都向媒体源获取这个链接，不要保存它，因为只有当它的 MRL 已加载或图片仍在缓存中时才能打开。没有 _FFmpeg_
+时它是 null。
 
 ## 2.2 平台
 以下平台的链接开箱即可解析：
@@ -398,7 +398,8 @@ PlayerAPI.mrl("water://remote/xyz12345");                    // A FILE ON YOUR F
 PlayerAPI.mrl("water://global/abcd6789");                    // A FILE ON OUR GLOBAL SERVER
 ```
 
-远程（remote）和全局（global）链接携带的是服务器分配的文件 ID，而不是文件夹路径。
+远程（remote）和全局（global）链接携带的是服务器分配的文件 ID，而不是文件夹路径。`water://virtual` 链接是 WATERMeDIA
+自己截取的缩略图（见[解析链接](#21-解析链接)）：它们由媒体源提供，绝不要自己编写。
 
 ## 2.5 HTTPS 信任与凭据
 对于 Java 已经信任的证书，HTTPS 都开箱即用，而且这项校验永远不会关闭。
@@ -420,7 +421,7 @@ java -Djavax.net.ssl.trustStore=my-truststore.jks -Djavax.net.ssl.trustStorePass
 
 # 3. 播放媒体
 > [!NOTE]
-> 可配置项：`player.defaultQuality`、`player.cacheBudget`、`player.watertx.cache` 和
+> 可配置项：`player.defaultQuality`、`player.cacheBudget`、`player.watertx.cache`、`player.watertx.cacheCodec` 和
 > `player.watertx.texturesBudget`。请查看 `config/watermedia.toml` 中它们的注释。
 
 ## 3.1 创建与控制播放器
@@ -472,7 +473,7 @@ boolean stepped = player.nextFrame();             // ONLY WHILE PAUSED AND NOT F
 boolean steppedBack = player.previousFrame();     // ONLY WHILE PAUSED AND NOT FOLLOWING A CLOCK
 
 // PLAYBACK OPTIONS
-boolean speedChanged = player.speed(1.25f);       // (0, 4]; false ON LIVE STREAMS, JAVA SOUND OR A RATE THE AUDIO ENGINE REFUSES
+boolean speedChanged = player.speed(1.25f);       // -4 TO 4 EXCEPT 0; false ON LIVE STREAMS, JAVA SOUND OR A RATE THE AUDIO ENGINE REFUSES
 boolean repeatChanged = player.repeat(true);      // false ONLY AFTER release()
 boolean trackChanged = player.audioTrack(track);  // SEE AUDIO TRACKS AND LANGUAGES
 boolean placed = player.spatialAudio(position);   // SEE SPATIAL AUDIO; false WITHOUT A SPATIAL OPENAL ENGINE
@@ -500,6 +501,7 @@ long duration = player.duration();                // 0 WHEN UNKNOWN OR LIVE
 int buffered = player.buffered();                 // 0 TO 100: REAL PROGRESS WHILE A VIDEO LOADS OR BUFFERS; IMAGES AND CLOCKS REPORT 100 OR 0
 float fps = player.fps();                         // 0 UNTIL KNOWN
 Throwable failure = player.exception();           // WHY IT LANDED IN ERROR
+List<Warning> warnings = player.warnings();       // WHAT WENT WRONG WITHOUT STOPPING IT; EACH START EMPTIES IT
 int width = player.width();                       // UPLOADED SIZE; sourceWidth() AND sourceHeight() GIVE THE NATIVE ONE
 int height = player.height();
 
@@ -510,8 +512,11 @@ long texture = player.texture();                  // OPENGL TEXTURE NAME OR VULK
 player.release();                                 // IDEMPOTENT, LEAVES status() AT STOPPED; NEVER FROM A LISTENER OR PLAYBACK THREAD
 ```
 
-请在音频上下文为当前上下文时调用 `speed(...)`：时钟只会采用音频引擎接受了的速率。内置图形引擎暂时还不接受压缩的 BC
-纹理。
+请在音频上下文为当前上下文时调用 `speed(...)`：播放器只会采用音频引擎接受了的速率。
+
+在 OpenGL 和 Vulkan 上，只要 GPU 能读取，DDS 纹理（BC1、BC3 或 BC7）就会原样送入 GPU；在 Vulkan 上，
+`VKContext.textureCompressionBC()` 说明你是否在设备上启用了它。AWT 和 JavaFX 不显示它。安装了 Binaries
+时，动画在第一次播放之后会以这种形式保存在缓存中，因此无需解码即可打开，占用的显存至少减少到四分之一。
 
 ```java
 final MediaPlayer.StatusListener playlist = new MediaPlayer.StatusListener() {
@@ -545,6 +550,18 @@ player.onStatus(playlist); // ADDING IT TWICE KEEPS IT ONCE
 `Status.allows(next)` 用来判断暂停、恢复、缓冲、结束、停止或失败能否直接转到
 `next`。启动、跳转和重新启动遵循各自的规则：`LOADING` 在管线打开时（或者停止、失败时）结束，在 `ENDED` 或 `STOPPED`
 上跳转会重新启动，而 `STOPPED` 没有任何直接转换。
+
+### 倒放
+```java
+player.speed(-1.0f);                                         // SPEEDS FROM -4 UP TO 4, EXCEPT 0
+```
+
+- 媒体必须能够跳转（`canSeek()`），所以直播永远不能倒放。在媒体源打开之前设置的负速度会在打开时检查，如果不支持，
+  就恢复为 1 并留下一条警告。
+- 声音也会倒放。Java Sound 无法改变速度，所以会拒绝。
+- `start()` 从结尾开始。到达开头时，播放器进入 `ENDED`，或者在 `repeat(true)` 时跳到结尾。时长未知时没有可以开始的结尾，
+  所以 `start()` 会被拒绝。
+- 当机器跟不上时，会丢弃一些帧，时间继续前进。
 
 ## 3.2 音轨与语言
 配音视频以及带有多个音频流的文件会播放原始音频（或文件的默认音频），除非你另行指定。
@@ -795,10 +812,34 @@ player.sync(snapshot); // ON THE CLIENT, FOR EVERY SNAPSHOT RECEIVED
 会冻结位置，并让时钟停在
 `STOPPED`：丢弃它之前请发送最后这份快照，否则客户端会一直停留在上一份。会话结束时，释放对应的每个播放器。
 
+在同步会话中，早于 3.0.5 的客户端会拒绝速度为负或大于 4 的快照。
+
 ### 快照格式
 `MediaPlayer.PlayerState` 是一个固定 27 字节的大端序记录（版本、修订号、状态、时间、时长、速度、标志位）。
 `PlayerState.read(ByteBuffer)` 只读取这些字节，不论缓冲区的字节序如何，并把其余数据留给你的传输层；它拒绝某份快照时，
 缓冲区的读取位置不会移动。请自己核实每份快照的发送者：这个库不识别任何人。
+
+## 3.6 播放器时钟
+每个播放器都运行在自己的 `DefaultClock`
+上：由声音校正的系统时钟。如果时间由你掌管，例如编辑器的时间轴，就把它交给播放器，播放器会跟随它：
+
+```java
+player.clock(new SimpleClock(timeline::timeMs, timeline::speed)); // MILLISECONDS AND SPEED OF YOUR TIMELINE; SPEED 0 HOLDS THE PLAYER
+player.clock(null);                                          // BACK TO ITS OWN DefaultClock
+```
+
+- 速度为 0 就是暂停，负速度就是倒放，差距超过 `tolerance(ms)` 就是跳转。声音跟随时钟，而不是驱动时钟。
+- 使用 `repeat(true)` 时，你的时间会在媒体上循环。超出媒体范围时会保留最后一帧画面，直到你的时间回来，
+  所以播放器不会自己结束。
+- `seek`、`pause` 和 `speed` 还需要时钟接受它们，而 `SimpleClock` 会拒绝，因为它只负责读取。要接受这些命令，请继承
+  `MasterClock` 并重写 `seek`、`pause` 和 `speed`。你的时钟可以超过 4 或 -4，但没有声音。
+- 不能跳转的媒体（例如直播）只接受它的暂停。
+- 播放器会从任意线程读取时钟，包括渲染线程：请快速返回。如果它抛出异常，播放器会从最后一次有效的返回值继续，
+  并留下一条警告。
+- 当没有任何变化时、在 `ServerMediaPlayer` 上、在已释放的播放器上，以及播放器正在跟随会话时，`clock(...)` 返回
+  false。反过来，使用你自己的时钟时，`sync(...)` 会抛出 `IllegalStateException`。
+
+逐帧导出视频不需要播放器：在 `Demuxer` 上调用 `seek(ms)`，再取一个 `frame()`（见[读取](#51-读取)）。
 
 # 4. 上传与下载文件
 > [!WARNING]
@@ -860,103 +901,186 @@ try (NetRequest request = new NetRequest("https://example.com/pack.zip").httpsOn
   时会绑定它（其他类型则返回 null）；请检查 `statusCode()`。
 
 # 5. 编解码器
-> [!WARNING]
-> 实验性功能：`decode`、`reader`、`sniff` 和 `encoder`
-> 可能在任何更新中发生变化，所以暂时不要在你的模组中使用它们（见[公开包与内部包](#12-公开包与内部包)）。
-
 > [!NOTE]
-> 可配置项：`codecs.maxImageSourceSize`、`codecs.png.failOnCorruptedData`、`codecs.png.useBKGDChunk`、
-> `codecs.svg.maxSize` 和 `codecs.vp8.brokenTokens`。请查看 `config/watermedia.toml` 中它们的注释。
+> 可配置项：`codecs.maxImageSourceSize`、`codecs.maxRegisteredSourceSize`、`codecs.png.failOnCorruptedData`、
+> `codecs.png.useBKGDChunk`、`codecs.svg.maxSize` 和 `codecs.vp8.brokenTokens`。请查看 `config/watermedia.toml`
+> 中它们的注释。
 
-`CodecsAPI` 提供解码器（`ImageReader`）和编码器（`Encoder`）。图片使用我们的纯 Java 编解码器，既不需要启动，也不需要
-_FFmpeg_；视频则交给 _FFmpeg_。
+`CodecsAPI` 不需要播放器就能读取、写入和转换媒体。图片使用我们的纯 Java 编解码器，既不需要启动，也不需要
+_FFmpeg_；视频和声音则交给 _FFmpeg_，所以请先检查 `CodecsAPI.ffmpegLoaded()`。
 
-## 5.1 解码器
-### 静态图片
-PNG、JPEG、WebP、SVG 和 Netpbm。
+| 格式 | 读取 | 写入 | 运行于 |
+| --- | --- | --- | --- |
+| PNG、APNG、GIF | ✅ | ✅ | Java |
+| JPEG、WebP、SVG、Netpbm | ✅ | ⛔ | Java |
+| DDS（BC1、BC3、BC7） | ✅ | ✅ | Java；写入需要 Binaries |
+| MP4、MOV、MKV、WebM | ✅ | ✅ | _FFmpeg_ |
+| Ogg、MP3、M4A（仅声音） | ✅ | ✅ | _FFmpeg_ |
+| AVI、FLV、MPEG-TS 以及 _FFmpeg_ 支持的其他格式 | ✅ | ⛔ | _FFmpeg_ |
 
+`Muldex` 是一种文件格式，例如 `Muldex.MP4`，而编解码器只是一个名称，例如 `Codec.H264`。`codecs()`
+列出格式能承载的内容，`decoders()` 和 `encoders()` 则只列出当前安装能在其中读取和写入的内容。
+
+## 5.1 读取
+### 图片与动画
 ```java
-ImageData image = CodecsAPI.decode(bytes);                   // A byte[], A ByteBuffer OR AN InputStream
-ByteBuffer pixels = image.frames()[0];                       // TIGHTLY PACKED; JPEG AND WEBP COME ROTATED TO THEIR EXIF ORIENTATION
+ImageData image = CodecsAPI.decode(bytes);                   // A byte[], A ByteBuffer, AN InputStream OR A Path
+Frame first = image.frames().get(0);                         // A STILL PICTURE HAS ONLY THIS ONE
+ByteBuffer pixels = first.pixels();                          // TIGHTLY PACKED; JPEG AND WEBP COME ROTATED TO THEIR EXIF ORIENTATION
+long delayMs = first.durationMs();                           // HOW LONG IT STAYS ON SCREEN
 PixelFormat format = image.format();                         // BGRA (GRAY FOR GRAYSCALE JPEGS)
-int width = image.width();
-int height = image.height();
+boolean forever = image.repeat() == ImageData.REPEAT_FOREVER;
 
 ImageData rgba = CodecsAPI.decode(bytes, PixelFormat.RGBA);  // ASK FOR BGRA, RGBA OR GRAY AND IT CONVERTS
 ```
 
-### 动态图片
-GIF、APNG 和动态 WebP。读取器会逐帧遍历，而不是把所有帧都保存在内存中。
+- `decode` 会把所有帧保存在内存中，上限为 512 MiB。较长的动画请用下文的 `Demuxer` 逐帧遍历。
+- DDS 给出的是供 GPU 使用的压缩块，所以无法转换。
+- `sniff` 能识别为图片的某些格式（BMP、TIFF、AVIF……）还没有解码器。
+
+### 视频与声音
+```java
+MediaType type = CodecsAPI.sniff(path);                      // IMAGE, VIDEO, AUDIO... FROM THE FIRST BYTES
+MediaInfo info = CodecsAPI.probe(path);                      // FORMAT, LENGTH, TRACKS AND METADATA, WITHOUT DECODING
+MediaInfo.Track video = info.video();                        // THE MAIN PICTURE, OR null; info.audio() IS THE MAIN SOUND
+String codec = video.codec();                                // "H264"; ALSO width(), height(), fps(), language()...
+String title = info.metadata().title();                      // null WHEN THE FILE HAS NONE
+```
 
 ```java
-try (ImageReader reader = CodecsAPI.reader(buffer)) {        // DON'T CHANGE buffer UNTIL THE READER CLOSES
-    int frames = reader.frameCount();
-    boolean forever = reader.repeat() == ImageData.REPEAT_FOREVER;
-    reader.addFilter(new DownscaleFilter(0.5f));             // OPTIONAL: SHRINKS EVERY FRAME, NEVER ENLARGES
+try (Demuxer demuxer = CodecsAPI.demuxer(Path.of("clip.mp4"))) {
+    demuxer.resample(Resampler.frames(PixelFormat.BGRA, 640, 360)); // OPTIONAL, BEFORE THE FIRST READ
+    demuxer.seek(30_000);                                    // false WHEN THE SOURCE CAN'T
+    for (Frame frame; (frame = demuxer.frame()) != null; ) draw(frame); // null ONLY AT THE REAL END
+}
 
-    while (reader.hasNext()) {
-        ByteBuffer frame = reader.next();                    // REUSED ON THE NEXT CALL: COPY IT TO KEEP IT
-        long delayMs = reader.delay();                       // HOW LONG THIS FRAME STAYS ON SCREEN
-    }
-    boolean rewound = reader.reset();                        // BACK TO THE FIRST FRAME; false WHEN IT CAN'T
-    ImageData all = reader.readAll();                        // OR EVERY FRAME LEFT AT ONCE, AS COPIES
+try (Demuxer demuxer = CodecsAPI.demuxer(stream)) {          // CLOSES THE STREAM TOO
+    demuxer.resample(Resampler.samples(SampleType.S16, 48_000, 2));
+    for (Samples samples; (samples = demuxer.samples()) != null; ) play(samples);
 }
 ```
 
-### 任意图片
-```java
-MediaType type = CodecsAPI.sniff(buffer);                    // IMAGE, VIDEO, AUDIO... FROM THE FIRST BYTES
-ImageMetadata info = reader.metadata();                      // ON AN OPEN READER: title(), authors()... AND value(CodecsAPI.METAKEY_EXIF)
+- 不调用 `resample(...)` 时，画面采用编解码器自己的尺寸和布局，通常是 YUV。`Resampler.frames(format)`
+  只改变布局，带上尺寸时会精确拉伸到该尺寸。
+- 调用 `seek(ms)` 之后，`frame()` 和 `samples()` 会正好从那里继续。
+- 每一帧和每一块声音都归你所有，可以保留。`frame(buffer)` 写入你自己的缓冲区，`frame(old)`
+  写到你不再需要的帧上，并尽可能只改动变化的部分。
+- 要从同一个 `Demuxer` 读取画面和声音？请轮流读取：等待中的数据最多保留 32 MiB，之后最旧的会被丢弃，并留下一条警告。
+- `info().tracks()` 列出所有轨道。`cover()` 为 true 的是封面，`video()` 永远不会返回它。
+- 在 `Demuxer` 关闭之前，不要修改它的 `ByteBuffer` 或 `byte[]`：数据是共享的，没有复制。流只能向前读取，
+  所以需要回退的格式会要求缓冲区或 `Path`。
 
+### 在你自己的线程上
+`frame()` 和 `samples()` 会在调用它们的线程上完成所有工作。如果每条轨道一个线程，请使用数据包：
+
+```java
+Demuxer demuxer = CodecsAPI.demuxer(source);
+Decoder decoder = demuxer.decoder(demuxer.info().video());
+
+// DEMUX THREAD
+for (Packet packet; (packet = demuxer.packet()) != null; ) queues[packet.track().index()].put(packet);
+
+// VIDEO THREAD
+decoder.packet(queue.take());                                // CLOSES THE PACKET; null AT THE END GIVES WHAT THE CODEC HOLDS
+for (IFrame frame; (frame = decoder.frame()) != null; ) draw(frame.download());
+```
+
+- 谁取得 `Packet`，谁就负责关闭它。`decoder.packet(...)` 和 `muxer.packet(...)` 会替你关闭。
+- `demuxer.select(tracks)` 在第一次读取之前选择 `packet()` 返回什么：默认是主视频和主声音。
+- 调用 `demuxer.seek(ms)` 之后，数据包从它之前的关键帧开始：请调用 `decoder.flush()`，并跳过提前到达的内容。
+- `Decoder` 的寿命可以超过它的 `Demuxer`，由你来关闭。绝不要把 `packet()` 与 `frame()` 或 `samples()` 混用。
+- 每个对象同一时间只能在一个线程上使用。`close()` 可以来自任何其他线程，并会中断正在进行的读取。
+
+## 5.2 写入
+```java
+CodecsAPI.encode(Muldex.PNG, Path.of("logo.png"), Frame.of(pixels, 512, 512, PixelFormat.RGBA)); // ONE PICTURE
+CodecsAPI.encode(Muldex.GIF, Path.of("clip.gif"), image);    // EVERY FRAME OF AN ImageData, WITH ITS DELAYS AND REPEATS
+
+try (Muxer muxer = CodecsAPI.muxer(Muldex.WEBM, Path.of("clip.webm"))) {
+    muxer.video(1280, 720, 60, Codec.AV1, Codec.VP9, Codec.VP8); // THE FIRST ONE THIS INSTALL ENCODES
+    muxer.audio(48_000, 2);                                  // WITHOUT NAMES THE FORMAT CHOOSES
+    muxer.frame(Frame.of(pixels, 1280, 720, PixelFormat.BGRA)); // WITHOUT A TIME, FRAME N GOES AT N / 60
+    muxer.samples(Samples.of(pcm, SampleType.S16, 48_000, 2)); // INTERLEAVED, 48 kHz AND 2 CHANNELS
+}                                                            // close() FINISHES THE FILE, WHICH REPLACES THE OLD ONE ONLY NOW
+```
+
+- 写入之前先声明每条轨道，视频和声音各最多一条；_FFmpeg_ 的所有格式都可以只有声音。格式不能承载的编解码器会抛出
+  `IllegalArgumentException`；当前安装无法编码你列出的任何一个时，抛出 `UnsupportedFormatException`。
+- 尺寸或布局不同的画面以及采样率不同的声音会自动转换。带时间的帧会保留它的时间，所以帧率可以变化；时间只能递增。
+- 如果你的代码中途失败，请调用 `abort()`：`close()` 会用已有的内容完成文件。什么都没写就关闭会抛出
+  `IllegalStateException`，并且不会留下文件。
+- 你也可以写入 `OutputStream`，muxer 会关闭它。
+
+### 设置
+```java
+Encoding small = Encoding.DEFAULT.bitrate(2_000_000).effort(Encoding.Effort.SLOW).hardware(true);
+Muxer muxer = CodecsAPI.muxer(Muldex.MP4, small, Path.of("clip.mp4"));
+```
+
+`Encoding` 永远不会改变：每次调用都返回一个新的。`quality(0..100)` 与 `bitrate(bps)` 互斥，以最后一个为准；它还可以设置
+`audioBitrate`、`fps`（重新编码时保留的最高帧率）、`effort`（越慢，同样大小下质量越高）、`hardware`（优先尝试 GPU）、
+`lossless`、`alpha`、`repeat` 和 `metadata`。做不到 `lossless` 或 `alpha` 的编码器会拒绝。
+
+### 转换格式
+```java
+try (Transmuxer transmuxer = CodecsAPI.transmuxer(Path.of("in.mkv"), Muldex.MP4, Path.of("out.mp4"))) {
+    transmuxer.video(Codec.H264, Codec.HEVC);                // OPTIONAL: ANY OTHER CODEC IS ENCODED INTO THE FIRST AVAILABLE
+    boolean written = transmuxer.run();                      // BLOCKS; false AFTER abort(), WHICH LEAVES NO FILE
+}
+```
+
+- 新格式能承载的轨道会原样复制，不损失质量，其余的重新编码。设置 `quality`、`bitrate` 或 `lossless`
+  总会重新编码视频，设置 `audioBitrate` 总会重新编码声音。MKV 几乎什么都能复制。
+- 在图片与视频之间转换（例如 GIF 转 MP4）时，所有内容都会重新编码。
+- `run()` 只能在你的线程上运行一次。`progress()`（0 到 1）、`encoder()` 和 `abort()` 可以从任何其他线程安全调用。
+
+## 5.3 你自己的编解码器与格式
+```java
+Muldex clip = new Muldex("CLIP", "MYCODEC", Codec.OPUS);     // A NAME AND THE CODECS IT CARRIES
+CodecsAPI.register("MYCODEC", MediaType.VIDEO, MyDecoder.class, MyEncoder.class);
+CodecsAPI.register(clip, MediaType.VIDEO, "CLP1".getBytes(StandardCharsets.US_ASCII), ClipDemuxer.class, ClipMuxer.class);
+```
+
+- 随时都可以注册，甚至在 WATERMeDIA 启动之前；缺少的那一半传 null。重复的名称会抛出 `IllegalArgumentException`。
+- 这些类必须是公开的，并带有公开的构造函数：`Decoder` 为 `(MediaInfo.Track)`，`Encoder` 为
+  `(MediaInfo.Track, Encoding)`，`Demuxer` 为 `(ByteBuffer)`，`Muxer` 为 `(OutputStream, Encoding)`。
+- `Demuxer` 重写 `info()`、`read()` 和 `move(ms)`；`Muxer` 重写 `write(...)`、`finish()` 和 `discard()`。其余的
+  （解码、精确跳转到某一帧、轨道、警告）都已经准备好。
+- `sniff` 会返回你的 `MediaType`，播放器也能打开你的格式，即使没有 _FFmpeg_。它们会把它整个读入内存，视频和声音的上限是
+  `codecs.maxRegisteredSourceSize`，图片的上限是 `codecs.maxImageSourceSize`。
+- 如果签名为空，只有在你指定时才会打开它：`CodecsAPI.demuxer(clip, source)`。
+
+## 5.4 错误与警告
+```java
 try {
     ImageData image = CodecsAPI.decode(bytes);
 } catch (UnsupportedFormatException unsupported) {
-    // A VALID FILE USING A FEATURE THE DECODER LACKS: FALL BACK TO ANOTHER DECODER
+    // A VALID FILE THIS INSTALL CAN'T READ: FALL BACK TO ANOTHER DECODER
 } catch (CodecException broken) {
     // A BROKEN OR OVERSIZED FILE
 }
-```
 
-`sniff` 能识别为图片的某些格式（BMP、TIFF、AVIF……）还没有解码器。对于你自己的引擎，`new BcReader(buffer)` 可以读取 DDS
-纹理中压缩的 BC1、BC3 和 BC7 块；内置引擎暂时还不能绘制它们。
-
-### 视频
-视频和音频在播放器内部解码：用 `PlayerAPI.player` 创建一个播放器（见[播放媒体](#3-播放媒体)）。
-
-## 5.2 编码器
-```java
-Set<VideoCodec> videoCodecs = Container.MP4.video();         // WHAT EACH CONTAINER ACCEPTS; A TRACK THAT
-Set<AudioCodec> audioCodecs = Container.MP4.audio();         // DOESN'T FIT IS REFUSED BEFORE THE FILE IS TOUCHED
-```
-
-每个编码器每次调用接收一帧，格式为 `Encoder.Video`
-中指定的格式，时间戳以微秒为单位且持续递增；每一帧会一直持续到下一帧。请从单个线程向每个编码器输送数据。
-
-### 静态与动态图片
-PNG（收到多于一帧时写成 APNG）和 GIF，无需 _FFmpeg_。它们接受 RGBA、BGRA、RGB 或 GRAY 帧。
-
-```java
-// STATIC: ONE FRAME AND NO AUDIO TRACK
-Encoder.Video png = new Encoder.Video(VideoCodec.PNG, 512, 512, PixelFormat.RGBA, 1);
-try (Encoder encoder = CodecsAPI.encoder(Container.PNG, Path.of("logo.png"), png, null)) {
-    encoder.video(pixels, 0);
-}
-
-// ANIMATED: MORE FRAMES; THE FULL CONSTRUCTOR ADDS QUALITY (0 TO 100, 50 BY DEFAULT) AND PLAYS (0 LOOPS FOREVER)
-Encoder.Video gif = new Encoder.Video(VideoCodec.GIF, 320, 240, PixelFormat.BGRA, 30, 80, 0);
-try (Encoder encoder = CodecsAPI.encoder(Container.GIF, Path.of("clip.gif"), gif, null)) {
-    for (int i = 0; i < frames.length; i++) encoder.video(frames[i], i * 33_333L);
+for (Warning warning: muxer.warnings()) switch (warning.code()) {
+    case WaterMedia.WARN_MUXER_ODD_SIZE -> show("Use even sizes to keep the video from stretching");
+    default -> show(warning.message());
 }
 ```
 
-### 视频文件
-通过 _FFmpeg_ 支持 MP4、MOV、MKV 和 WebM，另外还有仅限音频的 Ogg、MP3 和 M4A。它们接受任何原始 `PixelFormat`。
+| 错误 | 何时发生 |
+| --- | --- |
+| `UnsupportedFormatException` | 内容有效，但当前安装无法读取或写入，例如没有 _FFmpeg_ 时的视频。 |
+| `CodecException` | 数据损坏，或超过内存上限。 |
+| `IOException` | _FFmpeg_、网络或磁盘出错。 |
+| `IllegalArgumentException`、`IllegalStateException` | 调用方式有误；消息会说明该用哪一个。 |
 
-```java
-Encoder.Video video = new Encoder.Video(VideoCodec.H264, 1280, 720, PixelFormat.BGRA, 60); // THE FULL CONSTRUCTOR SETS QUALITY, LIKE ON IMAGES
-Encoder.Audio audio = new Encoder.Audio(AudioCodec.AAC, 48_000, 2, SampleType.S16);
-try (Encoder encoder = CodecsAPI.encoder(Container.MP4, Path.of("clip.mp4"), video, audio)) { // IOException WITHOUT FFMPEG
-    encoder.video(frame, ptsUs);                             // EXACTLY video.frameBytes() BYTES
-    encoder.audio(pcm);                                      // INTERLEAVED SAMPLES FROM TIME ZERO: PAD A LATE START WITH SILENCE
-}                                                            // close() FINISHES THE FILE, WRITTEN AS <file>.part UNTIL THEN
-```
+`Demuxer`、`Muxer`、`Transmuxer` 和 `MediaPlayer` 的 `warnings()`
+是一个实时的只读列表，你可以从任意线程遍历它，每个代码最多出现一次：
+
+| 代码 | 发生了什么 |
+| --- | --- |
+| `WARN_MUXER_ODD_SIZE` | 编解码器需要偶数尺寸，所以视频被拉伸了一个像素。 |
+| `WARN_MUXER_DEPTH` | 编解码器无法承载视频的位深或 HDR，所以它们会丢失。 |
+| `WARN_DEMUXER_DROPPED` | 一条轨道读取得太靠前，另一条轨道的一部分被丢弃。 |
+| `WARN_DEMUXER_REWOUND` | 媒体源无法跳转，所以从开头继续。 |
+| `WARN_DECODER_DAMAGED` | 媒体中损坏的部分被跳过。 |
+| `WARN_PLAYER_CLOCK` | 你的时钟出错了，播放器从它最后一次的返回值继续。 |

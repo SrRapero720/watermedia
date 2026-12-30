@@ -89,12 +89,8 @@ public final class WithoutBinariesProbe {
                 if ((boolean) codecs.getMethod("ffmpegLoaded").invoke(null) || (boolean) codecs.getMethod("ffmpegError").invoke(null))
                     throw new AssertionError("Absent binaries must disable video without a native initialization error");
                 final ByteBuffer image = ByteBuffer.wrap("P6\n1 1\n255\nABC".getBytes(StandardCharsets.US_ASCII));
-                final Object reader = codecs.getMethod("reader", ByteBuffer.class).invoke(null, image);
-                try (final AutoCloseable closeable = (AutoCloseable) reader) {
-                    final Object decoded = reader.getClass().getMethod("readAll").invoke(reader);
-                    if ((int) decoded.getClass().getMethod("width").invoke(decoded) != 1)
-                        throw new AssertionError("Image decoding failed without binaries");
-                }
+                final Object decoded = codecs.getMethod("decode", ByteBuffer.class).invoke(null, image);
+                if ((int) decoded.getClass().getMethod("width").invoke(decoded) != 1) throw new AssertionError("Image decoding failed without binaries");
             }
         } finally {
             Thread.currentThread().setContextClassLoader(original);

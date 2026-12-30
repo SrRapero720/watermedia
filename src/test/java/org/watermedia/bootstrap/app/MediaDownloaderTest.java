@@ -195,7 +195,7 @@ public class MediaDownloaderTest {
                         final short value = (short) (8_000 * Math.sin(2 * Math.PI * 440 * (f * 48_000L / FPS + s) / 48_000.0));
                         pcm.putShort(value).putShort(value);
                     }
-                    muxer.samples(Samples.of(pcm.flip(), SampleType.S16, 2, 48_000));
+                    muxer.samples(Samples.of(pcm.flip(), SampleType.S16, 48_000, 2));
                 }
             }
         }
