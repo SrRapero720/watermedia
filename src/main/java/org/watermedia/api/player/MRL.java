@@ -11,6 +11,7 @@ import org.watermedia.tools.DataTool;
 import org.watermedia.tools.M3UTool;
 import org.watermedia.tools.ThreadTool;
 
+import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -482,7 +483,7 @@ public final class MRL {
         MediaType type = MediaType.of(req.contentType());
         if (type != MediaType.UNKNOWN) return type;
         try (final InputStream in = req.inputStream()) {
-            type = CodecsAPI.sniff(in);
+            type = CodecsAPI.sniff(new BufferedInputStream(in));
         } catch (final IOException e) {
             LOGGER.warn(IT, "Failed to sniff media type for {}", uri, e);
         }

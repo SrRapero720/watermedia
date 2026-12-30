@@ -3,7 +3,10 @@ package org.watermedia.api.codecs;
 import org.watermedia.WaterMedia;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.tools.DataTool;
+import org.watermedia.tools.IOTool;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 
@@ -66,6 +69,35 @@ public record LegacyImageData(ByteBuffer[] frames, PixelFormat format, int width
                 ", duration=" + this.duration +
                 ", repeat=" + this.repeat +
                 '}';
+    }
+
+    // THE OLD CodecsAPI.decode, KEPT FOR THE COMPARISON WITH THE NEW ONE
+    public static LegacyImageData decode(final byte[] data) throws IOException {
+        return decode(data, null);
+    }
+
+    public static LegacyImageData decode(final byte[] data, final PixelFormat requestedFormat) throws IOException {
+        if (data == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_DECODE_NULL_DATA) + "Failed to decode the image due to null data");
+        return decode(ByteBuffer.wrap(data), requestedFormat);
+    }
+
+    public static LegacyImageData decode(final ByteBuffer source) throws IOException {
+        return decode(source, null);
+    }
+
+    public static LegacyImageData decode(final ByteBuffer source, final PixelFormat requestedFormat) throws IOException {
+        try (final ImageReader reader = CodecsAPI.reader(source, requestedFormat)) {
+            return reader.readAll();
+        }
+    }
+
+    public static LegacyImageData decode(final InputStream in) throws IOException {
+        return decode(in, null);
+    }
+
+    public static LegacyImageData decode(final InputStream in, final PixelFormat requestedFormat) throws IOException {
+        if (in == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_DECODE_NULL_STREAM) + "Failed to decode the image due to null stream");
+        return decode(ByteBuffer.wrap(IOTool.readLimited(in, ImageReader.MAX_DECODED_BYTES, -1L, 0L)), requestedFormat);
     }
 
     // UTILITY

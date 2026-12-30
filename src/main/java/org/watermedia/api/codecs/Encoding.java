@@ -26,6 +26,7 @@ public record Encoding(int quality, long bitrate, long audioBitrate, float fps, 
 
     public Encoding {
         if (quality < -1 || quality > 100) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_ENCODING_QUALITY) + "Failed to create the encoding due to quality out of range [0,100]: " + quality);
+        if (quality >= 0 && bitrate > 0) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_ENCODING_BOTH) + "Failed to create the encoding, quality and bitrate exclude each other");
         if (bitrate < 0 || audioBitrate < 0) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_ENCODING_BITRATE) + "Failed to create the encoding due to negative bitrate");
         if (!(fps >= 0f && fps <= 1_000f)) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_ENCODING_FPS) + "Failed to create the encoding due to frame rate out of range [0,1000]: " + fps);
         if (repeat < 0) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_ENCODING_REPEAT) + "Failed to create the encoding due to negative repeat count: " + repeat);

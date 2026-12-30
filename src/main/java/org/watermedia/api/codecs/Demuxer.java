@@ -4,6 +4,7 @@ import org.apache.logging.log4j.Marker;
 import org.apache.logging.log4j.MarkerManager;
 import org.watermedia.WaterMedia;
 import org.watermedia.api.codecs.common.CanvasDecoder;
+import org.watermedia.api.codecs.ffmpeg.FFDecoder;
 import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.Warning;
 import org.watermedia.tools.DataTool;
@@ -14,7 +15,9 @@ import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Reads a source: its tracks, its packets, and decoded pictures and sound on demand.
@@ -41,17 +44,17 @@ public abstract class Demuxer implements Closeable {
     private final long[] recentSerial = new long[RECENT];
     private int recentNext;
     private boolean begun, freed;
-    private volatile boolean closed;
+    private final AtomicBoolean closed = new AtomicBoolean();
 
     // PUBLIC API
-    /** Returns what the source holds; readable even after {@link #close()}. */
+    /** Returns what the source holds, always the same object; readable even after {@link #close()}. */
     public abstract MediaInfo info();
 
-    /** Picks the tracks to read, before the first read. By default, the main video and audio. */
+    /** Picks the tracks to read, before the first read or seek. By default, the main video and audio; none reads nothing. */
     public final synchronized void select(final MediaInfo.Track... tracks) {
         this.checkOpen();
         if (this.begun) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_DEMUXER_SELECT_LATE) + "Failed to select the tracks, the read already started");
-        final List<MediaInfo.Track> wanted = List.of(tracks);
+        final List<MediaInfo.Track> wanted = tracks == null ? List.of() : Arrays.asList(tracks.clone());
         for (final MediaInfo.Track track: wanted) if (!this.info().tracks().contains(track))
             throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_DEMUXER_SELECT_FOREIGN) + "Failed to select the track, it is not one of info().tracks(): " + track);
         this.selected = wanted;
@@ -69,9 +72,9 @@ public abstract class Demuxer implements Closeable {
     /** Returns the next picture of the main video track in a new buffer, or null at the end or without one. */
     public final Frame frame() throws IOException { return this.picture(null, null); }
 
-    /** Decodes the next picture into your buffer from its position, without allocating. */
+    /** Decodes the next picture into your buffer from its position, which stays, without allocating. */
     public final Frame frame(final ByteBuffer into) throws IOException {
-        if (into == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_DEMUXER_NULL_BUFFER) + "Failed to read the picture due to null buffer");
+        if (into == null || into.isReadOnly()) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_DEMUXER_NULL_BUFFER) + "Failed to read the picture due to null or read-only buffer");
         return this.picture(into, null);
     }
 
@@ -89,6 +92,7 @@ public abstract class Demuxer implements Closeable {
         this.start();
         if (this.sound == null) return null;
         while (true) {
+            this.checkOpen();
             Samples block = this.sound.decoder().samples();
             if (block == null) {
                 if (this.sound.drained) {
@@ -103,7 +107,9 @@ public abstract class Demuxer implements Closeable {
             }
             if (this.floorMs != Frame.NO_TIME && block.timeMs() != Frame.NO_TIME && block.timeMs() < this.floorMs) {
                 // THE BLOCK THAT SPANS THE TARGET LOSES ONLY WHAT SOUNDS BEFORE IT
-                final long skip = (this.floorMs - block.timeMs()) * block.sampleRate() / 1_000L;
+                final long early = this.floorMs - block.timeMs();
+                if (early < 0L || early >= Integer.MAX_VALUE) continue;
+                final long skip = early * block.sampleRate() / 1_000L;
                 if (skip >= block.count()) continue;
                 final int bytes = (int) skip * block.channels() * block.type().bytes();
                 final ByteBuffer rest = block.pcm().duplicate().order(block.pcm().order());
@@ -115,17 +121,21 @@ public abstract class Demuxer implements Closeable {
         }
     }
 
-    /** Returns a new decoder for one track, to run on your own thread. It outlives this demuxer and you close it. */
-    public Decoder decoder(final MediaInfo.Track track) throws IOException {
-        if (track == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_DEMUXER_NULL_TRACK) + "Failed to create the decoder due to null track");
-        return Registry.decoder(this.info().muldex(), track);
+    /** Returns a new decoder for one of its tracks, to run on your own thread. It outlives this demuxer and you close it. */
+    public final Decoder decoder(final MediaInfo.Track track) throws IOException {
+        this.checkOpen();
+        if (track == null || !this.info().tracks().contains(track)) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_DEMUXER_NULL_TRACK) + "Failed to create the decoder, the track is not one of info().tracks(): " + track);
+        return this.open(track);
     }
 
     /** Sets what frame() or samples() deliver, before the first call; one for pictures and one for sound. The demuxer closes it. */
     public final synchronized void resample(final Resampler resampler) {
         this.checkOpen();
         if (resampler == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_DEMUXER_NULL_RESAMPLER) + "Failed to set the resampler due to null resampler");
-        if (this.raw || this.decoded) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_DEMUXER_RESAMPLE_LATE) + "Failed to set the resampler, the read already started");
+        if (this.raw || this.decoded) {
+            resampler.close();
+            throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_DEMUXER_RESAMPLE_LATE) + "Failed to set the resampler, the read already started");
+        }
         final Resampler old = resampler.pictures() ? this.pictures : this.pcm;
         if (old != null && old != resampler) old.close();
         if (resampler.pictures()) this.pictures = resampler;
@@ -139,7 +149,10 @@ public abstract class Demuxer implements Closeable {
         this.begin();
         if (!this.move(target)) return false;
         this.floorMs = target;
+        // THE CANVAS STARTS OVER, SO WHAT CHANGED SINCE AN EARLIER FRAME SAYS NOTHING ABOUT IT
+        Arrays.fill(this.recent, null);
         if (this.video != null) this.video.reset();
+        if (this.video != null && this.video.decoder instanceof final FFDecoder ffmpeg) ffmpeg.floor(target);
         if (this.sound != null) this.sound.reset();
         if (this.pcm != null) this.pcm.flush();
         return true;
@@ -151,8 +164,7 @@ public abstract class Demuxer implements Closeable {
     /** Stops the read in progress, frees everything and closes the source; a second call does nothing. */
     @Override
     public final void close() {
-        this.closed = true;
-        this.interrupt();
+        if (this.closed.compareAndSet(false, true)) this.interrupt();
         synchronized (this) {
             if (this.freed) return;
             this.freed = true;
@@ -165,11 +177,14 @@ public abstract class Demuxer implements Closeable {
     }
 
     // PROTECTED HOOKS
-    /** Returns the next packet of any track, or null only at the real end; packets of tracks nobody selected are dropped. */
+    /** Returns the next packet of any track, or null only at the real end; its track is the very object of {@link #info()}. Packets of tracks nobody selected are dropped. */
     protected abstract Packet read() throws IOException;
 
     /** Moves to the keyframe at or before timeMs, false when the source cannot seek. */
     protected abstract boolean move(long timeMs) throws IOException;
+
+    /** Opens a decoder for one track. */
+    protected Decoder open(final MediaInfo.Track track) throws IOException { return Registry.decoder(this.info().muldex(), track); }
 
     /** Learns which tracks will be read, once, before the first read or seek. */
     protected void selected(final List<MediaInfo.Track> tracks) {}
@@ -182,7 +197,7 @@ public abstract class Demuxer implements Closeable {
 
     // PRIVATE HELPERS
     private void checkOpen() {
-        if (this.closed) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_DEMUXER_CLOSED) + "Failed to use the demuxer, it is closed");
+        if (this.closed.get()) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_DEMUXER_CLOSED) + "Failed to use the demuxer, it is closed");
     }
 
     // SETTLES THE SELECTION BEFORE THE FIRST READ
@@ -213,9 +228,15 @@ public abstract class Demuxer implements Closeable {
 
     private Packet next() throws IOException {
         while (true) {
+            this.checkOpen();
             final Packet packet = this.read();
-            if (packet == null || this.selected.contains(packet.track())) return packet;
-            packet.close();
+            if (packet != null && !this.selected.contains(packet.track())) {
+                packet.close();
+                continue;
+            }
+            // A READ THE CLOSE CUT SHORT IS NOT THE END
+            if (packet == null) this.checkOpen();
+            return packet;
         }
     }
 
@@ -224,7 +245,15 @@ public abstract class Demuxer implements Closeable {
         if (this.video == null) return null;
         final Stage stage = this.video;
         final Decoder decoder = stage.decoder();
+        // A BUFFER TOO SMALL IS REFUSED BEFORE THE DECODER MOVES, SO THE PICTURE IS NOT LOST
+        final MediaInfo.Track track = decoder.track();
+        if (into != null && track.format() != null && (track.bits() == 8 || this.pictures != null)) {
+            final long bytes = this.pictures != null ? this.pictures.bytes(track.width(), track.height()) : track.format().frameBytes(track.width(), track.height(), 8);
+            if (into.remaining() < bytes)
+                throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_DEMUXER_SMALL_BUFFER) + "Failed to read the picture due to a buffer smaller than it: " + into.remaining() + " of " + bytes + " bytes");
+        }
         while (true) {
+            this.checkOpen();
             // THE HOUSE-MADE DECODERS HAND THEIR CANVAS OVER, SO ONLY THE BUFFER THE CALLER KEEPS IS WRITTEN
             if (decoder instanceof final CanvasDecoder canvas) {
                 while (!stage.drained && canvas.wants()) this.feed(stage);
@@ -237,7 +266,7 @@ public abstract class Demuxer implements Closeable {
                 if (this.pictures != null) return this.deliver(canvas.peek(), into, old);
                 final ByteBuffer peek = canvas.peek().pixels();
                 final int bytes = peek.remaining();
-                final ByteBuffer target = this.target(bytes, into, old);
+                final ByteBuffer target = this.target(bytes, into, old).order(peek.order());
                 canvas.copy(target, old != null && target == old.pixels() ? this.held(target) : -1L);
                 return this.remember(canvas.frame(target), canvas.serial());
             }
@@ -261,19 +290,19 @@ public abstract class Demuxer implements Closeable {
 
     // WHETHER A PICTURE IS OVER BEFORE THE LAST SEEK'S TARGET
     private boolean early(final long timeMs, final long durationMs) {
-        return this.floorMs != Frame.NO_TIME && timeMs != Frame.NO_TIME && timeMs + Math.max(1L, durationMs) <= this.floorMs;
+        return this.floorMs != Frame.NO_TIME && timeMs != Frame.NO_TIME && timeMs <= this.floorMs - Math.max(1L, durationMs);
     }
 
     // HANDS A PICTURE OVER IN THE BUFFER THE CALLER CHOSE, CONVERTED WHEN ASKED
     private Frame deliver(final Frame frame, final ByteBuffer into, final Frame old) throws IOException {
         if (this.pictures != null) {
             if (into != null) return this.pictures.frame(frame, into);
-            final boolean fits = old != null && !old.pixels().isReadOnly() && old.pixels().remaining() == this.pictures.bytes(frame);
+            final boolean fits = old != null && !old.pixels().isReadOnly() && old.pixels().remaining() == this.pictures.bytes(frame.width(), frame.height());
             return this.pictures.frame(frame, fits ? old.pixels() : null);
         }
         if (into == null && old == null) return frame;
         final ByteBuffer source = frame.pixels();
-        final ByteBuffer target = this.target(source.remaining(), into, old);
+        final ByteBuffer target = this.target(source.remaining(), into, old).order(source.order());
         target.put(target.position(), source, source.position(), source.remaining());
         return new Frame(target, frame.width(), frame.height(), frame.format(), frame.bits(), frame.color(), frame.timeMs(), frame.durationMs());
     }
@@ -283,7 +312,7 @@ public abstract class Demuxer implements Closeable {
         if (into != null) {
             if (into.remaining() < bytes)
                 throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_DEMUXER_SHORT_BUFFER) + "Failed to read the picture due to a buffer smaller than it: " + into.remaining() + " of " + bytes + " bytes");
-            return into.slice(into.position(), bytes).order(into.order());
+            return into.slice(into.position(), bytes);
         }
         if (old != null && !old.pixels().isReadOnly() && old.pixels().remaining() == bytes) return old.pixels();
         return ByteBuffer.allocateDirect(bytes);
@@ -318,10 +347,20 @@ public abstract class Demuxer implements Closeable {
                 stage.decoder().packet(null);
                 return;
             }
+            if (packet.track() == stage.track && stage.keyless && !packet.key()) {
+                packet.close();
+                continue;
+            }
             if (packet.track() == stage.track) {
+                stage.keyless = false;
                 if (stage.lost) this.warnings.add(IT, WaterMedia.WARN_DEMUXER_DROPPED, "Part of " + stage.track + " was dropped, the other track was read too far ahead of it");
                 stage.lost = false;
-                stage.decoder().packet(packet);
+                try {
+                    stage.decoder().packet(packet);
+                } catch (final IOException | RuntimeException | Error e) {
+                    packet.close();
+                    throw e;
+                }
                 return;
             }
             if (other == null || packet.track() != other.track) {
@@ -340,21 +379,31 @@ public abstract class Demuxer implements Closeable {
         private Decoder decoder;
         private long pendingBytes;
         private boolean lost, drained, finished;
+        private boolean keyless; // THE PICTURES WERE DROPPED UP TO HERE AND NONE COUNTS UNTIL A KEYFRAME
 
         private Stage(final MediaInfo.Track track) { this.track = track; }
 
         private Decoder decoder() throws IOException {
-            if (this.decoder == null) this.decoder = Demuxer.this.decoder(this.track);
+            if (this.decoder != null) return this.decoder;
+            this.decoder = Demuxer.this.decoder(this.track);
+            // PICTURES BEFORE THE TARGET NEVER GET COPIED OUT OF FFMPEG
+            if (Demuxer.this.floorMs != Frame.NO_TIME && this.decoder instanceof final FFDecoder ffmpeg) ffmpeg.floor(Demuxer.this.floorMs);
             return this.decoder;
         }
 
         // PAST THE LIMIT THE OLDEST GO. A PICTURE TRACK GOES ON FROM A KEYFRAME, SO ITS DECODER NEVER STARTS IN THE MIDDLE OF A GROUP
         private void hold(final Packet packet) {
+            if (this.keyless && !packet.key()) {
+                packet.close();
+                return;
+            }
+            this.keyless = false;
             this.pending.add(packet);
             this.pendingBytes += packet.data().remaining();
             while (this.pendingBytes > PENDING_BYTES && this.pending.size() > 1) {
                 do this.drop();
-                while (this.track.kind() != MediaType.AUDIO && this.pending.size() > 1 && !this.pending.peek().key());
+                while (this.track.kind() != MediaType.AUDIO && !this.pending.isEmpty() && !this.pending.peek().key());
+                this.keyless = this.track.kind() != MediaType.AUDIO && this.pending.isEmpty();
                 if (!this.lost && this.decoder != null) this.decoder.flush();
                 this.lost = true;
             }
@@ -369,6 +418,7 @@ public abstract class Demuxer implements Closeable {
         private void reset() {
             while (!this.pending.isEmpty()) this.drop();
             this.lost = false;
+            this.keyless = false;
             this.drained = false;
             this.finished = false;
             if (this.decoder != null) this.decoder.flush();

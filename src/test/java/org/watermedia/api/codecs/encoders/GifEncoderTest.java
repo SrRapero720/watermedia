@@ -64,7 +64,7 @@ public class GifEncoderTest {
 
     // DECODES THE GIF AND MATCHES EVERY COMPOSED FRAME AGAINST ITS SOURCE, THRESHOLDED TO ONE-BIT ALPHA
     private static LegacyImageData assertComposition(final byte[] gif, final PixelFormat format, final byte[]... frames) throws IOException {
-        final LegacyImageData image = CodecsAPI.decode(gif);
+        final LegacyImageData image = LegacyImageData.decode(gif);
         assertEquals(frames.length, image.frames().length, "frame count");
         for (int f = 0; f < frames.length; f++) assertArrayEquals(argb(frames[f], format), pixels(image, f), "frame " + f);
         return image;
@@ -259,7 +259,7 @@ public class GifEncoderTest {
                 frame[i * 4 + 2] = (byte) (i * 7);
                 frame[i * 4 + 3] = (byte) alphas[i % alphas.length];
             }
-            final int[] decoded = pixels(CodecsAPI.decode(encode(4, 4, PixelFormat.RGBA, LegacyEncoder.DEFAULT_QUALITY, 0, steps(1), frame)), 0);
+            final int[] decoded = pixels(LegacyImageData.decode(encode(4, 4, PixelFormat.RGBA, LegacyEncoder.DEFAULT_QUALITY, 0, steps(1), frame)), 0);
             for (int i = 0; i < 16; i++) {
                 final int expected = alphas[i % alphas.length] < 128 ? 0 : 0xFF000000 | (i * 16) << 16 | (255 - i * 16) << 8 | i * 7;
                 assertEquals(expected, decoded[i], "pixel " + i);
@@ -334,8 +334,8 @@ public class GifEncoderTest {
             final ImageDescriptor window = images.get(1).descriptor();
             assertArrayEquals(new int[] { 48, 56, 40, 30 }, new int[] { window.left(), window.top(), window.width(), window.height() }, "only the shifted window is quantized again");
 
-            final LegacyImageData flatImage = CodecsAPI.decode(plain);
-            final LegacyImageData noisyImage = CodecsAPI.decode(dithered);
+            final LegacyImageData flatImage = LegacyImageData.decode(plain);
+            final LegacyImageData noisyImage = LegacyImageData.decode(dithered);
             for (int f = 0; f < frames.length; f++) {
                 final int[] expected = argb(frames[f], PixelFormat.RGB);
                 final double[] flat = error(expected, pixels(flatImage, f), 128);
@@ -360,7 +360,7 @@ public class GifEncoderTest {
                 frame[i * 4 + 2] = (byte) (i % 256);
                 frame[i * 4 + 3] = (byte) (i < 256 ? 255 : 0);
             }
-            final int[] decoded = pixels(CodecsAPI.decode(encode(32, 16, PixelFormat.RGBA, 0, 0, steps(1), frame)), 0);
+            final int[] decoded = pixels(LegacyImageData.decode(encode(32, 16, PixelFormat.RGBA, 0, 0, steps(1), frame)), 0);
             for (int i = 0; i < 32 * 16; i++) {
                 if (i >= 256) {
                     assertEquals(0, decoded[i], "pixel " + i + " stays transparent");
@@ -387,7 +387,7 @@ public class GifEncoderTest {
             try (final LegacyEncoder encoder = CodecsAPI.encoder(Container.GIF, out, new LegacyEncoder.Video(VideoCodec.GIF, 8, 8, PixelFormat.RGB, 30), null)) {
                 for (int f = 0; f < frames.length; f++) encoder.video(ByteBuffer.wrap(frames[f]), pts[f]);
             }
-            final LegacyImageData image = CodecsAPI.decode(out.toByteArray());
+            final LegacyImageData image = LegacyImageData.decode(out.toByteArray());
             for (final long delay: image.delays()) assertTrue(delay == 30L || delay == 40L, "delay " + delay);
             // 31 FRAMES OF 1/30 S, THE LAST ONE LASTING 1 / fps AS WELL
             assertTrue(Math.abs(image.duration() - 31_000L / 30) <= 5L, "duration " + image.duration());
@@ -397,7 +397,7 @@ public class GifEncoderTest {
         @DisplayName("Frames shorter than 20 ms play 20 ms, not the 100 ms readers give to 0 and 1 cs, and the last lasts 1 / fps")
         void shortFrames() throws IOException {
             final byte[][] frames = { picture(8, 8, PixelFormat.RGB, 0), picture(8, 8, PixelFormat.RGB, 1), picture(8, 8, PixelFormat.RGB, 2) };
-            final LegacyImageData image = CodecsAPI.decode(encode(8, 8, PixelFormat.RGB, LegacyEncoder.DEFAULT_QUALITY, 0, new long[] { 0L, 4_000L, 8_000L }, frames));
+            final LegacyImageData image = LegacyImageData.decode(encode(8, 8, PixelFormat.RGB, LegacyEncoder.DEFAULT_QUALITY, 0, new long[] { 0L, 4_000L, 8_000L }, frames));
             assertArrayEquals(new long[] { 20L, 20L, 1_000L / FPS }, image.delays(), "delays in ms");
         }
 

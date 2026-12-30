@@ -45,7 +45,7 @@ public class CodecsApiContractTest {
         @Test
         @DisplayName("Unknown bytes are an UnsupportedFormatException")
         void unknownBytes() {
-            assertThrows(UnsupportedFormatException.class, () -> CodecsAPI.decode(new byte[] { 0x00, 0x11, 0x22, 0x33, 0x44 }));
+            assertThrows(UnsupportedFormatException.class, () -> LegacyImageData.decode(new byte[] { 0x00, 0x11, 0x22, 0x33, 0x44 }));
         }
 
         @Test
@@ -96,9 +96,9 @@ public class CodecsApiContractTest {
         @DisplayName("decode accepts buffers and streams, sniff accepts buffers, and null arguments are rejected")
         void overloadsAndArguments() throws Exception {
             final byte[] bytes = Fixtures.readAll(Fixtures.PNG_STATIC);
-            final LegacyImageData fromArray = CodecsAPI.decode(bytes);
-            final LegacyImageData fromBuffer = CodecsAPI.decode(ByteBuffer.wrap(bytes));
-            final LegacyImageData fromStream = CodecsAPI.decode(new ByteArrayInputStream(bytes));
+            final LegacyImageData fromArray = LegacyImageData.decode(bytes);
+            final LegacyImageData fromBuffer = LegacyImageData.decode(ByteBuffer.wrap(bytes));
+            final LegacyImageData fromStream = LegacyImageData.decode(new ByteArrayInputStream(bytes));
             assertEquals(fromArray.frames().length, fromBuffer.frames().length, "buffer decode frame count");
             assertEquals(fromArray.width(), fromStream.width(), "stream decode width");
             assertEquals(fromArray.format(), fromStream.format(), "stream decode layout");
@@ -108,8 +108,8 @@ public class CodecsApiContractTest {
             assertEquals(0, probe.position(), "sniffing a buffer leaves its position alone");
 
             assertThrows(IllegalArgumentException.class, () -> CodecsAPI.reader(null));
-            assertThrows(IllegalArgumentException.class, () -> CodecsAPI.decode((byte[]) null));
-            assertThrows(IllegalArgumentException.class, () -> CodecsAPI.decode((InputStream) null));
+            assertThrows(IllegalArgumentException.class, () -> LegacyImageData.decode((byte[]) null));
+            assertThrows(IllegalArgumentException.class, () -> LegacyImageData.decode((InputStream) null));
             assertThrows(IllegalArgumentException.class, () -> CodecsAPI.sniff((ByteBuffer) null));
             final ByteBuffer source = ByteBuffer.wrap(bytes);
             assertThrows(IllegalArgumentException.class, () -> CodecsAPI.reader(source, PixelFormat.YUV420P));

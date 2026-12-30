@@ -51,7 +51,7 @@ public final class Muldex {
     public Muldex(final String name, final String... codecs) {
         if (name == null || name.isBlank()) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_MULDEX_NAME) + "Failed to create the format due to missing name");
         final Set<String> unique = new LinkedHashSet<>();
-        for (final String codec: codecs) unique.add(Registry.canonical(codec));
+        if (codecs != null) for (final String codec: codecs) unique.add(Registry.canonical(codec));
         this.name = name.strip().toUpperCase(Locale.ROOT);
         this.codecs = List.copyOf(unique);
     }

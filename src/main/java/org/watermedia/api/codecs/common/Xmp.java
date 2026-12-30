@@ -1,6 +1,7 @@
 package org.watermedia.api.codecs.common;
 
 import org.watermedia.api.codecs.ImageMetadata;
+import org.watermedia.api.codecs.MediaMetadata;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -17,6 +18,19 @@ public final class Xmp {
 
     /** Adds the title, description, copyright, label comment, creation time, software and authors found in the packet. */
     public static void read(final ImageMetadata metadata, final byte[] packet) {
+        final MediaMetadata fields = new MediaMetadata();
+        read(fields, packet);
+        if (fields.title() != null) metadata.title(fields.title());
+        if (fields.description() != null) metadata.description(fields.description());
+        if (fields.copyright() != null) metadata.copyright(fields.copyright());
+        if (fields.creationTime() != null) metadata.creationTime(fields.creationTime());
+        if (fields.software() != null) metadata.software(fields.software());
+        for (final String comment: fields.comments()) metadata.comment(comment);
+        for (final String author: fields.authors()) metadata.author(author);
+    }
+
+    /** Adds the title, description, copyright, label comment, creation time, software and authors found in the packet. */
+    public static void read(final MediaMetadata metadata, final byte[] packet) {
         if (packet == null || packet.length == 0) return;
         final String xml = new String(packet, StandardCharsets.UTF_8);
         final String title = first(xml, "dc:title", "rdf:li");

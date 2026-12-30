@@ -27,6 +27,7 @@ public abstract class CanvasDecoder extends Decoder {
     private final int[][] changes = new int[HISTORY][4 * MAX_CHANGES];
     private final int[] changeCount = new int[HISTORY];
     private long serial;
+    private boolean torn; // THE CANVAS CHANGED WITHOUT A PICTURE COMING OUT
     private ByteBuffer canvas; // LATEST PICTURE, OWNED BY THE DECODER
     private long timeMs = Frame.NO_TIME;
     private long durationMs;
@@ -52,7 +53,13 @@ public abstract class CanvasDecoder extends Decoder {
         final int slot = (int) ((this.serial + 1) % HISTORY);
         this.changeCount[slot] = UNREPORTED;
         final ByteBuffer next = this.compose();
-        if (next == null) return false;
+        // WHAT IT REPORTED WITHOUT GIVING A PICTURE BELONGS TO THE NEXT ONE
+        if (next == null) {
+            this.torn |= this.changeCount[slot] != UNREPORTED;
+            return false;
+        }
+        if (this.torn) this.changeCount[slot] = WHOLE;
+        this.torn = false;
         if (this.changeCount[slot] == UNREPORTED) this.changeCount[slot] = WHOLE;
         this.canvas = next;
         this.serial++;
@@ -70,7 +77,7 @@ public abstract class CanvasDecoder extends Decoder {
 
     /** Returns the latest picture over pixels that hold it. */
     public final Frame frame(final ByteBuffer pixels) {
-        final PixelFormat format = this.track.format();
+        final PixelFormat format = this.track.format() == null ? PixelFormat.BGRA : this.track.format();
         return new Frame(pixels, this.track.width(), this.track.height(), format, 8,
                 format == PixelFormat.GRAY ? Colorimetry.guess(format, this.track.width(), this.track.height()) : Colorimetry.SRGB, this.timeMs, this.durationMs);
     }
@@ -93,7 +100,7 @@ public abstract class CanvasDecoder extends Decoder {
             throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CANVAS_SHORT) + "Failed to copy the picture due to a buffer smaller than it: " + dst.remaining() + " of " + bytes + " bytes");
 
         // AN UNKNOWN COPY OR ONE OLDER THAN THE HISTORY TAKES THE WHOLE PICTURE, AND SO DO CHANGES WHOSE ROW COPIES WOULD COST MORE
-        boolean whole = since < 0L || since > this.serial || this.serial - since >= HISTORY;
+        boolean whole = since <= 0L || since > this.serial || this.serial - since >= HISTORY;
         long cost = 0L;
         for (long s = since + 1; !whole && s <= this.serial; s++) {
             final int count = this.changeCount[(int) (s % HISTORY)];
@@ -113,6 +120,10 @@ public abstract class CanvasDecoder extends Decoder {
             }
         }
     }
+
+    /** Lets go of the canvas; a decoder that overrides it calls this too. */
+    @Override
+    public void close() { this.canvas = null; }
 
     // PROTECTED HOOKS
     /** Composes the next picture into a reused direct buffer in the track's format, positioned at zero, or returns null when it needs a packet. */
@@ -134,8 +145,8 @@ public abstract class CanvasDecoder extends Decoder {
         if (this.changeCount[slot] == UNREPORTED) this.changeCount[slot] = 0;
         final int x0 = Math.max(0, x);
         final int y0 = Math.max(0, y);
-        final int x1 = Math.min(this.track.width(), x + w);
-        final int y1 = Math.min(this.track.height(), y + h);
+        final int x1 = (int) Math.min(this.track.width(), (long) x + w);
+        final int y1 = (int) Math.min(this.track.height(), (long) y + h);
         if (x1 <= x0 || y1 <= y0) return;
         final int count = this.changeCount[slot];
         if (count == MAX_CHANGES) {

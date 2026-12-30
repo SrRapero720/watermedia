@@ -7,9 +7,12 @@ import org.bytedeco.javacpp.BytePointer;
 import org.bytedeco.javacpp.Loader;
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
+import org.watermedia.api.codecs.dds.DdsReader;
 import org.watermedia.api.codecs.encoders.FFEncoder;
 import org.watermedia.api.codecs.encoders.GifEncoder;
 import org.watermedia.api.codecs.encoders.PngEncoder;
+import org.watermedia.api.codecs.ffmpeg.FFDemuxer;
+import org.watermedia.api.codecs.ffmpeg.FFSource;
 import org.watermedia.api.codecs.readers.GifReader;
 import org.watermedia.api.codecs.readers.JpegReader;
 import org.watermedia.api.codecs.readers.NetpbmReader;
@@ -32,6 +35,7 @@ import org.watermedia.tools.FFTool;
 import org.watermedia.tools.IOTool;
 import org.watermedia.tools.ThreadTool;
 
+import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -43,6 +47,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.CodeSource;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -113,80 +119,78 @@ public final class CodecsAPI extends WaterMedia.Module {
     /** GIF application extensions as {@code Map<String, List<byte[]>>}, identifier plus authentication code to payloads. */
     public static final String GIF_METAKEY_APPLICATION_EXTENSION = "gif.application_extension";
 
-    // FORMAT SIGNATURES: THE FIRST GROUP DISPATCHES reader, EVERY GROUP FEEDS sniff
+    // SIGNATURES OF THE HOUSE-MADE FORMATS, WHICH OPEN WITHOUT FFMPEG
     private static final byte[] PNG_HEADER = { (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
     private static final byte[] JPEG_HEADER = { (byte) 0xFF, (byte) 0xD8 };
     private static final byte[] GIF87_HEADER = { 'G', 'I', 'F', '8', '7', 'a' };
     private static final byte[] GIF89_HEADER = { 'G', 'I', 'F', '8', '9', 'a' };
     private static final byte[] RIFF_HEADER = { 'R', 'I', 'F', 'F' };
     private static final byte[] WEBP_HEADER = { 'W', 'E', 'B', 'P' };
-
-    // ADDITIONAL IMAGE SIGNATURES (USED ONLY BY sniff)
-    private static final byte[] BMP_HEADER = { 'B', 'M' };
-    private static final byte[] TIFF_LE_HEADER = { 0x49, 0x49, 0x2A, 0x00 };
-    private static final byte[] TIFF_BE_HEADER = { 0x4D, 0x4D, 0x00, 0x2A };
-    private static final byte[] PSD_HEADER = { '8', 'B', 'P', 'S' };
-    private static final byte[] ICO_HEADER = { 0x00, 0x00, 0x01, 0x00 };
-    private static final byte[] CUR_HEADER = { 0x00, 0x00, 0x02, 0x00 };
-    private static final byte[] JP2_HEADER = { 0x00, 0x00, 0x00, 0x0C, 0x6A, 0x50, 0x20, 0x20, 0x0D, 0x0A, (byte) 0x87, 0x0A };
-    private static final byte[] J2K_HEADER = { (byte) 0xFF, 0x4F, (byte) 0xFF, 0x51 };
-    private static final byte[] JXL_CODESTREAM_HEADER = { (byte) 0xFF, 0x0A };
-    private static final byte[] JXL_CONTAINER_HEADER = { 0x00, 0x00, 0x00, 0x0C, 'J', 'X', 'L', ' ', 0x0D, 0x0A, (byte) 0x87, 0x0A };
     private static final byte[] DDS_HEADER = { 'D', 'D', 'S', ' ' };
-    private static final byte[] ICNS_HEADER = { 'i', 'c', 'n', 's' };
-    private static final byte[] QOI_HEADER = { 'q', 'o', 'i', 'f' };
-    private static final byte[] FLIF_HEADER = { 'F', 'L', 'I', 'F' };
-    private static final byte[] EXR_HEADER = { 0x76, 0x2F, 0x31, 0x01 };
-    private static final byte[] XCF_HEADER = { 'g', 'i', 'm', 'p', ' ', 'x', 'c', 'f', ' ' };
-    private static final byte[] KTX_HEADER = { (byte) 0xAB, 'K', 'T', 'X', ' ' };
-
-    // VIDEO CONTAINER / RAW-STREAM SIGNATURES
     private static final byte[] FTYP_HEADER = { 'f', 't', 'y', 'p' }; // ISO BMFF, AT OFFSET 4
-    private static final byte[] EBML_HEADER = { 0x1A, 0x45, (byte) 0xDF, (byte) 0xA3 }; // MATROSKA / WEBM
-    private static final byte[] FLV_HEADER = { 'F', 'L', 'V' };
-    private static final byte[] ASF_HEADER = { 0x30, 0x26, (byte) 0xB2, 0x75, (byte) 0x8E, 0x66, (byte) 0xCF, 0x11 }; // WMV / WMA
-    private static final byte[] MPEG_PS_HEADER = { 0x00, 0x00, 0x01, (byte) 0xBA }; // MPEG PROGRAM STREAM
-    private static final byte[] MPEG_SEQ_HEADER = { 0x00, 0x00, 0x01, (byte) 0xB3 }; // MPEG VIDEO SEQUENCE
-    private static final byte[] H264_NAL_HEADER = { 0x00, 0x00, 0x00, 0x01 }; // RAW H.264/H.265 ANNEX B
-    private static final byte[] REALMEDIA_HEADER = { 0x2E, 'R', 'M', 'F' };
-    private static final byte[] MXF_HEADER = { 0x06, 0x0E, 0x2B, 0x34 };
+    private static final byte[] OGG_HEADER = { 'O', 'g', 'g', 'S' };  // THE CODEC ID IN ITS FIRST PAGE DECIDES THE TYPE
 
-    // AUDIO SIGNATURES
-    private static final byte[] ID3_HEADER = { 'I', 'D', '3' }; // MP3 WITH ID3v2 TAG
-    private static final byte[] FLAC_HEADER = { 'f', 'L', 'a', 'C' };
-    private static final byte[] MIDI_HEADER = { 'M', 'T', 'h', 'd' };
-    private static final byte[] AU_HEADER = { 0x2E, 's', 'n', 'd' };
-    private static final byte[] AMR_HEADER = { '#', '!', 'A', 'M', 'R' };
-    private static final byte[] CAF_HEADER = { 'c', 'a', 'f', 'f' };
-    private static final byte[] DSF_HEADER = { 'D', 'S', 'D', ' ' };
-    private static final byte[] MPC_SV8_HEADER = { 'M', 'P', 'C', 'K' };
-    private static final byte[] MPC_SV7_HEADER = { 'M', 'P', '+' };
-    private static final byte[] WAVPACK_HEADER = { 'w', 'v', 'p', 'k' };
-    private static final byte[] APE_HEADER = { 'M', 'A', 'C', ' ' };
-    private static final byte[] TTA_HEADER = { 'T', 'T', 'A', '1' };
-    private static final byte[] REALAUDIO_HEADER = { 0x2E, 'r', 'a', (byte) 0xFD };
-    private static final byte[] AC3_HEADER = { 0x0B, 0x77 };
-    private static final byte[] DTS_HEADER = { 0x7F, (byte) 0xFE, (byte) 0x80, 0x01 };
+    // EVERY OTHER SIGNATURE sniff KNOWS, IN ORDER: THE FIRST MATCH WINS
+    private static final Signature[] SIGNATURES = {
+            new Signature(MediaType.AUDIO, 8, new byte[] { 'W', 'A', 'V', 'E' }, RIFF_HEADER),
+            new Signature(MediaType.VIDEO, 8, new byte[] { 'A', 'V', 'I', ' ' }, RIFF_HEADER),
+            new Signature(MediaType.UNKNOWN, 0, RIFF_HEADER),
+            new Signature(MediaType.AUDIO, 8, new byte[] { 'A', 'I', 'F', 'F' }, new byte[] { 'F', 'O', 'R', 'M' }),
+            new Signature(MediaType.AUDIO, 8, new byte[] { 'A', 'I', 'F', 'C' }, new byte[] { 'F', 'O', 'R', 'M' }),
+            // IMAGES
+            new Signature(MediaType.IMAGE, 0, new byte[] { 'B', 'M' }),
+            new Signature(MediaType.IMAGE, 0, new byte[] { 0x49, 0x49, 0x2A, 0x00 }), // TIFF, LITTLE ENDIAN
+            new Signature(MediaType.IMAGE, 0, new byte[] { 0x4D, 0x4D, 0x00, 0x2A }), // TIFF, BIG ENDIAN
+            new Signature(MediaType.IMAGE, 0, new byte[] { '8', 'B', 'P', 'S' }), // PSD
+            new Signature(MediaType.IMAGE, 0, new byte[] { 0x00, 0x00, 0x00, 0x0C, 0x6A, 0x50, 0x20, 0x20, 0x0D, 0x0A, (byte) 0x87, 0x0A }), // JPEG 2000
+            new Signature(MediaType.IMAGE, 0, new byte[] { (byte) 0xFF, 0x4F, (byte) 0xFF, 0x51 }), // JPEG 2000 CODESTREAM
+            new Signature(MediaType.IMAGE, 0, new byte[] { 0x00, 0x00, 0x00, 0x0C, 'J', 'X', 'L', ' ', 0x0D, 0x0A, (byte) 0x87, 0x0A }), // JPEG XL
+            new Signature(MediaType.IMAGE, 0, new byte[] { (byte) 0xFF, 0x0A }), // JPEG XL CODESTREAM
+            new Signature(MediaType.IMAGE, 0, new byte[] { 0x00, 0x00, 0x01, 0x00 }), // ICO
+            new Signature(MediaType.IMAGE, 0, new byte[] { 0x00, 0x00, 0x02, 0x00 }), // CUR
+            new Signature(MediaType.IMAGE, 0, new byte[] { 'i', 'c', 'n', 's' }),
+            new Signature(MediaType.IMAGE, 0, new byte[] { 'q', 'o', 'i', 'f' }),
+            new Signature(MediaType.IMAGE, 0, new byte[] { 'F', 'L', 'I', 'F' }),
+            new Signature(MediaType.IMAGE, 0, new byte[] { 0x76, 0x2F, 0x31, 0x01 }), // OPENEXR
+            new Signature(MediaType.IMAGE, 0, new byte[] { 'g', 'i', 'm', 'p', ' ', 'x', 'c', 'f', ' ' }),
+            new Signature(MediaType.IMAGE, 0, new byte[] { (byte) 0xAB, 'K', 'T', 'X', ' ' }),
+            new Signature(MediaType.IMAGE, 0, new byte[] { '#', '?' }), // RADIANCE HDR
+            // VIDEO
+            new Signature(MediaType.VIDEO, 0, new byte[] { 0x1A, 0x45, (byte) 0xDF, (byte) 0xA3 }), // MATROSKA AND WEBM
+            new Signature(MediaType.VIDEO, 0, new byte[] { 'F', 'L', 'V' }),
+            new Signature(MediaType.VIDEO, 0, new byte[] { 0x30, 0x26, (byte) 0xB2, 0x75, (byte) 0x8E, 0x66, (byte) 0xCF, 0x11 }), // WMV AND WMA
+            new Signature(MediaType.VIDEO, 0, new byte[] { 0x00, 0x00, 0x01, (byte) 0xBA }), // MPEG PROGRAM STREAM
+            new Signature(MediaType.VIDEO, 0, new byte[] { 0x00, 0x00, 0x01, (byte) 0xB3 }), // MPEG VIDEO SEQUENCE
+            new Signature(MediaType.VIDEO, 0, new byte[] { 0x00, 0x00, 0x00, 0x01 }), // RAW H.264 OR H.265 ANNEX B
+            new Signature(MediaType.VIDEO, 0, new byte[] { 0x2E, 'R', 'M', 'F' }), // REALMEDIA
+            new Signature(MediaType.VIDEO, 0, new byte[] { 0x06, 0x0E, 0x2B, 0x34 }), // MXF
+            new Signature(MediaType.VIDEO, 188, new byte[] { 0x47 }, new byte[] { 0x47 }), // MPEG-TS REPEATS ITS SYNC BYTE EVERY 188
+            // AUDIO
+            new Signature(MediaType.AUDIO, 0, new byte[] { 'I', 'D', '3' }), // MP3 WITH AN ID3v2 TAG
+            new Signature(MediaType.AUDIO, 0, new byte[] { 'f', 'L', 'a', 'C' }),
+            new Signature(MediaType.AUDIO, 0, new byte[] { 'M', 'T', 'h', 'd' }), // MIDI
+            new Signature(MediaType.AUDIO, 0, new byte[] { 0x2E, 's', 'n', 'd' }), // AU
+            new Signature(MediaType.AUDIO, 0, new byte[] { '#', '!', 'A', 'M', 'R' }),
+            new Signature(MediaType.AUDIO, 0, new byte[] { 'c', 'a', 'f', 'f' }),
+            new Signature(MediaType.AUDIO, 0, new byte[] { 'D', 'S', 'D', ' ' }),
+            new Signature(MediaType.AUDIO, 0, new byte[] { 'M', 'P', 'C', 'K' }), // MUSEPACK SV8
+            new Signature(MediaType.AUDIO, 0, new byte[] { 'M', 'P', '+' }), // MUSEPACK SV7
+            new Signature(MediaType.AUDIO, 0, new byte[] { 'w', 'v', 'p', 'k' }), // WAVPACK
+            new Signature(MediaType.AUDIO, 0, new byte[] { 'M', 'A', 'C', ' ' }), // MONKEY'S AUDIO
+            new Signature(MediaType.AUDIO, 0, new byte[] { 'T', 'T', 'A', '1' }),
+            new Signature(MediaType.AUDIO, 0, new byte[] { 0x2E, 'r', 'a', (byte) 0xFD }), // REALAUDIO
+            new Signature(MediaType.AUDIO, 0, new byte[] { 0x0B, 0x77 }), // AC-3
+            new Signature(MediaType.AUDIO, 0, new byte[] { 0x7F, (byte) 0xFE, (byte) 0x80, 0x01 }) // DTS
+    };
+    private static final Signature[] SUBTITLE_SIGNATURES = {
+            new Signature(MediaType.SUBTITLES, 0, new byte[] { 'W', 'E', 'B', 'V', 'T', 'T' }),
+            new Signature(MediaType.SUBTITLES, 0, new byte[] { '[', 'S', 'c', 'r', 'i', 'p', 't', ' ', 'I', 'n', 'f', 'o', ']' })
+    };
 
-    // RIFF / FORM SUBTYPES (AT OFFSET 8)
-    private static final byte[] RIFF_WAVE = { 'W', 'A', 'V', 'E' };
-    private static final byte[] RIFF_AVI = { 'A', 'V', 'I', ' ' };
-    private static final byte[] FORM_HEADER = { 'F', 'O', 'R', 'M' };
-    private static final byte[] AIFF_HEADER = { 'A', 'I', 'F', 'F' };
-    private static final byte[] AIFC_HEADER = { 'A', 'I', 'F', 'C' };
-
-    // OGG IS A SHARED CONTAINER; THE CODEC ID IN ITS FIRST PAGE DECIDES THE TYPE
-    private static final byte[] OGG_HEADER = { 'O', 'g', 'g', 'S' };
-
-    // TEXT SUBTITLES
-    private static final byte[] WEBVTT_HEADER = { 'W', 'E', 'B', 'V', 'T', 'T' };
-    private static final byte[] ASS_HEADER = { '[', 'S', 'c', 'r', 'i', 'p', 't', ' ', 'I', 'n', 'f', 'o', ']' };
-
-    // BYTES SCANNED FOR THE SVG ROOT ELEMENT (PROLOG/COMMENTS/DOCTYPE MAY PRECEDE <svg>)
-    private static final int SVG_SNIFF_WINDOW_BYTES = 4_096;
-    // BYTES READ FROM THE STREAM FOR SNIFFING; COVERS THE MPEG-TS 188-BYTE SYNC CHECK AND MATCHES
-    // THE SVG SNIFF WINDOW SO sniff ACCEPTS THE SAME PROLOG-HEAVY SVGS AS reader
-    private static final int PROBE_SIZE = SVG_SNIFF_WINDOW_BYTES;
+    // BYTES READ TO IDENTIFY A SOURCE: AN SVG MAY OPEN WITH A PROLOG, COMMENTS AND A DOCTYPE BEFORE ITS ROOT ELEMENT
+    private static final int PROBE_SIZE = 4_096;
+    // MOST PIXELS decode KEEPS, AND MOST BYTES OF A SOURCE READ WHOLE. ABOUT TWICE THE LARGEST LEGITIMATE ANIMATION MEASURED
+    private static final long MAX_IMAGE_BYTES = 512L << 20;
 
     // FFMPEG LIBRARIES IN LOAD ORDER, WITH THE MAJOR AND MINOR THE BINDINGS WERE COMPILED AGAINST (INLINED BY JAVAC, NOTHING LOADS HERE)
     private static final String[] FFMPEG_LIBRARIES = { "avutil", "swresample", "avcodec", "avformat", "swscale", "avfilter" };
@@ -283,63 +287,6 @@ public final class CodecsAPI extends WaterMedia.Module {
     }
 
     /**
-     * Decodes every frame of an encoded image in the reader's own layout: BGRA for every format
-     * except a grayscale JPEG, which stays one luma byte per pixel; {@link LegacyImageData#format()}
-     * tells which. Use {@link #decode(byte[], PixelFormat)} when a uniform layout matters.
-     *
-     * @param data the whole encoded file
-     * @return the decoded frames, their layout, delays and repeat count
-     * @throws IOException on unsupported format or malformed bitstream
-     * @see #reader(ByteBuffer)
-     */
-    public static LegacyImageData decode(final byte[] data) throws IOException {
-        return decode(data, null);
-    }
-
-    /**
-     * Decodes every frame of an encoded image into the requested pixel layout, closing the
-     * underlying reader before returning.
-     *
-     * @param data            the whole encoded file
-     * @param requestedFormat {@link PixelFormat#BGRA}, {@link PixelFormat#RGBA} or {@link PixelFormat#GRAY}, or {@code null} for the reader's own layout
-     * @return the decoded frames, their layout, delays and repeat count
-     * @throws IOException on unsupported format or malformed bitstream
-     * @throws IllegalArgumentException when {@code data} is null or the matched reader is asked for another layout
-     * @see #reader(ByteBuffer, PixelFormat)
-     */
-    public static LegacyImageData decode(final byte[] data, final PixelFormat requestedFormat) throws IOException {
-        if (data == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_DECODE_NULL_DATA) + "Failed to decode the image due to null data");
-        return decode(ByteBuffer.wrap(data), requestedFormat);
-    }
-
-    /** Decodes every frame of an encoded image held in a buffer; see {@link #decode(byte[])}. */
-    public static LegacyImageData decode(final ByteBuffer source) throws IOException {
-        return decode(source, null);
-    }
-
-    /** Decodes every frame of an encoded image held in a buffer into the requested layout; see {@link #decode(byte[], PixelFormat)}. */
-    public static LegacyImageData decode(final ByteBuffer source, final PixelFormat requestedFormat) throws IOException {
-        try (final ImageReader reader = reader(source, requestedFormat)) {
-            return reader.readAll();
-        }
-    }
-
-    /** Decodes every frame of an encoded image read from a stream, which stays open; see {@link #decode(byte[])}. */
-    public static LegacyImageData decode(final InputStream in) throws IOException {
-        return decode(in, null);
-    }
-
-    /**
-     * Decodes every frame of an encoded image read from a stream into the requested layout. The
-     * stream is read to its end, at most {@link ImageReader#MAX_DECODED_BYTES} encoded bytes, and
-     * stays open; see {@link #decode(byte[], PixelFormat)}.
-     */
-    public static LegacyImageData decode(final InputStream in, final PixelFormat requestedFormat) throws IOException {
-        if (in == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_DECODE_NULL_STREAM) + "Failed to decode the image due to null stream");
-        return decode(ByteBuffer.wrap(IOTool.readLimited(in, ImageReader.MAX_DECODED_BYTES, -1L, 0L)), requestedFormat);
-    }
-
-    /**
      * Opens an {@link LegacyEncoder} that writes {@code container} into {@code file}, replacing it; FFmpeg containers
      * encode into {@code <file>.part} and rename it over the target once finished.
      *
@@ -383,127 +330,219 @@ public final class CodecsAPI extends WaterMedia.Module {
         };
     }
 
-    /**
-     * Sniffs the {@link MediaType} of a stream by matching its leading bytes against the known
-     * container, codec and raw-format signatures across images, video and audio. This is the
-     * authoritative classifier when a server reports an ambiguous MIME type (such as
-     * {@code application/octet-stream}), where the content type and the URL extension are
-     * unreliable.
-     *
-     * <p>Reads up to {@value #PROBE_SIZE} bytes and never closes {@code in}; the caller keeps
-     * ownership of the stream. The probed bytes are consumed, so a caller that also needs the body
-     * must buffer or re-open the stream.
-     *
-     * @param in the stream to inspect; its leading bytes are consumed
-     * @return the detected type, or {@link MediaType#UNKNOWN} when nothing matches
-     * @throws IOException if reading the stream fails
-     * @throws IllegalArgumentException when {@code in} is null
-     */
-    public static MediaType sniff(final InputStream in) throws IOException {
-        if (in == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_SNIFF_NULL_STREAM) + "Failed to sniff the media type due to null stream");
-        return sniff(ByteBuffer.wrap(in.readNBytes(PROBE_SIZE)));
+    // PUBLIC API: READING
+    /** Returns what kind of media the bytes are, {@link MediaType#UNKNOWN} when nothing matches. */
+    public static MediaType sniff(final byte[] source) {
+        if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_SNIFF_NULL_BYTES) + "Failed to sniff the media type due to null source");
+        return sniff(ByteBuffer.wrap(source));
     }
 
     /**
-     * Sniffs the {@link MediaType} of buffered bytes by matching their leading bytes the same way
-     * {@link #sniff(InputStream)} does; the buffer position is left untouched.
+     * Returns what kind of media a stream is, {@link MediaType#UNKNOWN} when nothing matches, and puts the stream back where it
+     * was without closing it.
      *
-     * @param source the bytes to inspect, from their position
-     * @return the detected type, or {@link MediaType#UNKNOWN} when nothing matches
-     * @throws IllegalArgumentException when {@code source} is null
+     * @throws IllegalArgumentException when the stream cannot go back; wrap it in a {@link BufferedInputStream}
      */
+    public static MediaType sniff(final InputStream source) throws IOException {
+        if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_SNIFF_NULL_STREAM) + "Failed to sniff the media type due to null stream");
+        if (!source.markSupported()) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_SNIFF_NO_MARK) + "Failed to sniff the media type, the stream cannot go back, wrap it in a BufferedInputStream");
+        source.mark(PROBE_SIZE);
+        final byte[] head = source.readNBytes(PROBE_SIZE);
+        source.reset();
+        return sniff(ByteBuffer.wrap(head));
+    }
+
+    /** Returns what kind of media a file is, {@link MediaType#UNKNOWN} when nothing matches. */
+    public static MediaType sniff(final Path source) throws IOException {
+        if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_SNIFF_NULL_PATH) + "Failed to sniff the media type due to null path");
+        return sniff(head(source));
+    }
+
+    /** Returns what kind of media the buffer holds from its position, which stays; {@link MediaType#UNKNOWN} when nothing matches. */
     public static MediaType sniff(final ByteBuffer source) {
         if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_SNIFF_NULL_SOURCE) + "Failed to sniff the media type due to null source");
-        final byte[] h = new byte[Math.min(source.remaining(), PROBE_SIZE)];
-        source.get(source.position(), h);
-        if (h.length < 2) return MediaType.UNKNOWN;
-        final ByteBuffer b = ByteBuffer.wrap(h);
+        final ByteBuffer b = source.slice(source.position(), Math.min(source.remaining(), PROBE_SIZE));
+        if (b.limit() < 2) return MediaType.UNKNOWN;
 
-        // RIFF FAMILY: THE FORM TYPE AT OFFSET 8 DECIDES (WAVE=AUDIO, AVI=VIDEO, WEBP=IMAGE)
-        if (DataTool.startsWith(b, 0, RIFF_HEADER)) {
-            if (DataTool.startsWith(b, 8, WEBP_HEADER)) return MediaType.IMAGE;
-            if (DataTool.startsWith(b, 8, RIFF_AVI)) return MediaType.VIDEO;
-            if (DataTool.startsWith(b, 8, RIFF_WAVE)) return MediaType.AUDIO;
-            return MediaType.UNKNOWN;
+        // WHAT WATERMEDIA OPENS ITSELF, THEN WHAT MODS REGISTERED, THEN EVERY OTHER KNOWN SIGNATURE
+        if (house(b) != null) return MediaType.IMAGE;
+        final Registry.Format registered = Registry.format(b, 0);
+        if (registered != null) return registered.type();
+        if (DataTool.startsWith(b, 4, FTYP_HEADER)) {
+            final byte[] brand = new byte[Math.max(0, Math.min(4, b.limit() - 8))];
+            b.get(8, brand);
+            return ofFtyp(new String(brand, StandardCharsets.US_ASCII));
         }
+        for (final Signature signature: SIGNATURES) if (signature.matches(b, 0)) return signature.type();
 
-        // ISO BASE MEDIA (MP4/MOV/HEIF/AVIF/3GP/M4A...): THE BRAND AT OFFSET 8 DECIDES
-        if (DataTool.startsWith(b, 4, FTYP_HEADER)) return ofFtyp(12 > h.length ? "" : new String(h, 8, 4, StandardCharsets.US_ASCII));
-
-        // AIFF / AIFF-C
-        if (DataTool.startsWith(b, 0, FORM_HEADER) && (DataTool.startsWith(b, 8, AIFF_HEADER) || DataTool.startsWith(b, 8, AIFC_HEADER)))
-            return MediaType.AUDIO;
-
-        // IMAGES: EXACT MAGIC
-        if (DataTool.startsWith(b, 0, PNG_HEADER)) return MediaType.IMAGE;
-        if (DataTool.startsWith(b, 0, JPEG_HEADER)) return MediaType.IMAGE;
-        if (DataTool.startsWith(b, 0, GIF87_HEADER) || DataTool.startsWith(b, 0, GIF89_HEADER)) return MediaType.IMAGE;
-        if (DataTool.startsWith(b, 0, BMP_HEADER)) return MediaType.IMAGE;
-        if (DataTool.startsWith(b, 0, TIFF_LE_HEADER) || DataTool.startsWith(b, 0, TIFF_BE_HEADER)) return MediaType.IMAGE;
-        if (DataTool.startsWith(b, 0, PSD_HEADER)) return MediaType.IMAGE;
-        if (DataTool.startsWith(b, 0, JP2_HEADER)) return MediaType.IMAGE;
-        if (DataTool.startsWith(b, 0, J2K_HEADER)) return MediaType.IMAGE;
-        if (DataTool.startsWith(b, 0, JXL_CONTAINER_HEADER) || DataTool.startsWith(b, 0, JXL_CODESTREAM_HEADER)) return MediaType.IMAGE;
-        if (DataTool.startsWith(b, 0, ICO_HEADER) || DataTool.startsWith(b, 0, CUR_HEADER)) return MediaType.IMAGE;
-        if (DataTool.startsWith(b, 0, DDS_HEADER)) return MediaType.IMAGE;
-        if (DataTool.startsWith(b, 0, ICNS_HEADER)) return MediaType.IMAGE;
-        if (DataTool.startsWith(b, 0, QOI_HEADER)) return MediaType.IMAGE;
-        if (DataTool.startsWith(b, 0, FLIF_HEADER)) return MediaType.IMAGE;
-        if (DataTool.startsWith(b, 0, EXR_HEADER)) return MediaType.IMAGE;
-        if (DataTool.startsWith(b, 0, XCF_HEADER)) return MediaType.IMAGE;
-        if (DataTool.startsWith(b, 0, KTX_HEADER)) return MediaType.IMAGE;
-        if (h[0] == 'P' && h[1] >= '1' && h[1] <= '7') return MediaType.IMAGE; // NETPBM (PBM/PGM/PPM/PAM)
-        if (h[0] == '#' && h[1] == '?') return MediaType.IMAGE; // RADIANCE HDR ("#?RADIANCE" / "#?RGBE")
-        if (looksLikeSvg(probeText(b, 0))) return MediaType.IMAGE; // SVG (XML, ROOT <svg>)
-
-        // VIDEO: CONTAINERS AND RAW STREAMS
-        if (DataTool.startsWith(b, 0, EBML_HEADER)) return MediaType.VIDEO;
-        if (DataTool.startsWith(b, 0, FLV_HEADER)) return MediaType.VIDEO;
-        if (DataTool.startsWith(b, 0, ASF_HEADER)) return MediaType.VIDEO;
-        if (DataTool.startsWith(b, 0, MPEG_PS_HEADER) || DataTool.startsWith(b, 0, MPEG_SEQ_HEADER)) return MediaType.VIDEO;
-        if (DataTool.startsWith(b, 0, H264_NAL_HEADER)) return MediaType.VIDEO;
-        if (DataTool.startsWith(b, 0, REALMEDIA_HEADER)) return MediaType.VIDEO;
-        if (DataTool.startsWith(b, 0, MXF_HEADER)) return MediaType.VIDEO;
-        // MPEG-TS: THE 0x47 SYNC BYTE REPEATS EVERY 188 BYTES
-        if (h.length > 188 && (h[0] & 0xFF) == 0x47 && (h[188] & 0xFF) == 0x47) return MediaType.VIDEO;
-
-        // AUDIO: CONTAINERS AND CODECS
-        if (DataTool.startsWith(b, 0, ID3_HEADER)) return MediaType.AUDIO;
-        if (DataTool.startsWith(b, 0, FLAC_HEADER)) return MediaType.AUDIO;
-        if (DataTool.startsWith(b, 0, MIDI_HEADER)) return MediaType.AUDIO;
-        if (DataTool.startsWith(b, 0, AU_HEADER)) return MediaType.AUDIO;
-        if (DataTool.startsWith(b, 0, AMR_HEADER)) return MediaType.AUDIO;
-        if (DataTool.startsWith(b, 0, CAF_HEADER)) return MediaType.AUDIO;
-        if (DataTool.startsWith(b, 0, DSF_HEADER)) return MediaType.AUDIO;
-        if (DataTool.startsWith(b, 0, MPC_SV8_HEADER) || DataTool.startsWith(b, 0, MPC_SV7_HEADER)) return MediaType.AUDIO;
-        if (DataTool.startsWith(b, 0, WAVPACK_HEADER)) return MediaType.AUDIO;
-        if (DataTool.startsWith(b, 0, APE_HEADER)) return MediaType.AUDIO;
-        if (DataTool.startsWith(b, 0, TTA_HEADER)) return MediaType.AUDIO;
-        if (DataTool.startsWith(b, 0, REALAUDIO_HEADER)) return MediaType.AUDIO;
-        if (DataTool.startsWith(b, 0, AC3_HEADER)) return MediaType.AUDIO;
-        if (DataTool.startsWith(b, 0, DTS_HEADER)) return MediaType.AUDIO;
-
-        // OGG: SCAN THE FIRST PAGE FOR THE CODEC ID; VIDEO CODECS WIN, ELSE AUDIO
+        // OGG NAMES ITS CODEC IN THE FIRST PAGE: A VIDEO ONE WINS, ELSE IT IS SOUND
         if (DataTool.startsWith(b, 0, OGG_HEADER)) {
-            final String head = new String(h, 0, Math.min(h.length, 64), StandardCharsets.ISO_8859_1);
-            if (head.contains("theora") || head.contains("OVP80") || head.contains("daala")) return MediaType.VIDEO;
-            return MediaType.AUDIO; // VORBIS / OPUS / SPEEX / FLAC / DEFAULT
+            final byte[] page = new byte[Math.min(b.limit(), 64)];
+            b.get(0, page);
+            final String head = new String(page, StandardCharsets.ISO_8859_1);
+            return head.contains("theora") || head.contains("OVP80") || head.contains("daala") ? MediaType.VIDEO : MediaType.AUDIO;
         }
+        // MP3 AND AAC FRAMES START WITH 11 BITS SET, CHECKED AFTER THE IMAGES THAT START WITH FF
+        if ((b.get(0) & 0xFF) == 0xFF && (b.get(1) & 0xE0) == 0xE0) return MediaType.AUDIO;
 
-        // MP3 / AAC-ADTS FRAME SYNC (11 BITS SET). CHECKED LATE SO THE FF-PREFIXED IMAGE
-        // FORMATS (JPEG, JPEG2000, JPEG-XL) ARE MATCHED FIRST.
-        if ((h[0] & 0xFF) == 0xFF && (h[1] & 0xE0) == 0xE0) return MediaType.AUDIO;
-
-        // TEXT SUBTITLES: TOLERATE A LEADING UTF-8 BOM
-        final int t = (h.length >= 3 && (h[0] & 0xFF) == 0xEF && (h[1] & 0xFF) == 0xBB && (h[2] & 0xFF) == 0xBF) ? 3 : 0;
-        if (DataTool.startsWith(b, t, WEBVTT_HEADER) || DataTool.startsWith(b, t, ASS_HEADER)) return MediaType.SUBTITLES;
-
+        // TEXT SUBTITLES MAY START WITH A UTF-8 BOM
+        final int text = b.limit() >= 3 && (b.get(0) & 0xFF) == 0xEF && (b.get(1) & 0xFF) == 0xBB && (b.get(2) & 0xFF) == 0xBF ? 3 : 0;
+        for (final Signature signature: SUBTITLE_SIGNATURES) if (signature.matches(b, text)) return signature.type();
         return MediaType.UNKNOWN;
+    }
+
+    /** Returns what the bytes hold, without decoding: format, length, tracks and metadata. */
+    public static MediaInfo probe(final byte[] source) throws IOException {
+        if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_PROBE_NULL_BYTES) + "Failed to probe the source due to null source");
+        return probe(ByteBuffer.wrap(source));
+    }
+
+    /** Returns what the buffer holds from its position, which stays. */
+    public static MediaInfo probe(final ByteBuffer source) throws IOException {
+        if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_PROBE_NULL_BUFFER) + "Failed to probe the source due to null source");
+        if (Muldex.DDS.equals(house(source))) return DdsReader.info(source);
+        try (final Demuxer demuxer = demuxer(source)) { return demuxer.info(); }
+    }
+
+    /** Returns what a stream holds and closes it. */
+    public static MediaInfo probe(final InputStream source) throws IOException {
+        if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_PROBE_NULL_STREAM) + "Failed to probe the source due to null stream");
+        try (final BufferedInputStream in = new BufferedInputStream(source, PROBE_SIZE)) {
+            in.mark(PROBE_SIZE);
+            final ByteBuffer head = ByteBuffer.wrap(in.readNBytes(PROBE_SIZE));
+            in.reset();
+            if (Muldex.DDS.equals(house(head))) return DdsReader.info(whole(in));
+            try (final Demuxer demuxer = demuxer(in)) { return demuxer.info(); }
+        }
+    }
+
+    /** Returns what a file holds. */
+    public static MediaInfo probe(final Path source) throws IOException {
+        if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_PROBE_NULL_PATH) + "Failed to probe the source due to null path");
+        if (Muldex.DDS.equals(house(head(source)))) return DdsReader.info(whole(source));
+        try (final Demuxer demuxer = demuxer(source)) { return demuxer.info(); }
+    }
+
+    /**
+     * Decodes every frame of an image in its own layout: BGRA, or GRAY for a grayscale JPEG. A DDS gives its compressed blocks,
+     * for the GPU.
+     *
+     * @throws UnsupportedFormatException when it is not an image; open a video with {@link #demuxer(byte[])}
+     * @throws CodecException             when its data is broken or its pixels go over 512 MiB
+     */
+    public static ImageData decode(final byte[] source) throws IOException { return decode(source, null); }
+
+    /** Decodes every frame of an image into {@code BGRA}, {@code RGBA} or {@code GRAY}, or its own layout when null. */
+    public static ImageData decode(final byte[] source, final PixelFormat format) throws IOException {
+        if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_DECODE_NULL_BYTES) + "Failed to decode the image due to null source");
+        return decode(ByteBuffer.wrap(source), format);
+    }
+
+    /** Decodes every frame of the image a buffer holds from its position, which stays. */
+    public static ImageData decode(final ByteBuffer source) throws IOException { return decode(source, null); }
+
+    /** Decodes every frame of the image a buffer holds into {@code BGRA}, {@code RGBA} or {@code GRAY}, or its own layout when null. */
+    public static ImageData decode(final ByteBuffer source, final PixelFormat format) throws IOException {
+        if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_DECODE_NULL_BUFFER) + "Failed to decode the image due to null source");
+        if (format != null && format != PixelFormat.BGRA && format != PixelFormat.RGBA && format != PixelFormat.GRAY)
+            throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_DECODE_FORMAT) + "Failed to decode the image due to unsupported layout, images come in BGRA, RGBA or GRAY: " + format);
+        final Muldex muldex = house(source);
+        if (Muldex.DDS.equals(muldex)) {
+            if (format != null) throw new UnsupportedFormatException(DataTool.errCode(WaterMedia.ERR_CODECS_DECODE_DDS) + "Failed to decode the DDS into " + format + ", only a GPU reads its blocks");
+            return DdsReader.read(source);
+        }
+        if (muldex == null && sniff(source) != MediaType.IMAGE || muldex == null && Registry.format(source, source.position()) == null)
+            throw new UnsupportedFormatException(DataTool.errCode(WaterMedia.ERR_CODECS_DECODE_NOT_IMAGE) + "Failed to decode the source, it is not an image WaterMedia reads, open a video or a song with demuxer(...)");
+
+        try (final Demuxer demuxer = demuxer(source)) {
+            if (format != null) demuxer.resample(Resampler.frames(format));
+            final MediaInfo.Track track = demuxer.info().video();
+            final List<Frame> frames = new ArrayList<>();
+            long bytes = 0L;
+            for (Frame frame; (frame = demuxer.frame()) != null;) {
+                // THE FRAME COUNT COMES FROM THE FILE WHILE EACH FRAME COSTS A WHOLE CANVAS, SO A TINY FILE COULD ASK FOR GIGABYTES
+                bytes += frame.pixels().remaining();
+                if (bytes > MAX_IMAGE_BYTES) throw new CodecException(DataTool.errCode(WaterMedia.ERR_CODECS_DECODE_BUDGET) + "Failed to decode the image due to its frames exceeding the budget: " + bytes + " bytes over " + frames.size() + " frames (max " + MAX_IMAGE_BYTES + ")");
+                frames.add(frame);
+            }
+            if (frames.isEmpty()) throw new CodecException(DataTool.errCode(WaterMedia.ERR_CODECS_DECODE_EMPTY) + "Failed to decode the image due to no frames");
+            return ImageData.of(frames, frames.size() == 1 ? 1 : track.repeat());
+        }
+    }
+
+    /** Decodes every frame of the image a stream holds, at most 512 MiB of it, and closes the stream. */
+    public static ImageData decode(final InputStream source) throws IOException { return decode(source, null); }
+
+    /** Decodes every frame of the image a stream holds into {@code BGRA}, {@code RGBA} or {@code GRAY}, or its own layout when null, and closes the stream. */
+    public static ImageData decode(final InputStream source, final PixelFormat format) throws IOException {
+        if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_DECODE_NO_STREAM) + "Failed to decode the image due to null stream");
+        try (source) { return decode(whole(source), format); }
+    }
+
+    /** Decodes every frame of an image file. */
+    public static ImageData decode(final Path source) throws IOException { return decode(source, null); }
+
+    /** Decodes every frame of an image file into {@code BGRA}, {@code RGBA} or {@code GRAY}, or its own layout when null. */
+    public static ImageData decode(final Path source, final PixelFormat format) throws IOException {
+        if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_DECODE_NULL_PATH) + "Failed to decode the image due to null path");
+        return decode(whole(source), format);
+    }
+
+    /** Opens the bytes, shared and not copied, to read their packets, pictures or sound. */
+    public static Demuxer demuxer(final byte[] source) throws IOException { return demuxer(null, source); }
+
+    /** Opens the bytes as the given format, or as the one their signature names when null. */
+    public static Demuxer demuxer(final Muldex muldex, final byte[] source) throws IOException {
+        if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_DEMUXER_NULL_BYTES) + "Failed to open the source due to null source");
+        return demuxer(muldex, ByteBuffer.wrap(source));
+    }
+
+    /** Opens a buffer from its position, shared and not copied; its contents must not change until the demuxer closes. */
+    public static Demuxer demuxer(final ByteBuffer source) throws IOException { return demuxer(null, source); }
+
+    /** Opens a buffer as the given format, or as the one its signature names when null. */
+    public static Demuxer demuxer(final Muldex muldex, final ByteBuffer source) throws IOException {
+        if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_DEMUXER_NULL_BUFFER) + "Failed to open the source due to null source");
+        final Demuxer own = Registry.demuxer(muldex == null ? house(source) : muldex, source);
+        return own != null ? own : new FFDemuxer(FFSource.open(source.slice(), muldex));
+    }
+
+    /** Opens a stream, which the demuxer closes, also when it cannot be opened. */
+    public static Demuxer demuxer(final InputStream source) throws IOException { return demuxer(null, source); }
+
+    /** Opens a stream as the given format, or as the one its signature names when null. A format that needs to go back asks for a buffer or a path. */
+    public static Demuxer demuxer(final Muldex muldex, final InputStream source) throws IOException {
+        if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_DEMUXER_NULL_STREAM) + "Failed to open the source due to null stream");
+        try {
+            final BufferedInputStream in = new BufferedInputStream(source, PROBE_SIZE);
+            in.mark(PROBE_SIZE);
+            final ByteBuffer head = ByteBuffer.wrap(in.readNBytes(PROBE_SIZE));
+            in.reset();
+            // A FORMAT WITHOUT FFMPEG IS READ WHOLE, SO ITS STREAM IS DONE HERE
+            if (!Registry.own(muldex == null ? house(head) : muldex, head)) return new FFDemuxer(FFSource.open(in, muldex));
+            final ByteBuffer file = whole(in);
+            in.close();
+            return demuxer(muldex, file);
+        } catch (final IOException | RuntimeException | Error e) {
+            IOTool.closeQuietly(source);
+            throw e;
+        }
+    }
+
+    /** Opens a file. */
+    public static Demuxer demuxer(final Path source) throws IOException { return demuxer(null, source); }
+
+    /** Opens a file as the given format, or as the one its signature names when null. */
+    public static Demuxer demuxer(final Muldex muldex, final Path source) throws IOException {
+        if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_DEMUXER_NULL_PATH) + "Failed to open the source due to null path");
+        final ByteBuffer head = head(source);
+        return Registry.own(muldex == null ? house(head) : muldex, head) ? demuxer(muldex, whole(source)) : new FFDemuxer(FFSource.open(source, muldex));
     }
 
     // PUBLIC API: REGISTRY
     /**
-     * Registers a codec by its classes, from any thread and even before WaterMedia starts; one of them may be null. FFmpeg's own
+     * Registers a codec by its classes, from any thread and even before WaterMedia starts; one of them may be null. A video or audio
+     * name WaterMedia knows can get one too, used when FFmpeg is missing. FFmpeg's own
      * implementation of a name goes first in the formats it opens.
      *
      * @param name    codec name, ignoring case
@@ -743,6 +782,28 @@ public final class CodecsAPI extends WaterMedia.Module {
         return new Custom(folder, bindings != 0);
     }
 
+    // THE HOUSE-MADE FORMAT A BUFFER HOLDS FROM ITS POSITION, OR NULL
+    private static Muldex house(final ByteBuffer source) {
+        final int start = source.position();
+        if (DataTool.startsWith(source, start, PNG_HEADER)) return Muldex.PNG;
+        if (DataTool.startsWith(source, start, JPEG_HEADER)) return Muldex.JPEG;
+        if (DataTool.startsWith(source, start, GIF87_HEADER) || DataTool.startsWith(source, start, GIF89_HEADER)) return Muldex.GIF;
+        if (DataTool.startsWith(source, start, RIFF_HEADER) && DataTool.startsWith(source, start + 8, WEBP_HEADER)) return Muldex.WEBP;
+        if (DataTool.startsWith(source, start, DDS_HEADER)) return Muldex.DDS;
+        if (source.remaining() >= 2 && source.get(start) == 'P' && source.get(start + 1) >= '1' && source.get(start + 1) <= '7') return Muldex.NETPBM;
+        return looksLikeSvg(probeText(source, start)) ? Muldex.SVG : null;
+    }
+
+    private static ByteBuffer head(final Path source) throws IOException {
+        try (final InputStream in = Files.newInputStream(source)) { return ByteBuffer.wrap(in.readNBytes(PROBE_SIZE)); }
+    }
+
+    private static ByteBuffer whole(final Path source) throws IOException {
+        try (final InputStream in = Files.newInputStream(source)) { return whole(in); }
+    }
+
+    private static ByteBuffer whole(final InputStream source) throws IOException { return ByteBuffer.wrap(IOTool.readLimited(source, MAX_IMAGE_BYTES, -1L, 0L)); }
+
     // CLASSIFIES AN ISO-BMFF MAJOR BRAND. STILL-IMAGE (HEIF/AVIF) AND AUDIO-ONLY BRANDS ARE
     // ENUMERATED; EVERY OTHER BRAND IS A MOVIE CONTAINER (isom, mp4x, qt, m4v, 3gp, dash, mj2...).
     private static MediaType ofFtyp(final String brand) {
@@ -765,7 +826,7 @@ public final class CodecsAPI extends WaterMedia.Module {
         int p = start;
         if (limit - p >= 3 && (src.get(p) & 0xFF) == 0xEF && (src.get(p + 1) & 0xFF) == 0xBB && (src.get(p + 2) & 0xFF) == 0xBF) p += 3;
         else if (limit - p >= 2 && (((src.get(p) & 0xFF) == 0xFF && (src.get(p + 1) & 0xFF) == 0xFE) || ((src.get(p) & 0xFF) == 0xFE && (src.get(p + 1) & 0xFF) == 0xFF))) p += 2;
-        final int end = Math.min(limit, p + SVG_SNIFF_WINDOW_BYTES);
+        final int end = Math.min(limit, p + PROBE_SIZE);
         final StringBuilder sb = new StringBuilder(Math.max(16, end - p));
         for (int i = p; i < end; i++) {
             final int b = src.get(i) & 0xFF;
@@ -812,6 +873,15 @@ public final class CodecsAPI extends WaterMedia.Module {
     // NESTED TYPES
     // A USABLE codecs.ffmpeg.customPath: ITS FOLDER AND WHETHER IT BRINGS ITS OWN JNI BINDINGS (A COMPLETE SET THAT LOADS ALONE)
     private record Custom(Path folder, boolean bindings) {}
+
+    // BYTES THAT NAME A FORMAT AT offset, WITH THE ONES ITS FAMILY STARTS WITH WHEN OTHERS SHARE THEM
+    private record Signature(MediaType type, int offset, byte[] bytes, byte[] family) {
+        private Signature(final MediaType type, final int offset, final byte[] bytes) { this(type, offset, bytes, null); }
+
+        private boolean matches(final ByteBuffer source, final int start) {
+            return DataTool.startsWith(source, start + this.offset, this.bytes) && (this.family == null || DataTool.startsWith(source, start, this.family));
+        }
+    }
 
     // OPENS THE FILE ON THE FIRST WRITE, SO AN ENCODER THAT REFUSES ITS TRACKS OR GETS NO FRAMES LEAVES IT UNTOUCHED
     private static final class LazyFile extends OutputStream {

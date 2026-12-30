@@ -101,7 +101,7 @@ public class TxAnimatedImageTest {
     void steppedFramesMatchTheDecoder(final String name) throws IOException {
         // THE PREFETCHED FRAMES AND THE STEP BACK REUSE POOLED BUFFERS THAT HOLD OLDER FRAMES AND RECEIVE ONLY WHAT CHANGED
         final Path file = Fixtures.RESOURCES.resolve(name);
-        final LegacyImageData expected = CodecsAPI.decode(Fixtures.readAll(file));
+        final LegacyImageData expected = LegacyImageData.decode(Fixtures.readAll(file));
         final long[] starts = new long[expected.frames().length];
         for (int i = 1; i < starts.length; i++) starts[i] = starts[i - 1] + expected.delays()[i - 1];
         final MRL mrl = PlayerAPI.mrl(Fixtures.fileUri(file));

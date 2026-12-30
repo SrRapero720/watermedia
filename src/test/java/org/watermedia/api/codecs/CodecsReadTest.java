@@ -1,0 +1,198 @@
+package org.watermedia.api.codecs;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.watermedia.api.codecs.dds.DdsHeader;
+import org.watermedia.api.util.MediaType;
+import org.watermedia.api.util.PixelFormat;
+import org.watermedia.test.support.DdsFixture;
+import org.watermedia.test.support.Fixtures;
+
+import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Verifies the reading side of {@link CodecsAPI}: every kind of source gives the same picture, streams are closed or left
+ * where they were as promised, forced formats, the pixel layouts of {@code decode} and the compressed blocks of a DDS.
+ */
+@DisplayName("CodecsAPI reading")
+public class CodecsReadTest {
+
+    private static final Path ANIMATION = Fixtures.PNG_DIR.resolve("2.png"); // 40 SMALL FRAMES, SO SEVERAL COPIES FIT IN MEMORY
+
+    // UTILITY
+    private static byte[] bytes(final ByteBuffer buffer) {
+        final byte[] out = new byte[buffer.remaining()];
+        buffer.duplicate().get(out);
+        return out;
+    }
+
+    // A STREAM THAT COUNTS ITS CLOSES
+    private static final class Counted extends FilterInputStream {
+        private final AtomicInteger closes = new AtomicInteger();
+
+        private Counted(final byte[] data) { super(new ByteArrayInputStream(data)); }
+
+        @Override
+        public void close() throws IOException {
+            this.closes.incrementAndGet();
+            super.close();
+        }
+    }
+
+    // A 5x7 ARRAY OF NUMBERED BLOCKS BEHIND THREE FOREIGN BYTES
+    private static ByteBuffer dds(final boolean direct, final long... delays) {
+        final int size = (int) PixelFormat.BC7.frameBytes(5, 7, 8);
+        final int capacity = 3 + DdsHeader.BYTES + size * 2 + 64;
+        final ByteBuffer file = direct ? ByteBuffer.allocateDirect(capacity) : ByteBuffer.allocate(capacity);
+        file.position(3).put(DdsFixture.write(5, 7, PixelFormat.BC7, 2));
+        for (int i = 0; i < size * 2; i++) file.put((byte) i);
+        if (delays.length > 0) file.put(DdsFixture.writeFooter(delays));
+        return file.flip().position(3);
+    }
+
+    // NESTED TYPES
+    @Nested
+    @DisplayName("Sources")
+    class Sources {
+
+        @Test
+        @DisplayName("bytes, a buffer with an offset, a stream and a file give the same frames, and the buffer keeps its position")
+        void sameFrames(@TempDir final Path folder) throws IOException {
+            final byte[] file = Fixtures.readAll(ANIMATION);
+            final ImageData expected = CodecsAPI.decode(file);
+            assertTrue(expected.frames().size() > 1, "the fixture is an animation");
+            final ByteBuffer shifted = ByteBuffer.allocate(file.length + 7).position(7).put(file).position(7);
+            final Path path = Files.write(folder.resolve("a.png"), file);
+            final Counted stream = new Counted(file);
+            for (final ImageData actual: new ImageData[] { CodecsAPI.decode(shifted), CodecsAPI.decode(stream), CodecsAPI.decode(path) }) {
+                assertEquals(expected.frames().size(), actual.frames().size());
+                assertEquals(expected.durationMs(), actual.durationMs());
+                for (int i = 0; i < expected.frames().size(); i++) assertArrayEquals(bytes(expected.frames().get(i).pixels()), bytes(actual.frames().get(i).pixels()), "frame " + i);
+            }
+            assertEquals(7, shifted.position());
+            assertTrue(stream.closes.get() > 0, "decode closes its stream");
+        }
+
+        @Test
+        @DisplayName("a demuxer closes its stream, also when it cannot be opened")
+        void closesStream() throws IOException {
+            final Counted good = new Counted(Fixtures.readAll(Fixtures.PNG_STATIC));
+            CodecsAPI.demuxer(good).close();
+            assertTrue(good.closes.get() > 0);
+            final Counted broken = new Counted(new byte[] { (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3 });
+            assertThrows(IOException.class, () -> CodecsAPI.demuxer(broken));
+            assertTrue(broken.closes.get() > 0);
+        }
+
+        @Test
+        @DisplayName("sniff leaves the stream open where it was and refuses one that cannot go back")
+        void sniffRewinds() throws IOException {
+            final Counted stream = new Counted(Fixtures.readAll(Fixtures.WEBP_ANIMATED));
+            assertEquals(MediaType.IMAGE, CodecsAPI.sniff(stream));
+            assertEquals(0, stream.closes.get());
+            assertEquals('R', stream.read(), "the first byte is still there");
+            final InputStream oneWay = new FilterInputStream(stream) { @Override public boolean markSupported() { return false; } };
+            assertThrows(IllegalArgumentException.class, () -> CodecsAPI.sniff(oneWay));
+        }
+
+        @Test
+        @DisplayName("a forced format is the one that opens, and one that does not match fails as broken data")
+        void forced() throws IOException {
+            final byte[] png = Fixtures.readAll(Fixtures.PNG_STATIC);
+            try (final Demuxer demuxer = CodecsAPI.demuxer(Muldex.PNG, png)) { assertEquals(Muldex.PNG, demuxer.info().muldex()); }
+            assertThrows(CodecException.class, () -> CodecsAPI.demuxer(Muldex.GIF, png));
+        }
+    }
+
+    @Nested
+    @DisplayName("Pictures")
+    class Pictures {
+
+        @Test
+        @DisplayName("decode delivers the asked layout, and refuses the ones no image comes in")
+        void layouts() throws IOException {
+            final byte[] png = Fixtures.readAll(Fixtures.PNG_STATIC);
+            final Frame bgra = CodecsAPI.decode(png, PixelFormat.BGRA).frames().get(0);
+            final Frame rgba = CodecsAPI.decode(png, PixelFormat.RGBA).frames().get(0);
+            final int middle = bgra.width() * (bgra.height() / 2) * 4;
+            assertEquals(bgra.pixels().get(middle), rgba.pixels().get(middle + 2), "blue");
+            assertEquals(bgra.pixels().get(middle + 2), rgba.pixels().get(middle), "red");
+            assertEquals(bgra.width() * bgra.height(), CodecsAPI.decode(png, PixelFormat.GRAY).frames().get(0).pixels().remaining());
+            assertThrows(IllegalArgumentException.class, () -> CodecsAPI.decode(png, PixelFormat.NV12));
+        }
+
+        @Test
+        @DisplayName("probe states the shape without decoding")
+        void probes() throws IOException {
+            final byte[] file = Fixtures.readAll(ANIMATION);
+            final MediaInfo info = CodecsAPI.probe(file);
+            final ImageData image = CodecsAPI.decode(file);
+            assertEquals(Codec.PNG, info.video().codec());
+            assertEquals(image.frames().size(), info.video().frameCount());
+            assertEquals(image.durationMs(), info.durationMs());
+            assertNull(info.audio());
+        }
+
+        @Test
+        @DisplayName("what is not an image is refused naming demuxer")
+        void refusesOthers() {
+            final UnsupportedFormatException refused = assertThrows(UnsupportedFormatException.class, () -> CodecsAPI.decode(new byte[] { 0x1A, 0x45, (byte) 0xDF, (byte) 0xA3, 0, 0, 0, 0 }));
+            assertTrue(refused.getMessage().contains("demuxer("), refused.getMessage());
+            assertThrows(UnsupportedFormatException.class, () -> CodecsAPI.decode(new byte[] { 'B', 'M', 0, 0, 0, 0 }), "an image nobody here reads");
+        }
+    }
+
+    @Nested
+    @DisplayName("DDS")
+    class Dds {
+
+        @Test
+        @DisplayName("its frames are the compressed blocks with the delays of the footer: slices of a direct buffer, one copy of a heap one")
+        void blocks() throws IOException {
+            for (final boolean direct: new boolean[] { true, false }) {
+                final ByteBuffer file = dds(direct, 25, 75);
+                final ImageData image = CodecsAPI.decode(file);
+                assertEquals(3, file.position());
+                assertEquals(PixelFormat.BC7, image.format());
+                assertEquals(100, image.durationMs());
+                assertEquals(25, image.frames().get(1).timeMs());
+                assertTrue(image.frames().get(1).pixels().isDirect(), "the GPU takes direct memory");
+                final int size = (int) PixelFormat.BC7.frameBytes(5, 7, 8);
+                assertEquals((byte) size, image.frames().get(1).pixels().get(0), "the second slice starts after the first");
+                file.put(3 + DdsHeader.BYTES, (byte) 99);
+                assertEquals(direct ? 99 : 0, image.frames().get(0).pixels().get(0), "a direct buffer is shared");
+            }
+        }
+
+        @Test
+        @DisplayName("probe names its codec and demuxer sends it to decode")
+        void routes() throws IOException {
+            assertEquals(Codec.BC7, CodecsAPI.probe(dds(false, 25, 75)).video().codec());
+            assertTrue(assertThrows(UnsupportedFormatException.class, () -> CodecsAPI.demuxer(dds(false))).getMessage().contains("decode("));
+            assertThrows(UnsupportedFormatException.class, () -> CodecsAPI.decode(dds(false), PixelFormat.BGRA));
+        }
+
+        @Test
+        @DisplayName("truncated blocks and a negative delay are broken data")
+        void broken() {
+            final ByteBuffer cut = dds(false);
+            assertThrows(CodecException.class, () -> CodecsAPI.decode(cut.duplicate().limit(cut.limit() - 1)));
+            assertThrows(CodecException.class, () -> CodecsAPI.decode(dds(false, 25, -1)));
+        }
+    }
+}

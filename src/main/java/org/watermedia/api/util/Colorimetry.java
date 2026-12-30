@@ -1,5 +1,8 @@
 package org.watermedia.api.util;
 
+import org.watermedia.WaterMedia;
+import org.watermedia.tools.DataTool;
+
 /**
  * How the values of a picture map to color.
  *
@@ -16,9 +19,14 @@ public record Colorimetry(Matrix matrix, boolean full, boolean cositedX, boolean
     /** Color of standard HD video: BT.709 in limited range. */
     public static final Colorimetry BT709 = new Colorimetry(Matrix.BT709, false, true, false, Transfer.SDR, false);
 
+    public Colorimetry {
+        if (matrix == null || transfer == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_COLORIMETRY_NULL) + "Failed to create the colorimetry due to null matrix or transfer");
+    }
+
     // PUBLIC API
     /** Returns what an untagged picture most likely has; format may be null when it has no {@link PixelFormat}. */
     public static Colorimetry guess(final PixelFormat format, final int width, final int height) {
+        if (format == PixelFormat.RGB || format == PixelFormat.RGBA || format == PixelFormat.BGRA || format != null && format.compressed()) return SRGB;
         // AS MPV GUESSES IT (SWSCALE ALONE ASSUMES BT.601 AT ANY SIZE): BT.601 UP TO 576 LINES AND BELOW 1280 COLUMNS, BT.709 ABOVE
         final Matrix matrix = width >= 1_280 || height > 576 ? Matrix.BT709 : Matrix.BT601;
         return new Colorimetry(matrix, format == PixelFormat.GRAY, true, false, Transfer.SDR, false);

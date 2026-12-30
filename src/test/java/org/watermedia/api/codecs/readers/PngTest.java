@@ -211,7 +211,7 @@ public class PngTest {
             for (final Path imageFile: this.fixtures()) {
                 final String name = imageFile.getFileName().toString();
                 tests.add(dynamicTest("PNG decode and match [" + name + "]", () -> {
-                    final LegacyImageData decoded = CodecsAPI.decode(Fixtures.readAll(imageFile));
+                    final LegacyImageData decoded = LegacyImageData.decode(Fixtures.readAll(imageFile));
                     assertEquals(PixelFormat.BGRA, decoded.format(), name + " decodes natively to BGRA");
                     for (int i = 0; i < decoded.frames().length; i++)
                         assertEquals(decoded.width() * decoded.height() * 4, decoded.frames()[i].remaining(), "frame " + i + " bytes of " + name);
@@ -263,7 +263,7 @@ public class PngTest {
         @DisplayName("An APNG default image ahead of the first fcTL is not a frame")
         void defaultImageIsNotAFrame() throws IOException {
             // 1x1 RGBA: A RED DEFAULT IMAGE, THEN TWO ANIMATION FRAMES, GREEN AND BLUE, OF 100 MS EACH
-            final LegacyImageData image = CodecsAPI.decode(png(ihdr(1, 1, 8, 6),
+            final LegacyImageData image = LegacyImageData.decode(png(ihdr(1, 1, 8, 6),
                     actl(2),
                     idat(0, 255, 0, 0, 255),
                     pngChunk("fcTL", fctl(0)), fdat(1, 0, 0, 255, 0, 255),
@@ -288,7 +288,7 @@ public class PngTest {
                 reader.next();
                 assertEquals(0L, reader.delay(), "the streamed delay agrees with the scan");
             }
-            assertArrayEquals(new long[] { 0L }, CodecsAPI.decode(bytes).delays(), "readAll() agrees with the scan");
+            assertArrayEquals(new long[] { 0L }, LegacyImageData.decode(bytes).delays(), "readAll() agrees with the scan");
         }
 
         @Test
@@ -392,7 +392,7 @@ public class PngTest {
         @DisplayName("A tRNS met between APNG frames leaves the transparency of later frames alone")
         void lateTransparencyIgnored() throws IOException {
             // 16-BIT GREY 0x1200 IN BOTH FRAMES, WITH A tRNS KEYED ON IT ONLY AFTER THE FIRST IDAT
-            final LegacyImageData image = CodecsAPI.decode(png(ihdr(1, 1, 16, 0), actl(2),
+            final LegacyImageData image = LegacyImageData.decode(png(ihdr(1, 1, 16, 0), actl(2),
                     pngChunk("fcTL", fctl(0)), idat(0, 0x12, 0x00),
                     pngChunk("tRNS", new byte[] { 0x12, 0x00 }),
                     pngChunk("fcTL", fctl(1)), fdat(2, 0, 0x12, 0x00)));
@@ -667,7 +667,7 @@ public class PngTest {
             final byte[] stream = deflate(filtered(pixels, 64, 64, 4, false), 6);
             final ImageBytes chunks = new ImageBytes().raw(ihdr(64, 64, 8, 6));
             for (final byte b: stream) chunks.raw(pngChunk("IDAT", new byte[] { b }));
-            final int[] decoded = PamImage.argb(CodecsAPI.decode(png(chunks.bytes())), 0);
+            final int[] decoded = PamImage.argb(LegacyImageData.decode(png(chunks.bytes())), 0);
             for (int i = 0; i < decoded.length; i++)
                 assertEquals(((pixels[i * 4 + 3] & 0xFF) << 24) | ((pixels[i * 4] & 0xFF) << 16) | ((pixels[i * 4 + 1] & 0xFF) << 8) | (pixels[i * 4 + 2] & 0xFF), decoded[i], "pixel " + i);
         }
@@ -680,11 +680,11 @@ public class PngTest {
             tail[tail.length - 1] ^= 1;
             final byte[] bytes = png(ihdr(8, 8, 8, 6), pngChunk("IDAT", Arrays.copyOf(stream, stream.length / 2)), tail);
             assertEquals("(wm_err:4928) Failed to read the chunk due to CRC mismatch, data corrupted: IDAT",
-                    assertThrows(CodecException.class, () -> CodecsAPI.decode(bytes)).getMessage());
+                    assertThrows(CodecException.class, () -> LegacyImageData.decode(bytes)).getMessage());
             final boolean previous = WaterMediaConfig.codecs.png.failOnCorruptedData;
             try {
                 WaterMediaConfig.codecs.png.failOnCorruptedData = false;
-                assertEquals(RED, PamImage.argb(CodecsAPI.decode(bytes), 0)[63], "the data itself is intact");
+                assertEquals(RED, PamImage.argb(LegacyImageData.decode(bytes), 0)[63], "the data itself is intact");
             } finally {
                 WaterMediaConfig.codecs.png.failOnCorruptedData = previous;
             }
@@ -696,16 +696,16 @@ public class PngTest {
             // 1x1 RGBA TAKES 5 FILTERED BYTES: ONE MORE IS OVERSIZED
             final byte[] oversized = png(ihdr(1, 1, 8, 6), pngChunk("IDAT", deflate(new byte[] { 0, 1, 2, 3, 4, 5 }, 9)));
             assertEquals("(wm_err:4944) Failed to inflate the PNG image data due to size over the expected (5 bytes)",
-                    assertThrows(CodecException.class, () -> CodecsAPI.decode(oversized)).getMessage());
+                    assertThrows(CodecException.class, () -> LegacyImageData.decode(oversized)).getMessage());
             // THE ROWS ARE COMPLETE BUT THE ADLER-32 TRAILER IS MISSING
             final byte[] stream = deflate(new byte[] { 0, 1, 2, 3, 4 }, 9);
             final byte[] cut = png(ihdr(1, 1, 8, 6), pngChunk("IDAT", Arrays.copyOf(stream, stream.length - 4)));
             assertEquals("(wm_err:4949) Failed to inflate the PNG image data due to incomplete compressed data",
-                    assertThrows(CodecException.class, () -> CodecsAPI.decode(cut)).getMessage());
+                    assertThrows(CodecException.class, () -> LegacyImageData.decode(cut)).getMessage());
             // A STREAM THAT ENDS BEFORE THE ROWS DO
             final byte[] shortRows = png(ihdr(1, 2, 8, 6), pngChunk("IDAT", deflate(new byte[] { 0, 1, 2, 3, 4, 0, 1 }, 9)));
             assertEquals("(wm_err:4953) Failed to unfilter the PNG image due to unexpected end of image data",
-                    assertThrows(CodecException.class, () -> CodecsAPI.decode(shortRows)).getMessage());
+                    assertThrows(CodecException.class, () -> LegacyImageData.decode(shortRows)).getMessage());
         }
     }
 
@@ -758,7 +758,7 @@ public class PngTest {
             final byte[] rows = new byte[2_048 * (1 + 2_048 * 4)];
             final byte[] stream = deflate(rows, 9);
             assertTrue(rows.length > 1_000L * stream.length, () -> "zlib compressed the zero rows only " + rows.length / stream.length + ":1");
-            final int[] pixels = PamImage.argb(CodecsAPI.decode(png(ihdr(2_048, 2_048, 8, 6), pngChunk("IDAT", stream))), 0);
+            final int[] pixels = PamImage.argb(LegacyImageData.decode(png(ihdr(2_048, 2_048, 8, 6), pngChunk("IDAT", stream))), 0);
             assertEquals(0L, Arrays.stream(pixels).filter(pixel -> pixel != 0).count(), "every pixel is transparent black");
         }
     }
@@ -868,9 +868,9 @@ public class PngTest {
             final boolean previous = WaterMediaConfig.codecs.png.useBKGDChunk;
             try {
                 WaterMediaConfig.codecs.png.useBKGDChunk = false;
-                assertArrayEquals(new int[] { 0x80FF0000, 0x0000FF00 }, PamImage.argb(CodecsAPI.decode(bytes), 0), "transparency kept");
+                assertArrayEquals(new int[] { 0x80FF0000, 0x0000FF00 }, PamImage.argb(LegacyImageData.decode(bytes), 0), "transparency kept");
                 WaterMediaConfig.codecs.png.useBKGDChunk = true;
-                assertArrayEquals(new int[] { 0xFF80007F, 0xFF0000FF }, PamImage.argb(CodecsAPI.decode(bytes), 0), "flattened onto bKGD");
+                assertArrayEquals(new int[] { 0xFF80007F, 0xFF0000FF }, PamImage.argb(LegacyImageData.decode(bytes), 0), "flattened onto bKGD");
             } finally {
                 WaterMediaConfig.codecs.png.useBKGDChunk = previous;
             }
@@ -881,11 +881,11 @@ public class PngTest {
         void grayscaleTransparencyKey() throws IOException {
             // 4-BIT SAMPLES 0, 5, 10, 15 KEYED ON 5: ONLY THE SECOND PIXEL IS TRANSPARENT, ITS 8-BIT GRAY 85 NEVER COMPARED
             final byte[] four = png(ihdr(4, 1, 4, 0), pngChunk("tRNS", new byte[] { 0, 5 }), idat(0, 0x05, 0xAF));
-            assertArrayEquals(new int[] { 0xFF000000, 0x00555555, 0xFFAAAAAA, 0xFFFFFFFF }, PamImage.argb(CodecsAPI.decode(four), 0));
+            assertArrayEquals(new int[] { 0xFF000000, 0x00555555, 0xFFAAAAAA, 0xFFFFFFFF }, PamImage.argb(LegacyImageData.decode(four), 0));
             // 16-BIT SAMPLES 0x0012, 0x1200, 0xFFFF KEYED ON 0x0012: THE KEY IS THE FIRST PIXEL, WHILE THE SECOND ONLY
             // SHARES ITS 8-BIT SCALED VALUE 0x12 AND STAYS OPAQUE
             final byte[] sixteen = png(ihdr(3, 1, 16, 0), pngChunk("tRNS", new byte[] { 0x00, 0x12 }), idat(0, 0x00, 0x12, 0x12, 0x00, 0xFF, 0xFF));
-            assertArrayEquals(new int[] { 0x00000000, 0xFF121212, 0xFFFFFFFF }, PamImage.argb(CodecsAPI.decode(sixteen), 0));
+            assertArrayEquals(new int[] { 0x00000000, 0xFF121212, 0xFFFFFFFF }, PamImage.argb(LegacyImageData.decode(sixteen), 0));
         }
 
         @Test
@@ -900,9 +900,9 @@ public class PngTest {
             final int[] expected = new int[61 * 37];
             for (int i = 0; i < expected.length; i++)
                 expected[i] = ((pixels[i * 4 + 3] & 0xFF) << 24) | ((pixels[i * 4] & 0xFF) << 16) | ((pixels[i * 4 + 1] & 0xFF) << 8) | (pixels[i * 4 + 2] & 0xFF);
-            assertArrayEquals(expected, PamImage.argb(CodecsAPI.decode(png(ihdr(61, 37, 8, 6),
+            assertArrayEquals(expected, PamImage.argb(LegacyImageData.decode(png(ihdr(61, 37, 8, 6),
                     pngChunk("IDAT", deflate(filtered(pixels, 61, 37, 4, false), 9)))), 0), "progressive");
-            assertArrayEquals(expected, PamImage.argb(CodecsAPI.decode(png(interlacedIhdr(61, 37, 8),
+            assertArrayEquals(expected, PamImage.argb(LegacyImageData.decode(png(interlacedIhdr(61, 37, 8),
                     pngChunk("IDAT", deflate(filtered(pixels, 61, 37, 4, true), 9)))), 0), "Adam7");
         }
 
@@ -915,15 +915,15 @@ public class PngTest {
             for (int i = 0; i < 6; i++) System.arraycopy(rgba, 0, rgbaPixels, i * 8, 8);
             for (final boolean adam7: new boolean[] { false, true }) {
                 final byte[] header = adam7 ? interlacedIhdr(3, 2, 16) : ihdr(3, 2, 16, 6);
-                final int[] decoded = PamImage.argb(CodecsAPI.decode(png(header, pngChunk("IDAT", deflate(filtered(rgbaPixels, 3, 2, 8, adam7), 9)))), 0);
+                final int[] decoded = PamImage.argb(LegacyImageData.decode(png(header, pngChunk("IDAT", deflate(filtered(rgbaPixels, 3, 2, 8, adam7), 9)))), 0);
                 for (final int pixel: decoded) assertEquals(0x7F123456, pixel, "RGBA16, Adam7 " + adam7);
             }
-            assertArrayEquals(new int[] { 0x7FABABAB, 0xFF000000 }, PamImage.argb(CodecsAPI.decode(png(ihdr(2, 1, 16, 4),
+            assertArrayEquals(new int[] { 0x7FABABAB, 0xFF000000 }, PamImage.argb(LegacyImageData.decode(png(ihdr(2, 1, 16, 4),
                     idat(0, 0xAB, 0x01, 0x7F, 0x00, 0x00, 0x01, 0xFF, 0xFF))), 0), "grey-alpha 16");
             // THE KEY IS THE FIRST PIXEL, WHILE THE SECOND SHARES ITS HIGH BYTES AND STAYS OPAQUE
             final byte[] keyed = png(ihdr(3, 1, 16, 2), pngChunk("tRNS", new byte[] { 0x12, 0x34, 0x56, 0x78, (byte) 0x9A, (byte) 0xBC }),
                     idat(0, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0x12, 0xFF, 0x56, 0x78, 0x9A, 0xBC, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00));
-            assertArrayEquals(new int[] { 0x0012569A, 0xFF12569A, 0xFFFF0000 }, PamImage.argb(CodecsAPI.decode(keyed), 0), "RGB16 tRNS");
+            assertArrayEquals(new int[] { 0x0012569A, 0xFF12569A, 0xFFFF0000 }, PamImage.argb(LegacyImageData.decode(keyed), 0), "RGB16 tRNS");
         }
 
         @Test
@@ -932,17 +932,17 @@ public class PngTest {
             // GAMMA 1.0 SHOWN ON A 2.2 DISPLAY: 64 -> 136, 128 -> 186, 1 -> 21, 0 AND 255 STAY, ALPHA 0 STAYS TRANSPARENT
             final byte[] bytes = png(ihdr(2, 1, 8, 6), pngChunk("gAMA", new byte[] { 0, 1, (byte) 0x86, (byte) 0xA0 }),
                     idat(0, 64, 128, 1, 0, 0, 255, 0, 255));
-            assertArrayEquals(new int[] { 0x0088BA15, 0xFF00FF00 }, PamImage.argb(CodecsAPI.decode(bytes), 0));
+            assertArrayEquals(new int[] { 0x0088BA15, 0xFF00FF00 }, PamImage.argb(LegacyImageData.decode(bytes), 0));
         }
 
         @Test
         @DisplayName("The requested RGBA and GRAY layouts are honoured")
         void requestedLayout() throws IOException {
             final byte[] bytes = png(ihdr(1, 1, 8, 6), idat(0, 255, 0, 0, 255));
-            final LegacyImageData rgba = CodecsAPI.decode(bytes, PixelFormat.RGBA);
+            final LegacyImageData rgba = LegacyImageData.decode(bytes, PixelFormat.RGBA);
             assertEquals(PixelFormat.RGBA, rgba.format());
             assertEquals(0xFF0000FF, PamImage.argb(rgba, 0)[0], "red lands in the first byte under RGBA");
-            final LegacyImageData gray = CodecsAPI.decode(bytes, PixelFormat.GRAY);
+            final LegacyImageData gray = LegacyImageData.decode(bytes, PixelFormat.GRAY);
             assertEquals(PixelFormat.GRAY, gray.format());
             assertEquals(1, gray.frames()[0].remaining(), "one byte per pixel");
             assertEquals(77, gray.frames()[0].get(0) & 0xFF, "BT.601 luma of pure red");

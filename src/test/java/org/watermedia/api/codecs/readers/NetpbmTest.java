@@ -94,7 +94,7 @@ public class NetpbmTest {
     }
 
     private static LegacyImageData decode(final String header, final byte[] raster) throws IOException {
-        return CodecsAPI.decode(bytes(header, raster));
+        return LegacyImageData.decode(bytes(header, raster));
     }
 
     private static byte[] bytes(final String header, final byte[] raster) {
@@ -120,7 +120,7 @@ public class NetpbmTest {
             final List<DynamicTest> tests = new ArrayList<>();
             for (final String name: FIXTURES) {
                 tests.add(dynamicTest("Decode " + name, () -> {
-                    final LegacyImageData image = CodecsAPI.decode(Fixtures.readAll(Fixtures.NETPBM_DIR.resolve(name)));
+                    final LegacyImageData image = LegacyImageData.decode(Fixtures.readAll(Fixtures.NETPBM_DIR.resolve(name)));
                     assertEquals(SIZE, image.width(), name + " width");
                     assertEquals(SIZE, image.height(), name + " height");
                     assertArrayEquals(expected(name), PamImage.argb(image, 0), name + " raster");

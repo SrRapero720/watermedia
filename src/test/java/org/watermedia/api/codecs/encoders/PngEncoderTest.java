@@ -64,7 +64,7 @@ public class PngEncoderTest {
 
     // DECODES IN THE LAYOUT CLOSEST TO format AND MATCHES EVERY FRAME BYTE FOR BYTE; RGB COMES BACK AS OPAQUE RGBA
     private static LegacyImageData assertFrames(final byte[] png, final PixelFormat format, final byte[]... frames) throws IOException {
-        final LegacyImageData image = CodecsAPI.decode(png, format == PixelFormat.RGB ? PixelFormat.RGBA : format);
+        final LegacyImageData image = LegacyImageData.decode(png, format == PixelFormat.RGB ? PixelFormat.RGBA : format);
         assertEquals(frames.length, image.frames().length, "frame count");
         for (int f = 0; f < frames.length; f++) {
             final byte[] expected = format == PixelFormat.RGB ? new byte[frames[f].length / 3 * 4] : frames[f];
@@ -253,7 +253,7 @@ public class PngEncoderTest {
         void repeat(final int plays) throws IOException {
             final byte[] png = encode(8, 8, PixelFormat.RGBA, plays, new long[] { 0L, 100_000L }, picture(8, 8, 4, 1), picture(8, 8, 4, 2));
             assertEquals(plays, ACTL.convert(chunks(png).get(1)).repeat(), "acTL counts the plays");
-            assertEquals(plays, CodecsAPI.decode(png).repeat(), "the decoder reads the plays back, 0 for forever");
+            assertEquals(plays, LegacyImageData.decode(png).repeat(), "the decoder reads the plays back, 0 for forever");
         }
 
         @Test
@@ -299,7 +299,7 @@ public class PngEncoderTest {
             for (final FCTL control: controls) delays.add(List.of(control.delayNum() & 0xFFFF, control.delayDen() & 0xFFFF));
             // 70 s IN HUNDREDTHS AND 2000 s IN TENTHS FIT 16 BITS, WHERE MILLISECONDS WOULD NOT; THE LAST LASTS 1 / fps
             assertEquals(List.of(List.of(7_000, 100), List.of(20_000, 10), List.of(33, 1_000)), delays, "fcTL delays as numerator and denominator");
-            assertArrayEquals(new long[] { 70_000L, 2_000_000L, 33L }, CodecsAPI.decode(png).delays(), "delays in ms");
+            assertArrayEquals(new long[] { 70_000L, 2_000_000L, 33L }, LegacyImageData.decode(png).delays(), "delays in ms");
         }
 
         @ParameterizedTest(name = "{displayName}: {0}")

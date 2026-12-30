@@ -126,10 +126,12 @@ public final class WaterMedia {
     public static final int ERR_REQUEST_BODY_READ_JSON = 444;
     public static final int ERR_REQUEST_JSON_MALFORMED = 445;
     public static final int ERR_REQUEST_NOT_SENT = 446;
-    // PixelFormat 470-479
+    // PixelFormat 470-474
     public static final int ERR_PIXELFORMAT_BITS_RANGE = 470;
     public static final int ERR_PIXELFORMAT_PLANE_MISSING = 471;
     public static final int ERR_PIXELFORMAT_PLANE_SIZE = 472;
+    // Colorimetry 475-479
+    public static final int ERR_COLORIMETRY_NULL = 475;
     // Track 480-489
     public static final int ERR_TRACK_NULL_URI = 480;
 
@@ -1097,6 +1099,7 @@ public final class WaterMedia {
     public static final int ERR_ENCODER_NO_PICTURE = 5320;
     public static final int ERR_ENCODER_NO_SOUND = 5321;
     public static final int ERR_ENCODER_TIME = 5322;
+    public static final int ERR_ENCODER_NEGATIVE_TIME = 5323;
     // Packet 5330-5339
     public static final int ERR_PACKET_NULL = 5330;
     // Frame 5340-5349
@@ -1118,6 +1121,8 @@ public final class WaterMedia {
     public static final int ERR_MEDIAINFO_NULL = 5370;
     public static final int ERR_TRACK_CODEC = 5371;
     public static final int ERR_TRACK_KIND = 5372;
+    public static final int ERR_TRACK_NOT_PICTURE = 5373;
+    public static final int ERR_TRACK_NOT_SOUND = 5374;
     // MediaMetadata 5380-5389
     public static final int ERR_MEDIAMETADATA_READ_ONLY = 5380;
     // Encoding 5390-5399
@@ -1127,6 +1132,7 @@ public final class WaterMedia {
     public static final int ERR_ENCODING_REPEAT = 5393;
     public static final int ERR_ENCODING_EFFORT = 5394;
     public static final int ERR_ENCODING_SET_QUALITY = 5395;
+    public static final int ERR_ENCODING_BOTH = 5396;
     // Muldex 5400-5409
     public static final int ERR_MULDEX_NAME = 5400;
     // Registry 5410-5439
@@ -1145,6 +1151,9 @@ public final class WaterMedia {
     public static final int ERR_REGISTRY_NO_DECODER = 5422;
     public static final int ERR_REGISTRY_NO_ENCODER = 5423;
     public static final int ERR_REGISTRY_CONSTRUCTOR = 5424;
+    public static final int ERR_REGISTRY_DDS_DEMUXER = 5425;
+    public static final int ERR_REGISTRY_WRITE_ONLY = 5426;
+    public static final int ERR_REGISTRY_FORMAT_TYPE = 5427;
     // CanvasDecoder 5440-5449
     public static final int ERR_CANVAS_SHORT = 5440;
     // Resampler 5450-5469
@@ -1159,6 +1168,8 @@ public final class WaterMedia {
     public static final int ERR_RESAMPLER_SOUND_CLOSED = 5458;
     public static final int ERR_RESAMPLER_NO_SOUND = 5459;
     public static final int ERR_RESAMPLER_SOUND_NO_FFMPEG = 5460;
+    public static final int ERR_RESAMPLER_NULL_FRAME = 5461;
+    public static final int ERR_RESAMPLER_HUGE = 5462;
     // Demuxer 5470-5499
     public static final int ERR_DEMUXER_SELECT_LATE = 5470;
     public static final int ERR_DEMUXER_SELECT_FOREIGN = 5471;
@@ -1171,6 +1182,7 @@ public final class WaterMedia {
     public static final int ERR_DEMUXER_CLOSED = 5478;
     public static final int ERR_DEMUXER_MIXED_DECODE = 5479;
     public static final int ERR_DEMUXER_SHORT_BUFFER = 5480;
+    public static final int ERR_DEMUXER_SMALL_BUFFER = 5481;
     // Muxer 5500-5549
     public static final int ERR_MUXER_NULL_FORMAT = 5500;
     public static final int ERR_MUXER_SIZE = 5501;
@@ -1193,18 +1205,272 @@ public final class WaterMedia {
     public static final int ERR_MUXER_UNDECLARED = 5518;
     public static final int ERR_MUXER_FOREIGN_TRACK = 5519;
     public static final int ERR_MUXER_MIXED = 5520;
+    public static final int ERR_MUXER_KIND = 5521;
     // DdsReader 5550-5569
+    public static final int ERR_DDSREADER_SIZE = 5550;
+    public static final int ERR_DDSREADER_TRUNCATED = 5551;
+    public static final int ERR_DDSREADER_DELAYS = 5552;
+    // CodecsAPI READING 5570-5599
+    public static final int ERR_CODECS_SNIFF_NULL_BYTES = 5570;
+    public static final int ERR_CODECS_SNIFF_NO_MARK = 5571;
+    public static final int ERR_CODECS_SNIFF_NULL_PATH = 5572;
+    public static final int ERR_CODECS_PROBE_NULL_BYTES = 5573;
+    public static final int ERR_CODECS_PROBE_NULL_BUFFER = 5574;
+    public static final int ERR_CODECS_PROBE_NULL_STREAM = 5575;
+    public static final int ERR_CODECS_PROBE_NULL_PATH = 5576;
+    public static final int ERR_CODECS_DECODE_NULL_BYTES = 5577;
+    public static final int ERR_CODECS_DECODE_NULL_BUFFER = 5578;
+    public static final int ERR_CODECS_DECODE_FORMAT = 5579;
+    public static final int ERR_CODECS_DECODE_DDS = 5580;
+    public static final int ERR_CODECS_DECODE_NOT_IMAGE = 5581;
+    public static final int ERR_CODECS_DECODE_BUDGET = 5582;
+    public static final int ERR_CODECS_DECODE_EMPTY = 5583;
+    public static final int ERR_CODECS_DECODE_NO_STREAM = 5584;
+    public static final int ERR_CODECS_DECODE_NULL_PATH = 5585;
+    public static final int ERR_CODECS_DEMUXER_NULL_BYTES = 5586;
+    public static final int ERR_CODECS_DEMUXER_NULL_BUFFER = 5587;
+    public static final int ERR_CODECS_DEMUXER_NULL_STREAM = 5588;
+    public static final int ERR_CODECS_DEMUXER_NULL_PATH = 5589;
     // PNG DEMUXER AND DECODER 5600-5699
+    public static final int ERR_PNGDEMUXER_SIGNATURE = 5600;
+    public static final int ERR_PNGDEMUXER_IHDR_MISSING = 5601;
+    public static final int ERR_PNGDEMUXER_IDAT_MISSING = 5602;
+    public static final int ERR_PNGDEMUXER_BKGD_NO_PLTE = 5603;
+    public static final int ERR_PNGDEMUXER_BKGD_INDEX_RANGE = 5604;
+    public static final int ERR_PNGDEMUXER_FRAME_COUNT = 5605;
+    public static final int ERR_PNGDEMUXER_FRAME_LIMIT = 5606;
+    public static final int ERR_PNGDEMUXER_FDAT_TRUNCATED = 5607;
+    public static final int ERR_PNGDEMUXER_FRAME_NO_DATA = 5608;
+    public static final int ERR_PNGDEMUXER_FRAME_CORRUPTED = 5609;
+    public static final int ERR_PNGDEMUXER_HIST_NO_PLTE = 5610;
+    public static final int ERR_PNGDEMUXER_CHUNK_MISPLACED = 5611;
+    public static final int ERR_PNGDEMUXER_CHUNK_UNKNOWN = 5612;
+    public static final int ERR_PNGDEMUXER_IHDR_DIMENSIONS = 5613;
+    public static final int ERR_PNGDEMUXER_IHDR_DIM_BIG = 5614;
+    public static final int ERR_PNGDEMUXER_IHDR_CANVAS_BIG = 5615;
+    public static final int ERR_PNGDEMUXER_IHDR_COLOR_TYPE = 5616;
+    public static final int ERR_PNGDEMUXER_IHDR_DEPTH_GREY = 5617;
+    public static final int ERR_PNGDEMUXER_IHDR_DEPTH_COLOR = 5618;
+    public static final int ERR_PNGDEMUXER_IHDR_DEPTH_INDEXED = 5619;
+    public static final int ERR_PNGDEMUXER_IHDR_FORBIDDEN = 5620;
+    public static final int ERR_PNGDEMUXER_IHDR_COMPRESSION = 5621;
+    public static final int ERR_PNGDEMUXER_IHDR_FILTER = 5622;
+    public static final int ERR_PNGDEMUXER_IHDR_INTERLACE = 5623;
+    public static final int ERR_PNGDEMUXER_CHUNK_CRC = 5624;
+    public static final int ERR_PNGDECODER_SIZE = 5650;
+    public static final int ERR_PNGDECODER_CLOSED = 5651;
+    public static final int ERR_PNGDECODER_INFLATE_OVERSIZE = 5652;
+    public static final int ERR_PNGDECODER_UNFILTER_EOF_FILTER = 5653;
+    public static final int ERR_PNGDECODER_UNFILTER_EOF_ROW = 5654;
+    public static final int ERR_PNGDECODER_INFLATE_DICT = 5655;
+    public static final int ERR_PNGDECODER_INFLATE_INCOMPLETE = 5656;
+    public static final int ERR_PNGDECODER_INFLATE_STREAM = 5657;
+    public static final int ERR_PNGDECODER_INFLATE_FORMAT = 5658;
+    public static final int ERR_PNGDECODER_ROW_NO_PLTE = 5659;
+    public static final int ERR_PNGDECODER_ROW_FORBIDDEN = 5660;
+    public static final int ERR_PNGDECODER_FILTER_UNKNOWN = 5661;
+    public static final int ERR_PNGDECODER_LUT_NO_PLTE = 5662;
     // NETPBM DEMUXER AND DECODER 5700-5739
+    public static final int ERR_NETPBMDEMUXER_SIGNATURE = 5700;
+    public static final int ERR_NETPBMDEMUXER_DIMENSIONS = 5701;
+    public static final int ERR_NETPBMDEMUXER_PAM_TRUNCATED = 5702;
+    public static final int ERR_NETPBMDEMUXER_PAM_HEADER_SIZE = 5703;
+    public static final int ERR_NETPBMDEMUXER_HEADER_TRUNCATED = 5704;
+    public static final int ERR_NETPBMDEMUXER_HEADER_SIZE = 5705;
+    public static final int ERR_NETPBMDEMUXER_TUPLTYPE_DUP = 5706;
+    public static final int ERR_NETPBMDEMUXER_UNKNOWN_VERSION = 5707;
+    public static final int ERR_NETPBMDEMUXER_WIDTH = 5708;
+    public static final int ERR_NETPBMDEMUXER_HEIGHT = 5709;
+    public static final int ERR_NETPBMDEMUXER_MAXVAL_MISSING = 5710;
+    public static final int ERR_NETPBMDEMUXER_MAXVAL = 5711;
+    public static final int ERR_NETPBMDEMUXER_DEPTH = 5712;
+    public static final int ERR_NETPBMDEMUXER_TUPLTYPE_UNSUPPORTED = 5713;
+    public static final int ERR_NETPBMDEMUXER_DEPTH_MISMATCH = 5714;
+    public static final int ERR_NETPBMDEMUXER_BW_MAXVAL = 5715;
+    public static final int ERR_NETPBMDEMUXER_TOKEN_BLANK = 5716;
+    public static final int ERR_NETPBMDEMUXER_TOKEN_NUMBER = 5717;
+    public static final int ERR_NETPBMDEMUXER_TUPLTYPE_LONG = 5718;
+    public static final int ERR_NETPBMDECODER_CLOSED = 5730;
+    public static final int ERR_NETPBMDECODER_CLOSED_READING = 5731;
+    public static final int ERR_NETPBMDECODER_SIZE = 5732;
+    public static final int ERR_NETPBMDECODER_RASTER_TRUNCATED = 5733;
+    public static final int ERR_NETPBMDECODER_PLAIN_TRUNCATED = 5734;
+    public static final int ERR_NETPBMDECODER_PLAIN_BIT = 5735;
+    public static final int ERR_NETPBMDECODER_PLAIN_LONG = 5736;
+    public static final int ERR_NETPBMDECODER_PLAIN_SAMPLE = 5737;
     // SVG DEMUXER AND DECODER 5740-5759
+    public static final int ERR_SVGDEMUXER_ROOT = 5740;
+    public static final int ERR_SVGDEMUXER_SIZE = 5741;
+    public static final int ERR_SVGDECODER_DIMENSIONS = 5750;
+    public static final int ERR_SVGDECODER_CLOSED = 5751;
+    public static final int ERR_SVGDECODER_CLOSED_READING = 5752;
     // GIF DEMUXER AND DECODER 5760-5809
+    public static final int ERR_GIF_DECODER_BUDGET = 5760;
+    public static final int ERR_GIF_DECODER_CLOSED = 5761;
+    public static final int ERR_GIF_DECODER_LZW_FIRST_CODE = 5762;
+    public static final int ERR_GIF_DEMUXER_SIGNATURE = 5763;
+    public static final int ERR_GIF_DEMUXER_CANVAS_SIZE = 5764;
+    public static final int ERR_GIF_DEMUXER_FRAME_LIMIT = 5765;
+    public static final int ERR_GIF_DEMUXER_FRAME_SIZE = 5766;
+    public static final int ERR_GIF_DEMUXER_NO_COLOR_TABLE = 5767;
+    public static final int ERR_GIF_DEMUXER_LZW_EOF = 5768;
+    public static final int ERR_GIF_DEMUXER_LZW_MIN_CODE = 5769;
+    public static final int ERR_GIF_DEMUXER_SUBBLOCK_EOF = 5770;
+    public static final int ERR_GIF_DEMUXER_SUBBLOCK_TRUNCATED = 5771;
+    public static final int ERR_GIF_DEMUXER_SUBBLOCK_SIZE = 5772;
     // WEBP DEMUXER AND DECODER 5810-5869
+    public static final int ERR_WEBP_DECODER_FILL_BUDGET = 5810;
+    public static final int ERR_WEBP_DECODER_CLOSED = 5811;
+    public static final int ERR_WEBP_DEMUXER_SIGNATURE = 5812;
+    public static final int ERR_WEBP_DEMUXER_VP8_SMALL = 5813;
+    public static final int ERR_WEBP_DEMUXER_VP8_INTERFRAME = 5814;
+    public static final int ERR_WEBP_DEMUXER_VP8_START_CODE = 5815;
+    public static final int ERR_WEBP_DEMUXER_VP8X_SMALL = 5816;
+    public static final int ERR_WEBP_DEMUXER_FIRST_CHUNK = 5817;
+    public static final int ERR_WEBP_DEMUXER_DIMENSIONS = 5818;
+    public static final int ERR_WEBP_DEMUXER_NO_BITSTREAM = 5819;
+    public static final int ERR_WEBP_DEMUXER_FRAME_LIMIT = 5820;
+    public static final int ERR_WEBP_DEMUXER_ANMF_TRUNCATED = 5821;
+    public static final int ERR_WEBP_DEMUXER_ANMF_OUTSIDE = 5822;
+    public static final int ERR_WEBP_DEMUXER_ANMF_NO_SUBCHUNK = 5823;
+    public static final int ERR_WEBP_DEMUXER_CHUNK_HEADER = 5824;
+    public static final int ERR_WEBP_DEMUXER_CHUNK_BODY = 5825;
+    public static final int ERR_WEBP_DEMUXER_VP8L_SMALL = 5826;
+    public static final int ERR_WEBP_DEMUXER_VP8L_SIGNATURE = 5827;
+    public static final int ERR_WEBP_DEMUXER_VP8L_VERSION = 5828;
+    public static final int ERR_WEBP_DEMUXER_VP8L_MISMATCH = 5829;
     // JPEG DEMUXER AND DECODER 5870-5969
+    public static final int ERR_JPEG_DECODER_CLOSED = 5870;
+    public static final int ERR_JPEG_DECODER_SCAN_NO_ENTROPY = 5871;
+    public static final int ERR_JPEG_DECODER_DC_CATEGORY = 5872;
+    public static final int ERR_JPEG_DECODER_AC_HUFFMAN = 5873;
+    public static final int ERR_JPEG_DECODER_AC_RUN = 5874;
+    public static final int ERR_JPEG_DECODER_AC_REFINE_HUFFMAN = 5875;
+    public static final int ERR_JPEG_DECODER_AC_REFINE_SYMBOL = 5876;
+    public static final int ERR_JPEG_DECODER_AC_REFINE_RUN = 5877;
+    public static final int ERR_JPEG_DECODER_HUFFMAN_OVERSUBSCRIBED = 5878;
+    public static final int ERR_JPEG_DECODER_HUFFMAN_CODE = 5879;
+    public static final int ERR_JPEG_DECODER_ENTROPY_TRUNCATED = 5880;
+    public static final int ERR_JPEG_DECODER_ENTROPY_MARKER_BIT = 5881;
+    public static final int ERR_JPEG_DECODER_ENTROPY_MARKER_BITS = 5882;
+    public static final int ERR_JPEG_DECODER_RESTART_TRUNCATED = 5883;
+    public static final int ERR_JPEG_DECODER_RESTART_EXPECTED = 5884;
+    public static final int ERR_JPEG_DEMUXER_SIGNATURE = 5885;
+    public static final int ERR_JPEG_DEMUXER_FRAME_NOT_FOUND = 5886;
+    public static final int ERR_JPEG_DEMUXER_COMPONENT_QUANT = 5887;
+    public static final int ERR_JPEG_DEMUXER_NESTED_SOI = 5888;
+    public static final int ERR_JPEG_DEMUXER_FRAME_TYPE = 5889;
+    public static final int ERR_JPEG_DEMUXER_DRI_LENGTH = 5890;
+    public static final int ERR_JPEG_DEMUXER_SCAN_LIMIT = 5891;
+    public static final int ERR_JPEG_DEMUXER_UNKNOWN_MARKER = 5892;
+    public static final int ERR_JPEG_DEMUXER_SOF_DUPLICATE = 5893;
+    public static final int ERR_JPEG_DEMUXER_SOF_TRUNCATED = 5894;
+    public static final int ERR_JPEG_DEMUXER_SOF_PRECISION_12 = 5895;
+    public static final int ERR_JPEG_DEMUXER_SOF_PRECISION = 5896;
+    public static final int ERR_JPEG_DEMUXER_SOF_DNL = 5897;
+    public static final int ERR_JPEG_DEMUXER_SOF_DIMENSIONS = 5898;
+    public static final int ERR_JPEG_DEMUXER_SOF_NO_COMPONENTS = 5899;
+    public static final int ERR_JPEG_DEMUXER_SOF_COMPONENT_COUNT = 5900;
+    public static final int ERR_JPEG_DEMUXER_SOF_LENGTH = 5901;
+    public static final int ERR_JPEG_DEMUXER_SOF_SAMPLING = 5902;
+    public static final int ERR_JPEG_DEMUXER_SOF_QUANT_TABLE = 5903;
+    public static final int ERR_JPEG_DEMUXER_FRAME_TOO_BIG = 5904;
+    public static final int ERR_JPEG_DEMUXER_DQT_TABLE = 5905;
+    public static final int ERR_JPEG_DEMUXER_DQT_PRECISION = 5906;
+    public static final int ERR_JPEG_DEMUXER_DQT_TRUNCATED = 5907;
+    public static final int ERR_JPEG_DEMUXER_DHT_TABLE = 5908;
+    public static final int ERR_JPEG_DEMUXER_DHT_COUNTS_TRUNCATED = 5909;
+    public static final int ERR_JPEG_DEMUXER_DHT_SYMBOLS_TRUNCATED = 5910;
+    public static final int ERR_JPEG_DEMUXER_SOS_BEFORE_SOF = 5911;
+    public static final int ERR_JPEG_DEMUXER_SOS_TRUNCATED = 5912;
+    public static final int ERR_JPEG_DEMUXER_SOS_COMPONENT_COUNT = 5913;
+    public static final int ERR_JPEG_DEMUXER_SOS_LENGTH = 5914;
+    public static final int ERR_JPEG_DEMUXER_SOS_UNKNOWN_COMPONENT = 5915;
+    public static final int ERR_JPEG_DEMUXER_SOS_SELECTOR = 5916;
+    public static final int ERR_JPEG_DEMUXER_PROGRESSIVE_AC_COMPONENTS = 5917;
+    public static final int ERR_JPEG_DEMUXER_PROGRESSIVE_AC_RANGE = 5918;
+    public static final int ERR_JPEG_DEMUXER_PROGRESSIVE_APPROXIMATION = 5919;
+    public static final int ERR_JPEG_DEMUXER_PROGRESSIVE_FIRST_PASS = 5920;
+    public static final int ERR_JPEG_DEMUXER_PROGRESSIVE_REFINEMENT = 5921;
+    public static final int ERR_JPEG_DEMUXER_MISSING_QUANT = 5922;
+    public static final int ERR_JPEG_DEMUXER_MISSING_DC_HUFFMAN = 5923;
+    public static final int ERR_JPEG_DEMUXER_MISSING_AC_HUFFMAN = 5924;
+    public static final int ERR_JPEG_DEMUXER_SEGMENT_LENGTH = 5925;
+    public static final int ERR_JPEG_DEMUXER_SEGMENT_TRUNCATED = 5926;
+    public static final int ERR_JPEG_DEMUXER_MARKER_TRUNCATED = 5927;
+    public static final int ERR_JPEG_DEMUXER_MARKER_NOT_FOUND = 5928;
+    public static final int ERR_JPEG_DEMUXER_UNEXPECTED_EOF = 5929;
+    // PNG MUXER AND ENCODER 6200-6239
+    public static final int ERR_PNG_MUXER_NULL_OUT = 6200;
+    public static final int ERR_PNG_MUXER_PACKET = 6201;
+    public static final int ERR_PNG_MUXER_NO_FRAMES = 6202;
+    public static final int ERR_PNG_ENCODER_DIMENSIONS = 6203;
+    public static final int ERR_PNG_ENCODER_ENDED = 6204;
+    public static final int ERR_PNG_ENCODER_BUFFER = 6205;
+    public static final int ERR_PNG_ENCODER_LAYOUT = 6206;
+    // GIF MUXER AND ENCODER 6240-6279
+    public static final int ERR_GIF_MUXER_NULL_OUT = 6240;
+    public static final int ERR_GIF_MUXER_PACKET = 6241;
+    public static final int ERR_GIF_MUXER_NO_FRAMES = 6242;
+    public static final int ERR_GIF_ENCODER_DIMENSIONS = 6243;
+    public static final int ERR_GIF_ENCODER_SIDE = 6244;
+    public static final int ERR_GIF_ENCODER_BUFFER = 6245;
+    public static final int ERR_GIF_ENCODER_PLAYS = 6246;
+    public static final int ERR_GIF_ENCODER_LOSSLESS = 6247;
+    public static final int ERR_GIF_ENCODER_ENDED = 6248;
     // FFSource 6000-6029
+    public static final int ERR_FFSOURCE_NO_FFMPEG = 6000;
+    public static final int ERR_FFSOURCE_LOST = 6001;
+    public static final int ERR_FFSOURCE_REOPEN_STREAM = 6002;
+    public static final int ERR_FFSOURCE_CLOSED = 6003;
+    public static final int ERR_FFSOURCE_CREDENTIALS = 6004;
+    public static final int ERR_FFSOURCE_ABORTED_EARLY = 6005;
+    public static final int ERR_FFSOURCE_FORMAT = 6006;
+    public static final int ERR_FFSOURCE_ALLOC = 6007;
+    public static final int ERR_FFSOURCE_IO_ALLOC = 6008;
+    public static final int ERR_FFSOURCE_ABORTED_OPEN = 6009;
+    public static final int ERR_FFSOURCE_OPEN = 6010;
+    public static final int ERR_FFSOURCE_ABORTED_PROBE = 6011;
+    public static final int ERR_FFSOURCE_PROBE = 6012;
     // FFDemuxer 6030-6079
+    public static final int ERR_FFDEMUXER_ALLOC = 6030;
+    public static final int ERR_FFDEMUXER_CUT = 6031;
+    public static final int ERR_FFDEMUXER_READ = 6032;
+    public static final int ERR_FFDEMUXER_SEEK_CUT = 6033;
+    public static final int ERR_FFDEMUXER_EMPTY = 6034;
+    public static final int ERR_FFDEMUXER_MATCH = 6035;
+    public static final int ERR_FFPROBE_ALLOC = 6036;
     // FFDecoder 6080-6139
+    public static final int ERR_FFDEC_NO_FFMPEG = 6080;
+    public static final int ERR_FFDEC_DRAINED = 6081;
+    public static final int ERR_FFDEC_FRAME_ALLOC = 6082;
+    public static final int ERR_FFDEC_MISSING = 6083;
+    public static final int ERR_FFDEC_ALLOC = 6084;
+    public static final int ERR_FFDEC_TRANSFER_ALLOC = 6085;
+    public static final int ERR_FFDEC_TRANSFER = 6086;
+    public static final int ERR_FFDEC_OUTPUT_ALLOC = 6087;
+    public static final int ERR_FFDEC_FALLBACK = 6088;
+    public static final int ERR_FFDEC_CLOSED = 6089;
+    public static final int ERR_FFDEC_PLACEBO = 6090;
+    public static final int ERR_FFDEC_CLONE = 6091;
+    public static final int ERR_FFFRAME_CLOSED = 6092;
+    public static final int ERR_VKFRAME_RETAIN = 6093;
+    public static final int ERR_VKFRAME_ALLOC = 6094;
+    public static final int ERR_VKFRAME_FORMAT = 6095;
+    public static final int ERR_VKFRAME_CLOSED = 6096;
     // FFResampler 6140-6169
+    public static final int ERR_FFRESAMPLER_INPUT = 6140;
+    public static final int ERR_FFRESAMPLER_PAIR = 6141;
+    public static final int ERR_FFRESAMPLER_SCALER = 6142;
+    public static final int ERR_FFRESAMPLER_SHELL = 6143;
     // FFTrack AND FFPacket 6170-6189
+    public static final int ERR_FFTRACK_MISSING = 6170;
+    public static final int ERR_FFTRACK_UNKNOWN = 6171;
+    public static final int ERR_FFTRACK_CONFIG_ALLOC = 6172;
+    public static final int ERR_FFTRACK_ALLOC = 6173;
+    public static final int ERR_FFPACKET_CLOSED = 6174;
+    public static final int ERR_FFPACKET_TAKEN = 6175;
+    public static final int ERR_FFPACKET_ALLOC = 6176;
 
     // BOOTSTRAP AND APP 8000-8999
     // AppBootstrap 8000-8019
@@ -1291,6 +1557,8 @@ public final class WaterMedia {
     public static final int WARN_MUXER_ODD_SIZE = 4000;
     public static final int WARN_MUXER_DEPTH = 4001;
     public static final int WARN_DEMUXER_DROPPED = 4010;
+    public static final int WARN_DEMUXER_REWOUND = 4011;
+    public static final int WARN_DECODER_DAMAGED = 4020;
 
     // ENVIRONMENT: WRITTEN ONCE BY start() BEFORE THE VOLATILE started FLAG, WHICH PUBLISHES THEM;
     // EVERY READER CHECKS THE FLAG FIRST, SO ANY THREAD THAT SEES IT SET SEES THEM TOO

@@ -83,18 +83,21 @@ public record MediaInfo(Muldex muldex, long durationMs, List<Track> tracks, Medi
             this.channels = channels;
             this.bitrate = bitrate;
             this.language = language;
-            this.config = config == null ? null : config.slice().asReadOnlyBuffer();
+            this.config = config == null ? null : config.slice().asReadOnlyBuffer().order(config.order());
         }
 
         // PUBLIC API
         /** Creates a picture track of 8-bit sRGB with the least a format needs to state. */
         public static Track video(final int index, final String codec, final int width, final int height, final float fps) {
             final MediaType kind = Codec.kind(codec);
+            if (kind == MediaType.AUDIO) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_TRACK_NOT_PICTURE) + "Failed to create the picture track, " + codec + " is sound");
             return new Track(index, codec, kind == null ? MediaType.VIDEO : kind, width, height, null, 8, Colorimetry.SRGB, false, false, fps, 0, 0, 0, 0, 0L, null, null);
         }
 
         /** Creates a sound track with the least a format needs to state. */
         public static Track audio(final int index, final String codec, final int sampleRate, final int channels) {
+            final MediaType kind = Codec.kind(codec);
+            if (kind != null && kind != MediaType.AUDIO) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_TRACK_NOT_SOUND) + "Failed to create the sound track, " + codec + " is a picture");
             return new Track(index, codec, MediaType.AUDIO, 0, 0, null, 0, null, false, false, 0f, 0, 0, sampleRate, channels, 0L, null, null);
         }
 
@@ -133,7 +136,7 @@ public record MediaInfo(Muldex muldex, long durationMs, List<Track> tracks, Medi
         /** Returns the BCP-47 or ISO 639 tag, or null. */
         public final String language() { return this.language; }
         /** Returns the bytes the codec starts from, as a read-only view the caller may move, or null. */
-        public final ByteBuffer config() { return this.config == null ? null : this.config.duplicate(); }
+        public final ByteBuffer config() { return this.config == null ? null : this.config.duplicate().order(this.config.order()); }
 
         @Override
         public String toString() {

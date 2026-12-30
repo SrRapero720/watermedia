@@ -13,7 +13,7 @@ import java.nio.ByteBuffer;
  * @param pcm        whole sample frames, from the buffer's position
  * @param type       sample type
  * @param channels   interleaved channels, 1 to 8
- * @param sampleRate sample frames per second
+ * @param sampleRate sample frames per second, 4000 to 384000
  * @param timeMs     when it sounds, or {@link Frame#NO_TIME} to follow the previous block
  */
 public record Samples(ByteBuffer pcm, SampleType type, int channels, int sampleRate, long timeMs) {

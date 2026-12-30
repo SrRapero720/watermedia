@@ -41,8 +41,10 @@ public abstract class Encoder extends Codec {
      */
     protected final long timeUs(final IFrame frame) {
         final double fps = rate(this.track.fps());
+        final boolean timed = frame.timeMs() != Frame.NO_TIME;
+        if (timed && frame.timeMs() < 0) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_ENCODER_NEGATIVE_TIME) + "Failed to encode the picture due to negative time: " + frame.timeMs() + "ms");
         final long us;
-        if (frame.timeMs() == Frame.NO_TIME) {
+        if (!timed) {
             // COUNTED FROM THE START OF THE RUN, SO THE ROUNDING OF ONE FRAME NEVER ADDS UP
             if (this.run == 0 && this.lastUs != Long.MIN_VALUE) {
                 this.base = this.lastUs;
@@ -51,19 +53,18 @@ public abstract class Encoder extends Codec {
             us = this.base + Math.round(this.run++ * 1_000_000.0 / fps);
         } else {
             us = Math.multiplyExact(frame.timeMs(), 1_000L);
-            this.run = 0;
         }
         if (us <= this.lastUs)
             throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_ENCODER_TIME) + "Failed to encode the picture due to non-increasing time: " + us + "us after " + this.lastUs + "us");
+        if (timed) this.run = 0;
         return this.lastUs = us;
     }
 
     // UTILITY
     /** Returns the exact rate behind a rounded one: 23.976, 29.97, 59.94 and the like are fractions of 1001. */
     protected static double rate(final float fps) {
-        if (!(fps > 0f)) return 30.0;
-        final long whole = Math.round(fps * 1.001);
-        final double ntsc = whole * 1_000.0 / 1_001.0;
-        return Math.abs(fps - whole) > 0.001 && Math.abs(fps - ntsc) < 0.005 ? ntsc : fps;
+        if (!(fps > 0f && fps < Float.POSITIVE_INFINITY)) return 30.0;
+        final double ntsc = Math.round(fps * 1.001) * 1_000.0 / 1_001.0;
+        return Math.abs(fps - Math.round(fps)) > 0.001 && Math.abs(fps - ntsc) < 0.005 ? ntsc : fps;
     }
 }

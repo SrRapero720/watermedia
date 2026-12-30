@@ -120,7 +120,7 @@ public final class MediaMetadata {
     // PUBLIC API
     /** Returns a read-only snapshot of this metadata; later changes to this instance never reach it. */
     public MediaMetadata frozen() {
-        return new MediaMetadata(this);
+        return this.readOnly ? this : this.empty() ? EMPTY : new MediaMetadata(this);
     }
 
     /** Returns whether all normalized fields, lists and the custom-value map are empty. */
@@ -274,7 +274,7 @@ public final class MediaMetadata {
     /** Stores the clockwise turn the picture needs, rounded to a quarter. Returns this instance. */
     public MediaMetadata rotation(final int degrees) {
         this.checkMutable();
-        this.rotation = Math.floorMod(Math.round(degrees / 90f) * 90, 360);
+        this.rotation = Math.round(Math.floorMod(degrees, 360) / 90f) % 4 * 90;
         return this;
     }
 
@@ -316,7 +316,10 @@ public final class MediaMetadata {
             for (final Map.Entry<?, ?> entry: map.entrySet()) copy.put(entry.getKey(), freeze(entry.getValue()));
             return Collections.unmodifiableMap(copy);
         }
-        return value instanceof final List<?> list ? List.copyOf(list) : value;
+        if (!(value instanceof final List<?> list)) return value;
+        final List<Object> copy = new ArrayList<>(list.size());
+        for (final Object entry: list) copy.add(freeze(entry));
+        return Collections.unmodifiableList(copy);
     }
 
     // TRIMS A FILE STRING AND DROPS CONTROL CHARACTERS (TABS AND LINE FEEDS STAY), LINE AND PARAGRAPH SEPARATORS AND EVERY
