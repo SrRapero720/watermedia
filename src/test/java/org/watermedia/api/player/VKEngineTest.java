@@ -10,13 +10,20 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.PointerBuffer;
+import org.lwjgl.system.APIUtil;
+import org.lwjgl.system.Callback;
+import org.lwjgl.system.CallbackI;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.Platform;
+import org.lwjgl.system.libffi.FFICIF;
+import org.lwjgl.system.libffi.LibFFI;
 import org.lwjgl.vulkan.*;
 import org.watermedia.api.codecs.CodecsAPI;
 import org.watermedia.api.codecs.ffmpeg.PlaceboGraph;
+import org.watermedia.api.codecs.ffmpeg.PoolFrames;
 import org.watermedia.api.codecs.ffmpeg.VkFrame;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.PixelFormat;
@@ -31,7 +38,7 @@ import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.PlayerWait;
 import org.watermedia.test.support.YuvFrames;
 
-import java.lang.reflect.Constructor;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
@@ -45,6 +52,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -88,6 +97,7 @@ import static org.watermedia.natives.ffmpeg.global.avutil.AVCOL_TRC_BT709;
 import static org.watermedia.natives.ffmpeg.global.avutil.AV_PIX_FMT_NV12;
 import static org.watermedia.natives.ffmpeg.global.avutil.AV_PIX_FMT_RGBA;
 import static org.watermedia.natives.ffmpeg.global.avutil.AV_PIX_FMT_VULKAN;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_buffer_get_ref_count;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_buffer_unref;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_frame_alloc;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_frame_clone;
@@ -361,6 +371,7 @@ public class VKEngineTest {
         if (messenger != VK_NULL_HANDLE) vkDestroyDebugUtilsMessengerEXT(instance, messenger, null);
         messenger = VK_NULL_HANDLE;
         if (instance != null) vkDestroyInstance(instance, null);
+        physical = null; // IT DIED WITH THE INSTANCE, AND open() RUNS AGAIN FOR EVERY NESTED CLASS SELECTED ON ITS OWN
         instance = null;
         if (callback != null) callback.free();
         callback = null;
@@ -420,15 +431,45 @@ public class VKEngineTest {
         }
     }
 
-    // A REFERENCE TO A POOL FRAME AS THE DECODER HANDS IT OVER. ONLY THE DECODER MAKES ONE, SO ITS CONSTRUCTOR IS NOT PUBLIC
+    // A REFERENCE TO THE ONLY FRAME A TEST TAKES FROM A POOL, AS THE DECODER HANDS IT OVER
     private static VkFrame decoded(final AVFrame frame, final PixelFormat format, final Colorimetry color) {
-        try {
-            final Constructor<VkFrame> constructor = VkFrame.class.getDeclaredConstructor(AVFrame.class, PixelFormat.class, int.class, Colorimetry.class, long.class, long.class);
-            constructor.setAccessible(true);
-            return constructor.newInstance(av_frame_clone(frame), format, 8, color, 0L, 40L);
+        try (final PoolFrames decoder = new PoolFrames()) { return decoder.frame(frame, format, color); }
+    }
+
+    // A 64x32 NV12 POOL ON deviceRef AND A FRAME OF IT NOTHING WAS DRAWN ON, SO NO UPLOAD HOLDS THE POOL AFTER THE CALLER LETS BOTH GO
+private static AVBufferRef blank(final AVBufferRef deviceRef, final AVFrame hw) {
+    final AVBufferRef framesRef = av_hwframe_ctx_alloc(deviceRef);
+    assertNotNull(framesRef, "the device allocates a frames context");
+    new AVHWFramesContext(framesRef.data()).format(AV_PIX_FMT_VULKAN).sw_format(AV_PIX_FMT_NV12).width(64).height(32);
+    assertTrue(av_hwframe_ctx_init(framesRef) >= 0 && av_hwframe_get_buffer(framesRef, hw, 0) >= 0, "the device allocates NV12 pools");
+    return framesRef;
+}
+
+// HOW MANY REFERENCES KEEP THE IMAGES OF A POOL FRAME OUT OF ITS POOL, WITH THE ONE OF THE FRAME AND THE ONE THE UPLOAD INTO IT LEFT
+    private static int uses(final AVFrame frame) { return av_buffer_get_ref_count(frame.buf(0)); }
+
+    // A 60x30 NV12 FRAME IN RAM, AS THE PLAYER BRINGS DOWN THE DECODED ONES THE ENGINE DOES NOT SAMPLE
+    private static void software(final VKEngine engine) {
+        final ByteBuffer luma = BufferUtils.createByteBuffer(60 * 30), chroma = BufferUtils.createByteBuffer(60 * 15);
+        engine.upload(new ByteBuffer[] { luma, chroma }, new int[] { 60, 60 });
+    }
+
+    // THE CONTEXT OF on WHOSE RENDER QUEUE REFUSES EVERY SUBMISSION WHILE broken: THE SAME QUEUE THROUGH A TABLE OF FUNCTIONS OF ITS OWN
+    private static VKContext refusing(final Renderer on, final CallbackI refusal, final AtomicBoolean broken) {
+        final VkQueue queue;
+        try (final MemoryStack stack = stackPush()) {
+            final PointerBuffer names = stack.mallocPointer(on.deviceInfo().deviceExtensions().size());
+            for (final String extension: on.deviceInfo().deviceExtensions()) names.put(stack.UTF8(extension));
+            final VkDevice twice = new VkDevice(on.vkDevice().address(), physical, VkDeviceCreateInfo.calloc(stack).sType$Default().ppEnabledExtensionNames(names.flip()));
+            final Field submit = VKCapabilitiesDevice.class.getField("vkQueueSubmit");
+            submit.setAccessible(true);
+            submit.set(twice.getCapabilities(), refusal.address());
+            queue = new VkQueue(on.queue().address(), twice);
         } catch (final ReflectiveOperationException e) {
-            throw new AssertionError("VkFrame changed its constructor", e);
+            throw new AssertionError("LWJGL changed its table of functions", e);
         }
+        return (VKContext) Proxy.newProxyInstance(VKContext.class.getClassLoader(), new Class<?>[] { VKContext.class },
+                (proxy, method, args) -> broken.get() && method.getName().equals("queue") ? queue : method.invoke(on, args));
     }
 
     // THE ENGINE SAMPLES THE FRAME OF picture AT FULL AND HALF SIZE, READ BACK THROUGH on
@@ -609,6 +650,21 @@ public class VKEngineTest {
         @Override public boolean textureCompressionBC() { return renderer.textureCompressionBC(); }
         @Override public void retire(final Runnable destroy) { renderer.retire(destroy); }
         @Override public DeviceInfo deviceInfo() { return this == DEVICE ? renderer.deviceInfo() : null; }
+    }
+
+    // A vkQueueSubmit THAT TAKES NOTHING
+    private static final class Refusal extends Callback implements CallbackI {
+        private static final FFICIF CIF = APIUtil.apiCreateCIF(LibFFI.FFI_DEFAULT_ABI, LibFFI.ffi_type_sint32,
+                LibFFI.ffi_type_pointer, LibFFI.ffi_type_uint32, LibFFI.ffi_type_pointer, LibFFI.ffi_type_uint64);
+        private final AtomicInteger calls = new AtomicInteger();
+
+        private Refusal() { super(CIF); }
+
+        @Override public FFICIF getCallInterface() { return CIF; }
+        @Override public void callback(final long ret, final long args) {
+            this.calls.incrementAndGet();
+            APIUtil.apiClosureRet(ret, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+        }
     }
 
     // A DEVICE ON THE SUITE'S GPU AS A RENDERER HOLDS IT: ITS RENDER QUEUE AND THE LOCK AROUND IT, THE CALLBACKS ITS ENGINES RETIRE
@@ -1155,6 +1211,112 @@ public class VKEngineTest {
     }
 
     @Nested
+    @DisplayName("Imported memory")
+    class Memory {
+        // UPLOADS A FRAME READ IN PLACE FROM MEMORY NOBODY ELSE REFERENCES ONCE THIS RETURNS
+        private static WeakReference<ByteBuffer> imported(final VKEngine engine) {
+            final ByteBuffer memory = ByteBuffer.allocateDirect(64 * 64 * 4 + (int) alignment);
+            final ByteBuffer plane = memory.alignedSlice((int) alignment);
+            engine.upload(new ByteBuffer[] { plane }, new int[] { 0 });
+            assertTrue(((Map<?, ?>) field(engine, "importCache")).containsKey(memAddress(plane)), "the plane is read in place");
+            return new WeakReference<>(memory);
+        }
+
+        @Test
+        @DisplayName("Memory of the garbage collector stays alive while the engine has it imported, and goes with the layout")
+        void collectedPlanes() {
+            assumeTrue(hostImport, "the GPU does not read host memory in place (" + name + ")");
+            final VKEngine engine = PlayerAPI.vkEngine(Features.DEVICE);
+            try {
+                assertTrue(engine.format(PixelFormat.RGBA, 64, 64, 8));
+                final WeakReference<ByteBuffer> memory = imported(engine);
+                for (int i = 0; i < 3; i++) engine.upload(new ByteBuffer[] { BufferUtils.createByteBuffer(64 * 64 * 4) }, new int[] { 0 });
+                assertFalse(PlayerWait.awaitCondition(() -> {
+                    System.gc();
+                    return memory.refersTo(null);
+                }, 500L), "its import would point at freed memory, which the next buffer at that address would be taken for");
+                assertTrue(engine.format(PixelFormat.RGBA, 32, 32, 8));
+                assertTrue(PlayerWait.awaitCondition(() -> {
+                    System.gc();
+                    return memory.refersTo(null);
+                }, 10_000L), "nothing holds it once its import is gone");
+            } finally {
+                release(engine);
+            }
+        }
+
+        // PAGES OF ONE BYTE THE GPU CAN READ IN PLACE, OWNED BY THE GARBAGE COLLECTOR
+        private static ByteBuffer pages(final int bytes, final int value) {
+            final ByteBuffer plane = ByteBuffer.allocateDirect(bytes + (int) alignment).alignedSlice((int) alignment);
+            for (int i = 0; i < bytes; i++) plane.put(i, (byte) value);
+            return plane;
+        }
+
+        @Test
+        @DisplayName("A producer that takes new memory for every frame leaves only the last imports behind, and its frames show right")
+        void freshPlanes() {
+            assumeTrue(hostImport, "the GPU does not read host memory in place (" + name + ")");
+            final VKEngine engine = PlayerAPI.vkEngine(Features.DEVICE);
+            try {
+                assertTrue(engine.format(PixelFormat.RGBA, 64, 64, 8));
+                final Map<?, ?> imports = (Map<?, ?>) field(engine, "importCache");
+                final List<WeakReference<ByteBuffer>> planes = new ArrayList<>();
+                // ONE BUFFER COMES BACK AFTER EVERY NEW ONE
+                final ByteBuffer steady = pages(64 * 64 * 4, 7);
+                Object first = null;
+                int most = 0;
+                for (int i = 0; i < 500; i++) {
+                    engine.upload(new ByteBuffer[] { steady }, new int[] { 0 });
+                    if (first == null) first = imports.get(memAddress(steady));
+                    assertSame(first, imports.get(memAddress(steady)), "the buffer in use is not imported again at frame " + i);
+                    final ByteBuffer plane = pages(64 * 64 * 4, i);
+                    planes.add(new WeakReference<>(plane));
+                    engine.upload(new ByteBuffer[] { plane }, new int[] { 0 });
+                    assertTrue(imports.containsKey(memAddress(plane)), "frame " + i + " is read in place");
+                    most = Math.max(most, imports.size());
+                }
+                assertTrue(most <= 16, "the engine kept " + most + " imports");
+                assertTrue(PlayerWait.awaitCondition(() -> {
+                    System.gc();
+                    return planes.stream().filter(plane -> !plane.refersTo(null)).count() <= 16;
+                }, 10_000L), "and with them the memory of every frame");
+                renderer.idle();
+                final ByteBuffer rgba = renderer.readback(engine.texture(), 64, 64);
+                for (int i = 0; i < rgba.capacity(); i++) assertEquals((byte) 499, rgba.get(i), "byte " + i + " of the last frame");
+                assertFalse((boolean) field(engine, "failed"));
+            } finally {
+                release(engine);
+            }
+        }
+
+        @Test
+        @DisplayName("The four sets of four planes a video player rotates are imported once")
+        void rotatedPlanes() {
+            assumeTrue(hostImport, "the GPU does not read host memory in place (" + name + ")");
+            final VKEngine engine = PlayerAPI.vkEngine(Features.DEVICE);
+            try {
+                assertTrue(engine.format(PixelFormat.YUVA420P, 64, 64, 8));
+                final ByteBuffer[][] sets = new ByteBuffer[4][];
+                for (int i = 0; i < sets.length; i++) sets[i] = new ByteBuffer[] { pages(4_096, 120), pages(4_096, 90), pages(4_096, 200), pages(4_096, 255) };
+                final Map<?, ?> imports = (Map<?, ?>) field(engine, "importCache");
+                List<Object> first = null;
+                for (int round = 0; round < 20; round++) {
+                    for (final ByteBuffer[] set: sets) engine.upload(set.clone(), new int[] { 64, 32, 32, 64 });
+                    final List<Object> now = new ArrayList<>();
+                    for (final ByteBuffer[] set: sets) for (final ByteBuffer plane: set) now.add(imports.get(memAddress(plane)));
+                    if (first == null) first = now;
+                    for (int i = 0; i < now.size(); i++) {
+                        assertNotNull(now.get(i), "plane " + i + " stays imported");
+                        assertSame(first.get(i), now.get(i), "plane " + i + " is not imported again in round " + round);
+                    }
+                }
+            } finally {
+                release(engine);
+            }
+        }
+    }
+
+    @Nested
     @DisplayName("Decoded frames")
     class Decoded {
 
@@ -1197,6 +1359,243 @@ public class VKEngineTest {
                     if (deviceRef != null) av_buffer_unref(deviceRef);
                 }
             } finally {
+                bare.close();
+            }
+        }
+
+        @ParameterizedTest(name = "{displayName}: twin {0}")
+        @DisplayName("Frames in RAM after decoded ones of the same layout give every decoded frame back to its pool")
+        @ValueSource(booleans = { false, true })
+        void softwareFramesFreeTheDecodedOnes(final boolean twin) {
+            assumeTrue(MediaBootstrap.ffmpegAvailable() && CodecsAPI.vulkanDecode(), "FFmpeg with the Vulkan bindings");
+            assumeTrue(!twin || shareable, "the test device cannot share memory and semaphores with another device (" + name + ")");
+            final Renderer bare = twin ? bare() : null;
+            try {
+                final VKEngine engine = PlayerAPI.vkEngine(twin ? bare : Features.DEVICE);
+                final AVBufferRef deviceRef = engine.hwDevice(AV_CODEC_ID_H264);
+                final AVFrame hw = av_frame_alloc(), sw = av_frame_alloc();
+                AVBufferRef framesRef = null;
+                try (final PoolFrames decoder = new PoolFrames()) {
+                    assumeTrue(deviceRef != null, "the test device cannot decode H.264 (" + name + ")");
+                    framesRef = picture(deviceRef, hw, sw, true);
+                    final int free = uses(hw);
+                    assertTrue(engine.format(PixelFormat.NV12, 60, 30, 8, BT601_LIMITED));
+                    // MORE THAN ONCE, SO THE SLOTS GO BACK AND FORTH BETWEEN BOTH KINDS OF FRAME
+                    for (int round = 1; round <= 2; round++) {
+                        try (final VkFrame decoded = decoder.frame(hw, PixelFormat.NV12, BT601_LIMITED)) {
+                            for (int i = 0; i < 3; i++) engine.upload(decoded);
+                        }
+                        assertEquals(3L * round, (long) field(engine, "decodedFrames"), "the engine took every decoded frame");
+                        assertEquals(free + 3, uses(hw), "and holds the last three while the GPU may read them");
+                        for (int left = 2; left >= 0; left--) {
+                            software(engine);
+                            assertEquals(free + left, uses(hw), "each frame in RAM frees the decoded one of its slot");
+                        }
+                        assertFalse((boolean) field(engine, "failed"), "the engine goes on");
+                    }
+                } finally {
+                    av_frame_free(hw);
+                    av_frame_free(sw);
+                    if (framesRef != null) av_buffer_unref(framesRef);
+                    if (bare == null) release(engine);
+                    else {
+                        engine.release();
+                        bare.idle();
+                    }
+                    if (deviceRef != null) av_buffer_unref(deviceRef);
+                }
+            } finally {
+                if (bare != null) bare.close();
+            }
+        }
+
+        @Test
+        @DisplayName("A submission refused after the twin released the image keeps the frame until the twin is done, and the engine leaves the twin")
+        void refusedSubmissionKeepsTheTwinsFrame() throws ReflectiveOperationException {
+            assumeTrue(MediaBootstrap.ffmpegAvailable() && CodecsAPI.vulkanDecode(), "FFmpeg with the Vulkan bindings");
+            assumeTrue(shareable, "the test device cannot share memory and semaphores with another device (" + name + ")");
+            final Renderer bare = bare();
+            final AtomicBoolean broken = new AtomicBoolean();
+            final Refusal refusal = new Refusal();
+            try {
+                final VKEngine engine = PlayerAPI.vkEngine(refusing(bare, refusal, broken));
+                final AVBufferRef deviceRef = engine.hwDevice(AV_CODEC_ID_H264);
+                final AVFrame hw = av_frame_alloc(), sw = av_frame_alloc();
+                AVBufferRef framesRef = null;
+                try {
+                    assumeTrue(deviceRef != null, "the test device cannot decode H.264 (" + name + ")");
+                    framesRef = picture(deviceRef, hw, sw, true);
+                    final int free = uses(hw);
+                    final int pool = av_buffer_get_ref_count(framesRef);
+                    try (final VkFrame decoded = decoded(hw, PixelFormat.NV12, BT601_LIMITED)) {
+                        assertTrue(engine.format(PixelFormat.NV12, 60, 30, 8, BT601_LIMITED));
+                        assertTrue(engine.samples(decoded), "the engine imports the frames of the twin");
+                        broken.set(true);
+                        engine.upload(decoded);
+                        broken.set(false);
+                        assertEquals(1, refusal.calls.get(), "the render queue refused the frame");
+                        assertTrue((boolean) field(engine, "failed"));
+                        assertEquals(free + 2, uses(hw), "the twin may still be on the image, so the engine holds the frame");
+                        final Object slot = ((Object[]) field(engine, "slots"))[0];
+                        final Field fence = slot.getClass().getDeclaredField("twinSubmitted");
+                        fence.setAccessible(true);
+                        assertTrue(fence.getBoolean(slot), "under a fence of the twin, as its release has none");
+                        assertTrue(engine.format(PixelFormat.NV12, 60, 30, 8, BT601_LIMITED) && engine.format(PixelFormat.NV12, 30, 15, 8, BT601_LIMITED));
+                        assertEquals(free + 1, uses(hw), "a new layout waits for the twin and frees it");
+                        assertFalse(engine.samples(decoded), "the next frames of the same pool come down to RAM");
+                    }
+                    assertEquals(pool, av_buffer_get_ref_count(framesRef), "nothing of the pool stays in the engine");
+                } finally {
+                    av_frame_free(hw);
+                    av_frame_free(sw);
+                    if (framesRef != null) av_buffer_unref(framesRef);
+                    engine.release();
+                    bare.idle();
+                    if (deviceRef != null) av_buffer_unref(deviceRef);
+                }
+            } finally {
+                bare.close();
+                refusal.free();
+            }
+        }
+
+        @Test
+        @DisplayName("A pool the engine cannot sample is let go, and stays refused")
+        void refusedPoolIsLetGo() {
+            assumeTrue(MediaBootstrap.ffmpegAvailable() && CodecsAPI.vulkanDecode(), "FFmpeg with the Vulkan bindings");
+            final Renderer bare = bare();
+            final VKEngine owner = PlayerAPI.vkEngine(Features.DEVICE);
+            final AVBufferRef deviceRef = owner.hwDevice(AV_CODEC_ID_H264);
+            final AVFrame hw = av_frame_alloc(), sw = av_frame_alloc();
+            AVBufferRef framesRef = null;
+            try {
+                assumeTrue(deviceRef != null, "the test device cannot decode H.264 (" + name + ")");
+                framesRef = picture(deviceRef, hw, sw, true);
+                final VKEngine foreign = PlayerAPI.vkEngine(bare);
+                try (final VkFrame decoded = decoded(hw, PixelFormat.NV12, BT601_LIMITED)) {
+                    final int pool = av_buffer_get_ref_count(framesRef);
+                    for (int i = 0; i < 2; i++) {
+                        assertFalse(foreign.samples(decoded), "its frames live on a device of others");
+                        assertEquals(pool, av_buffer_get_ref_count(framesRef), "the engine keeps no reference to the pool");
+                    }
+                } finally {
+                    foreign.release();
+                    bare.idle();
+                }
+            } finally {
+                av_frame_free(hw);
+                av_frame_free(sw);
+                if (framesRef != null) av_buffer_unref(framesRef);
+                release(owner);
+                if (deviceRef != null) av_buffer_unref(deviceRef);
+                bare.close();
+            }
+        }
+
+        @Test
+        @DisplayName("A pool at the address of a refused one that is gone is checked on its own, and the refused one only once")
+        void refusalDiesWithItsPool() {
+            assumeTrue(MediaBootstrap.ffmpegAvailable() && CodecsAPI.vulkanDecode(), "FFmpeg with the Vulkan bindings");
+            assumeTrue(shareable, "the test device cannot share memory and semaphores with another device (" + name + ")");
+            final Renderer bare = bare();
+            final VKEngine engine = PlayerAPI.vkEngine(Features.DEVICE), other = PlayerAPI.vkEngine(bare);
+            final AVBufferRef here = engine.hwDevice(AV_CODEC_ID_H264), away = other.hwDevice(AV_CODEC_ID_H264);
+            try {
+                assumeTrue(here != null && away != null, "the test device cannot decode H.264 (" + name + ")");
+                boolean reused = false;
+                for (int i = 0; i < 200 && !reused; i++) {
+                    final AVFrame hw = av_frame_alloc();
+                    AVBufferRef framesRef = null;
+                    final long refused;
+                    try (final PoolFrames decoder = new PoolFrames()) {
+                        framesRef = blank(away, hw);
+                        refused = framesRef.data().address();
+                        try (final VkFrame first = decoder.frame(hw, PixelFormat.NV12, BT601_LIMITED); final VkFrame second = decoder.frame(hw, PixelFormat.NV12, BT601_LIMITED)) {
+                            assertFalse(engine.samples(first), "its frames live on a device of others");
+                            assertEquals(first.poolId(), (long) field(engine, "refusedPool"));
+                            assertEquals(first.poolId(), second.poolId(), "every frame of a pool names it, so the next ones are not checked again");
+                            assertFalse(engine.samples(second));
+                        }
+                    } finally {
+                        av_frame_free(hw);
+                        if (framesRef != null) av_buffer_unref(framesRef);
+                    }
+
+                    // THE SAME SIZE OF MEMORY, SO THE ALLOCATOR GIVES THE SAME ADDRESS SOONER OR LATER
+                    final AVFrame good = av_frame_alloc();
+                    AVBufferRef next = null;
+                    try (final PoolFrames decoder = new PoolFrames()) {
+                        next = blank(here, good);
+                        reused = next.data().address() == refused;
+                        try (final VkFrame frame = decoder.frame(good, PixelFormat.NV12, BT601_LIMITED)) {
+                            assertTrue(engine.samples(frame), "a pool of the engine's own device is sampled" + (reused ? ", at the address of the refused one" : ""));
+                        }
+                    } finally {
+                        av_frame_free(good);
+                        if (next != null) av_buffer_unref(next);
+                    }
+                }
+                assumeTrue(reused, "the allocator never gave an address twice");
+            } finally {
+                engine.release();
+                renderer.idle();
+                other.release();
+                bare.idle();
+                if (here != null) av_buffer_unref(here);
+                if (away != null) av_buffer_unref(away);
+                bare.close();
+            }
+        }
+
+        @Test
+        @DisplayName("The next pool of one decoder is another even at the same address, and a refused one stays refused after a good one")
+        void refusedPoolComesBack() {
+            assumeTrue(MediaBootstrap.ffmpegAvailable() && CodecsAPI.vulkanDecode(), "FFmpeg with the Vulkan bindings");
+            assumeTrue(shareable, "the test device cannot share memory and semaphores with another device (" + name + ")");
+            final Renderer bare = bare();
+            final VKEngine engine = PlayerAPI.vkEngine(Features.DEVICE), other = PlayerAPI.vkEngine(bare);
+            final AVBufferRef here = engine.hwDevice(AV_CODEC_ID_H264), away = other.hwDevice(AV_CODEC_ID_H264);
+            final AVFrame hw = av_frame_alloc();
+            try (final PoolFrames decoder = new PoolFrames(); final PoolFrames stranger = new PoolFrames()) {
+                assumeTrue(here != null && away != null, "the test device cannot decode H.264 (" + name + ")");
+                AVBufferRef framesRef = blank(away, hw);
+                try (final VkFrame refused = stranger.frame(hw, PixelFormat.NV12, BT601_LIMITED)) {
+                    av_frame_unref(hw);
+                    av_buffer_unref(framesRef);
+                    assertFalse(engine.samples(refused));
+                    long before = refused.poolId();
+                    for (int i = 0; i < 20; i++) {
+                        framesRef = blank(here, hw);
+                        try (final VkFrame good = decoder.frame(hw, PixelFormat.NV12, BT601_LIMITED)) {
+                            av_frame_unref(hw);
+                            av_buffer_unref(framesRef);
+                            assertNotEquals(before, good.poolId(), "pool " + i + " is not the one before it");
+                            before = good.poolId();
+                            assertTrue(engine.samples(good));
+                            assertFalse(engine.samples(refused), "the refused one stays refused");
+                            assertEquals(good.poolId(), (long) field(engine, "framesPool"), "without another look, which would drop the pictures of the good one");
+                        }
+                    }
+                }
+                // POOLS THAT COME AND GO ALONE, WHICH THE ALLOCATOR PUTS AT THE SAME ADDRESS UNLESS THE LAST ONE IS HELD
+                long before = 0L;
+                for (int i = 0; i < 100; i++) {
+                    framesRef = blank(here, hw);
+                    try (final VkFrame next = decoder.frame(hw, PixelFormat.NV12, BT601_LIMITED)) {
+                        assertNotEquals(before, next.poolId(), "pool " + i + " is not the one before it");
+                        before = next.poolId();
+                    }
+                    av_frame_unref(hw);
+                    av_buffer_unref(framesRef);
+                }
+            } finally {
+                av_frame_free(hw);
+                engine.release();
+                renderer.idle();
+                other.release();
+                bare.idle();
+                if (here != null) av_buffer_unref(here);
+                if (away != null) av_buffer_unref(away);
                 bare.close();
             }
         }

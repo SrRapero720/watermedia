@@ -16,10 +16,8 @@ import static org.watermedia.natives.ffmpeg.global.avutil.av_buffer_ref;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_free;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_q2d;
 
-/**
- * Runs decoded Vulkan frames through a {@code buffer → libplacebo → buffersink} graph over one decoder pool: they leave
- * cropped as RGBA in SDR BT.709 (HDR tone-mapped, other primaries gamut-mapped), for the engine to scale. One thread at a time.
- */
+// RUNS DECODED VULKAN FRAMES THROUGH A buffer -> libplacebo -> buffersink GRAPH OVER ONE DECODER POOL: THEY LEAVE CROPPED AS
+// RGBA IN SDR BT.709 (HDR TONE-MAPPED, OTHER PRIMARIES GAMUT-MAPPED), FOR THE ENGINE TO SCALE. ONE THREAD AT A TIME
 final class Placebo {
     // NO deinterlace: WITH IT, av_buffersink_get_frame NEVER RETURNS ONCE AN INTERLACED FRAME ENTERS (FFMPEG 9.0.2, LIBPLACEBO 7.387)
     private static final String OPTIONS = "format=rgba:color_primaries=bt709:color_trc=bt709";
@@ -28,6 +26,7 @@ final class Placebo {
     private final AVFilterContext source;
     private final AVFilterContext sink;
     final long pool;       // THE DECODER POOL THE GRAPH TAKES FRAMES FROM
+    final VkPool output = new VkPool(); // THE POOL OF THE FRAMES IT SENDS
     final double timeBase; // SECONDS PER pts TICK OF THE FRAMES IT SENDS (LIBPLACEBO MAY REFINE THE INPUT'S)
 
     private Placebo(final AVFilterGraph graph, final AVFilterContext source, final AVFilterContext sink, final long pool) {
@@ -38,7 +37,7 @@ final class Placebo {
         this.timeBase = av_q2d(avfilter.av_buffersink_get_time_base(sink));
     }
 
-    /** Builds the graph for the pool of {@code frame}, timed in {@code timeBase} and run on {@code device}; throws an {@code IllegalStateException} naming the step FFmpeg refused. */
+    // BUILDS THE GRAPH FOR THE POOL OF THE FRAME, OR THROWS NAMING THE STEP FFMPEG REFUSED
     static Placebo open(final AVFrame frame, final AVBufferRef device, final AVRational timeBase) {
         final AVFilterGraph graph = avfilter.avfilter_graph_alloc();
         if (FFTool.isNull(graph)) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_FFDEC_PLACEBO_GRAPH) + "Failed to allocate the libplacebo graph");
@@ -84,18 +83,18 @@ final class Placebo {
         throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_FFDEC_PLACEBO) + "Failed to run the libplacebo " + step + ": " + FFTool.error(result));
     }
 
-    /** Hands a decoded frame to the graph, taking its reference (the frame stays untouched on failure); null flushes it. */
+    // HANDS A DECODED FRAME TO THE GRAPH, TAKING ITS REFERENCE (THE FRAME STAYS UNTOUCHED ON FAILURE); NULL FLUSHES IT
     int push(final AVFrame frame) {
         return avfilter.av_buffersrc_add_frame_flags(this.source, frame, 0);
     }
 
-    /** Pulls the next RGBA frame, or returns EAGAIN while the graph waits for input and EOF once flushed. */
+    // PULLS THE NEXT RGBA FRAME, OR RETURNS EAGAIN WHILE THE GRAPH WAITS FOR INPUT AND EOF ONCE FLUSHED
     int pull(final AVFrame into) {
         return avfilter.av_buffersink_get_frame(this.sink, into);
     }
 
-    /** Frees the graph and its references. */
     void close() {
+        this.output.close();
         avfilter.avfilter_graph_free(this.graph);
     }
 }

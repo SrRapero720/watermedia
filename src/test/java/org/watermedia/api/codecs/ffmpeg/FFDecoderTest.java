@@ -39,7 +39,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -53,6 +55,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.watermedia.natives.ffmpeg.global.avutil.AV_CH_LAYOUT_4POINT0;
 import static org.watermedia.natives.ffmpeg.global.avutil.AV_HWDEVICE_TYPE_VULKAN;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_buffer_get_ref_count;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_buffer_ref;
+import static org.watermedia.natives.ffmpeg.global.avutil.av_buffer_unref;
 import static org.watermedia.natives.ffmpeg.global.avutil.av_hwdevice_ctx_create;
 
 /**
@@ -396,6 +401,67 @@ public class FFDecoderTest {
             }
             kept.forEach(VirtualFrame::close);
             assertThrows(IllegalStateException.class, () -> kept.get(0).download(), "a closed one gives nothing");
+        }
+
+        @Test
+        @DisplayName("Every pool of a Vulkan device has a number of its own, kept over a seek, and the decoder lets a pool go with the next one or its end")
+        void pools(@TempDir final Path directory) throws IOException {
+            final AVBufferRef device = new AVBufferRef();
+            assumeTrue(CodecsAPI.vulkanDecode() && av_hwdevice_ctx_create(device, AV_HWDEVICE_TYPE_VULKAN, (String) null, null, 0) >= 0, "No Vulkan device");
+            // ONE STREAM WHOSE PICTURE GROWS HALFWAY
+            final ByteArrayOutputStream joined = new ByteArrayOutputStream();
+            for (final int scale: new int[] { 1, 2 }) {
+                final Path clip = directory.resolve(scale + ".mp4"), part = directory.resolve(scale + ".ts");
+                Fixtures.clip(clip, Muldex.MP4, Codec.H264, null, 320 * scale, 180 * scale, 25, 1);
+                FFDemuxerTest.late(clip, part, "mpegts", (scale - 1) * 1_000L);
+                joined.write(Files.readAllBytes(part));
+            }
+            final Path file = Files.write(directory.resolve("grows.ts"), joined.toByteArray());
+            final Set<Long> ids = new HashSet<>();
+            final List<AVBufferRef> pools = new ArrayList<>();
+            try {
+                for (int round = 1; round <= 3; round++) {
+                    try (final FFDemuxer demuxer = new FFDemuxer(FFSource.open(file, null));
+                         final FFDecoder decoder = demuxer.decoder(demuxer.info().video(), new FFDecoder.Target(true, true, 0, codec -> new FFDecoder.Device(av_buffer_ref(device), false)))) {
+                        assumeTrue(decoder.vulkan(), "The device does not decode H.264");
+                        long small = 0L, large = 0L;
+                        for (int pass = 0; pass < 2; pass++) {
+                            boolean more = true;
+                            while (more) {
+                                final IFrame next = decoder.frame();
+                                if (next == null) {
+                                    more = !decoder.ended();
+                                    if (more) decoder.packet(demuxer.packet());
+                                    continue;
+                                }
+                                try (final VkFrame frame = (VkFrame) next; final VkFrame twice = frame.retain()) {
+                                    assertEquals(frame.poolId(), twice.poolId());
+                                    final long known = frame.width() == 320 ? small : large;
+                                    if (known != 0L) assertEquals(known, frame.poolId(), "a pool keeps its number");
+                                    if (known == 0L) assertTrue(ids.add(frame.poolId()), "a new pool never gets the number of another");
+                                    if (known == 0L) pools.add(frame.retainPool());
+                                    if (frame.width() == 320) small = frame.poolId();
+                                    else large = frame.poolId();
+                                }
+                                if (large != 0L && pass == 0) {
+                                    assertEquals(1, av_buffer_get_ref_count(pools.get(pools.size() - 2)), "nobody holds the pool of the size before");
+                                    // THE SEEK STAYS IN THE LARGE PART, SO IN ITS POOL
+                                    more = false;
+                                }
+                            }
+                            if (pass > 0) break;
+                            decoder.flush();
+                            assertTrue(demuxer.seek(1_500));
+                            small = -1L;
+                        }
+                    }
+                    assertEquals(2 * round, ids.size(), "two pools each time the source opens");
+                    assertEquals(1, av_buffer_get_ref_count(pools.get(pools.size() - 1)), "a closed decoder holds no pool");
+                }
+            } finally {
+                for (final AVBufferRef pool: pools) av_buffer_unref(pool);
+                av_buffer_unref(device);
+            }
         }
 
         @ParameterizedTest(name = "{displayName}: libplacebo {0}")

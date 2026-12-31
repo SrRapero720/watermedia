@@ -18,6 +18,7 @@ import org.watermedia.api.util.MediaType;
 import org.watermedia.natives.ffmpeg.avcodec.AVPacket;
 import org.watermedia.natives.ffmpeg.avcodec.AVPacketSideData;
 import org.watermedia.natives.ffmpeg.avformat.AVFormatContext;
+import org.watermedia.natives.ffmpeg.avformat.AVIndexEntry;
 import org.watermedia.natives.ffmpeg.avformat.AVStream;
 import org.watermedia.natives.ffmpeg.avutil.AVDictionary;
 import org.watermedia.natives.ffmpeg.avutil.AVRational;
@@ -218,10 +219,14 @@ public final class FFDemuxer extends Demuxer {
         // A CONNECTION THAT CANNOT GO BACK STAYS WHERE IT IS, AND ONLY ITS START IS WORTH OPENING IT AGAIN
         if (timeMs > 0L && this.source.fixed()) return false;
         final AVFormatContext context = this.source.context();
-        final long target = this.restarts && !this.hls ? this.early(timeMs, LAND_LEAD_MS) : Math.min(timeMs, MAX_SEEK_MS) * 1_000L + this.startUs;
+        // THE START IS LOOKED FOR EARLIER, ON THE TRACK THAT COMES FIRST, SO THE SOUND THAT PRIMES AAC AND OPUS COMES AGAIN
+        final boolean start = timeMs == 0L && !this.restarts;
+        final long target = start || this.restarts && !this.hls ? this.early(timeMs, LAND_LEAD_MS) : Math.min(timeMs, MAX_SEEK_MS) * 1_000L + this.startUs;
+        final int stream = start ? this.first(context) : -1;
+        final long stamp = stream < 0 ? target : avutil.av_rescale_q(target, this.micros, context.streams(stream).time_base());
         // EVERY PACKET OF SOUND IS AN ENTRY POINT, SO ALONE IT LANDS ON THE TARGET: OTHERWISE A WEBM LANDS ON THE CUE BEFORE IT (UP TO 10 s)
         // A CONNECTION THAT CANNOT GO BACK OFTEN TAKES THE SEEK AND THEN GIVES NOTHING, SO IT IS NOT EVEN TRIED
-        int result = this.source.fixed() ? avutil.AVERROR_EXIT : avformat.av_seek_frame(context, -1, target, avformat.AVSEEK_FLAG_BACKWARD | (this.soundOnly ? avformat.AVSEEK_FLAG_ANY : 0));
+        int result = this.source.fixed() ? avutil.AVERROR_EXIT : avformat.av_seek_frame(context, stream, stamp, avformat.AVSEEK_FLAG_BACKWARD | (this.soundOnly ? avformat.AVSEEK_FLAG_ANY : 0));
         if (result < 0 && !abort.raised() && !this.source.fixed()) result = avformat.av_seek_frame(context, -1, target, 0);
         if (abort.raised()) throw new IOException(DataTool.errCode(WaterMedia.ERR_FFDEMUXER_SEEK_CUT) + "Failed to seek to " + timeMs + " ms, the seek was cut short");
         if (result < 0) {
@@ -330,6 +335,24 @@ public final class FFDemuxer extends Demuxer {
     private long early(final long timeMs, final long backMs) {
         final long fromMs = Math.min(timeMs, MAX_SEEK_MS) - Math.min(backMs, MAX_SEEK_MS);
         return this.startUs + (fromMs <= 0L ? -1_000_000L : fromMs * 1_000L);
+    }
+
+    // THE STREAM WHOSE FIRST ENTRY POINT COMES EARLIEST, -1 WITHOUT AN INDEX. MP4 AND MATROSKA LEAVE OUT WHAT THE OTHER TRACKS HAVE BEFORE THE
+    // PACKET A SEEK LANDS ON, SUCH AS THE SOUND THAT PRIMES AAC AND OPUS WHEN IT LANDS ON THE FIRST PICTURE
+    private int first(final AVFormatContext context) {
+        int pick = -1;
+        long earliest = Long.MAX_VALUE;
+        for (int i = 0; i < this.streams.length; i++) {
+            if (this.streams[i] == null || this.streams[i].cover()) continue;
+            final AVStream stream = context.streams(i);
+            final AVIndexEntry entry = avformat.avformat_index_get_entry(stream, 0);
+            if (FFTool.isNull(entry)) continue;
+            final long us = avutil.av_rescale_q(entry.timestamp(), stream.time_base(), this.micros);
+            if (us >= earliest) continue;
+            earliest = us;
+            pick = i;
+        }
+        return pick;
     }
 
     // WHETHER NOBODY READS ANYTHING THAT PLAYS. FFMPEG WOULD LOOK THROUGH THE WHOLE FILE FOR IT

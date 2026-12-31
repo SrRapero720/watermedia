@@ -86,6 +86,7 @@ public final class FFDecoder extends Decoder {
     // GPU
     private volatile AVBufferRef device;
     private int deviceFormat = AV_PIX_FMT_NONE;
+    private final VkPool pool = new VkPool(); // OF THE FRAMES THAT STAY THERE
     private volatile boolean vulkan;    // FRAMES STAY ON THE DEVICE OF THE ENGINE
     private volatile boolean filtering; // LIBPLACEBO TURNS THEM INTO RGBA THERE
     private Placebo placebo;            // ONE GRAPH PER DECODER POOL, REBUILT AFTER A SEEK SO NO FRAME OF THE POSITION BEFORE LEAVES IT
@@ -247,6 +248,7 @@ public final class FFDecoder extends Decoder {
         this.drop(this.waiting);
         this.drop(this.sent);
         this.unfilter();
+        this.pool.close();
         // FLUSH BEFORE FREE: A FRAME-THREADED DECODER INTERRUPTED MID-DECODE CAN LEAVE ITS ASYNC PIPELINE UNBALANCED, TRIPPING
         // av_assert0(fctx->async_lock) IN pthread_frame.c. FLUSHING DRAINS THE WORKER THREADS AND RESETS THAT STATE FIRST
         if (this.context != null) {
@@ -467,25 +469,31 @@ public final class FFDecoder extends Decoder {
             final long timeMs = (long) Math.floor(this.temp.pts() * this.placebo.timeBase * 1_000.0 + 1e-6);
             final FFTool.Pixels pixels = FFTool.pixels(new AVHWFramesContext(this.temp.hw_frames_ctx().data()).sw_format());
             while (!this.inside.isEmpty() && this.inside.peek().timeMs() <= timeMs) this.inside.poll().close();
-            try { return new VkFrame(this.moved(this.temp), pixels.format(), pixels.bits(), Colorimetry.SRGB, timeMs, this.track.fps() > 0f ? this.frameUs / 1_000L : 0L); }
-            finally { av_frame_unref(this.temp); }
+            try {
+                final long pool = this.placebo.output.of(this.temp);
+                return new VkFrame(this.moved(this.temp), pool, pixels.format(), pixels.bits(), Colorimetry.SRGB, timeMs, this.track.fps() > 0f ? this.frameUs / 1_000L : 0L);
+            } finally {
+                av_frame_unref(this.temp);
+            }
         }
         if (pulled != AVERROR_EAGAIN() && pulled != AVERROR_EOF) this.unfilter(pulled);
         return this.placebo == null ? this.inside.poll() : null;
     }
 
     // temp AS THE ENGINE SAMPLES IT, WITH A REFERENCE OF ITS OWN, OR NULL WHEN NO PixelFormat NAMES ITS POOL
-    private VkFrame sampled(final long timeMs, final long durationMs) throws IOException {
-        final int pool = new AVHWFramesContext(this.temp.hw_frames_ctx().data()).sw_format();
-        final FFTool.Pixels pixels = FFTool.pixels(pool);
+    private VkFrame sampled(final long pool, final long timeMs, final long durationMs) throws IOException {
+        final int layout = new AVHWFramesContext(this.temp.hw_frames_ctx().data()).sw_format();
+        final FFTool.Pixels pixels = FFTool.pixels(layout);
         if (pixels == null) return null;
         final AVFrame own = av_frame_clone(this.temp);
         if (FFTool.isNull(own)) throw new IOException(DataTool.errCode(WaterMedia.ERR_FFDEC_CLONE) + "Failed to reference the decoded picture due to no memory");
-        return new VkFrame(own, pixels.format(), pixels.bits(), this.color(this.temp, pool), timeMs, durationMs);
+        return new VkFrame(own, pool, pixels.format(), pixels.bits(), this.color(this.temp, layout), timeMs, durationMs);
     }
 
     // WHAT temp HOLDS AS A PICTURE, OR NULL WHEN IT WAS DROPPED OR WENT INTO THE GRAPH
     private VirtualFrame picture() throws IOException {
+        // EVERY FRAME COUNTS, DROPPED OR NOT, SO A POOL THE CODEC LEFT IS LET GO WITH THE FIRST ONE OF THE NEXT
+        final long pool = this.vulkan && this.temp.format() == AV_PIX_FMT_VULKAN ? this.pool.of(this.temp) : 0L;
         // A MISSING TIMESTAMP FOLLOWS THE FRAME BEFORE. A COVER HAS NONE, SO NO SEEK EVER LEAVES IT BEHIND
         final long stamp = this.stamp();
         final boolean timed = stamp != AV_NOPTS_VALUE;
@@ -505,7 +513,7 @@ public final class FFDecoder extends Decoder {
                 if (this.placebo != null && this.placebo.pool != this.temp.hw_frames_ctx().data().address()) {
                     this.placebo.close();
                     this.placebo = null;
-                    final VkFrame plain = this.sampled(timeMs, durationMs);
+                    final VkFrame plain = this.sampled(pool, timeMs, durationMs);
                     if (plain != null) this.inside.add(plain);
                     if (plain != null) return null;
                 }
@@ -518,14 +526,14 @@ public final class FFDecoder extends Decoder {
                 }
                 if (this.placebo != null) {
                     this.temp.pts(stamp);
-                    final VkFrame plain = this.sampled(timeMs, durationMs);
+                    final VkFrame plain = this.sampled(pool, timeMs, durationMs);
                     final int pushed = this.placebo.push(this.temp);
                     if (plain != null) this.inside.add(plain);
                     if (pushed < 0) this.unfilter(pushed);
                     return null; // next() GOES ON WITH WHAT THE GRAPH GIVES, OR WITH THE FRAME AS IT IS
                 }
             }
-            final VkFrame plain = this.sampled(timeMs, durationMs);
+            final VkFrame plain = this.sampled(pool, timeMs, durationMs);
             if (plain != null && (this.placebo != null || this.inside.isEmpty())) return plain;
             if (plain != null) {
                 this.inside.add(plain); // BEHIND WHAT A GRAPH THAT FAILED LEFT
@@ -633,6 +641,7 @@ public final class FFDecoder extends Decoder {
         }
         if (this.placebo != null) this.placebo.close();
         this.placebo = null;
+        this.pool.close();
         avcodec.avcodec_free_context(this.context);
         this.context = fresh;
         av_buffer_unref(this.device);

@@ -25,6 +25,7 @@ import java.io.IOException;
 public final class VkFrame implements VirtualFrame {
     private final AVFrame frame;
     private final AVHWFramesContext pool;
+    private final long poolId;
     private final AVVulkanFramesContext layout;
     private final AVVkFrame images;
     private final PixelFormat format;
@@ -33,10 +34,11 @@ public final class VkFrame implements VirtualFrame {
     private final long timeMs, durationMs;
     private boolean closed;
 
-    // OWNS frame FROM HERE ON
-    VkFrame(final AVFrame frame, final PixelFormat format, final int bits, final Colorimetry color, final long timeMs, final long durationMs) {
+    // OWNS frame FROM HERE ON. poolId COMES FROM THE VkPool OF ITS PRODUCER
+    VkFrame(final AVFrame frame, final long poolId, final PixelFormat format, final int bits, final Colorimetry color, final long timeMs, final long durationMs) {
         this.frame = frame;
         this.pool = new AVHWFramesContext(frame.hw_frames_ctx().data());
+        this.poolId = poolId;
         this.layout = new AVVulkanFramesContext(this.pool.hwctx());
         this.images = new AVVkFrame(frame.data(0));
         this.format = format;
@@ -66,8 +68,8 @@ public final class VkFrame implements VirtualFrame {
     public synchronized int cropTop() { return (int) this.open().crop_top(); }
 
     // THE POOL
-    /** Returns the number that names the pool, equal in every frame of it. */
-    public synchronized long poolId() { return this.pool().address(); }
+    /** Returns the number that names the pool, equal in every frame of it and never given to another. */
+    public synchronized long poolId() { this.open(); return this.poolId; }
     /** Returns the address of the {@code VkDevice} the images live on. */
     public synchronized long device() { return new AVVulkanDeviceContext(this.pool().device_ctx().hwctx()).act_dev(); }
     /** Returns the pool, for its size and its device. */
@@ -108,7 +110,7 @@ public final class VkFrame implements VirtualFrame {
     public synchronized VkFrame retain() throws IOException {
         final AVFrame copy = avutil.av_frame_clone(this.open());
         if (FFTool.isNull(copy)) throw new IOException(DataTool.errCode(WaterMedia.ERR_VKFRAME_RETAIN) + "Failed to retain the GPU picture due to no memory");
-        return new VkFrame(copy, this.format, this.bits, this.color, this.timeMs, this.durationMs);
+        return new VkFrame(copy, this.poolId, this.format, this.bits, this.color, this.timeMs, this.durationMs);
     }
 
     /** Returns this picture in RAM with its own strides, for an engine that cannot sample it. */

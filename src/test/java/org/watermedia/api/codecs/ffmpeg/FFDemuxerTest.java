@@ -8,6 +8,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.bytedeco.javacpp.PointerPointer;
 import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.Decoder;
 import org.watermedia.api.codecs.Frame;
@@ -20,7 +21,16 @@ import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.PixelFormat;
+import org.watermedia.api.util.SampleType;
+import org.watermedia.natives.ffmpeg.avcodec.AVPacket;
+import org.watermedia.natives.ffmpeg.avformat.AVFormatContext;
+import org.watermedia.natives.ffmpeg.avformat.AVIOContext;
+import org.watermedia.natives.ffmpeg.avformat.AVStream;
+import org.watermedia.natives.ffmpeg.avutil.AVDictionary;
+import org.watermedia.natives.ffmpeg.avutil.AVRational;
 import org.watermedia.natives.ffmpeg.global.avcodec;
+import org.watermedia.natives.ffmpeg.global.avformat;
+import org.watermedia.natives.ffmpeg.global.avutil;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.LocalHttp;
 import org.watermedia.test.support.MediaBootstrap;
@@ -29,6 +39,7 @@ import org.watermedia.test.support.Recorded;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -107,6 +118,60 @@ public class FFDemuxerTest {
                 playlist.append("#EXTINF:").append(seconds).append(".0,\n").append(part).append('/').append(segment.getFileName()).append('\n');
         }
         return Files.writeString(directory.resolve("media.m3u8"), playlist.append("#EXT-X-ENDLIST\n"));
+    }
+
+    // COPIES A CLIP INTO ANOTHER FORMAT WITH EVERY TIMESTAMP LATER, AS A CUT OF A LONGER RECORDING
+    static void late(final Path source, final Path file, final String format, final long lateMs) throws IOException {
+        final String path = file.toAbsolutePath().toString();
+        final AVFormatContext input = new AVFormatContext(null), muxer = new AVFormatContext(null);
+        if (avformat.avformat_open_input(input, source.toAbsolutePath().toString(), null, null) < 0) throw new IOException("Cannot read " + source);
+        final AVPacket packet = avcodec.av_packet_alloc();
+        final AVIOContext pb = new AVIOContext(null);
+        try {
+            if (avformat.avformat_find_stream_info(input, (PointerPointer<?>) null) < 0) throw new IOException("No streams in " + source);
+            if (avformat.avformat_alloc_output_context2(muxer, null, format, path) < 0) throw new IOException("No muxer of " + format);
+            for (int i = 0; i < input.nb_streams(); i++) {
+                final AVStream stream = avformat.avformat_new_stream(muxer, null);
+                if (avcodec.avcodec_parameters_copy(stream.codecpar(), input.streams(i).codecpar()) < 0) throw new IOException("No copy of the stream " + i);
+                stream.codecpar().codec_tag(0);
+                stream.time_base(input.streams(i).time_base());
+            }
+            if (avformat.avio_open(pb, path, avformat.AVIO_FLAG_WRITE) < 0) throw new IOException("Cannot write " + file);
+            muxer.pb(pb);
+            if (avformat.avformat_write_header(muxer, (AVDictionary) null) < 0) throw new IOException(format + " refused the header");
+            while (avformat.av_read_frame(input, packet) >= 0) {
+                final AVRational base = input.streams(packet.stream_index()).time_base();
+                final long later = avutil.av_rescale_q(lateMs, avutil.av_make_q(1, 1_000), base);
+                packet.pts(packet.pts() + later).dts(packet.dts() + later).pos(-1);
+                avcodec.av_packet_rescale_ts(packet, base, muxer.streams(packet.stream_index()).time_base());
+                if (avformat.av_interleaved_write_frame(muxer, packet) < 0) throw new IOException(format + " refused a packet");
+            }
+            if (avformat.av_write_trailer(muxer) < 0) throw new IOException(format + " refused the trailer");
+        } finally {
+            avcodec.av_packet_free(packet);
+            avformat.avformat_close_input(input);
+            if (!pb.isNull()) avformat.avio_close(pb);
+            if (!muxer.isNull()) avformat.avformat_free_context(muxer.pb(null));
+        }
+    }
+
+    // THE SOUND UP TO THE END, OUT OF A DECODER OF ITS OWN OR OF THE ONE THE DEMUXER KEEPS (null)
+    private static FloatBuffer sound(final FFDemuxer demuxer, final FFDecoder decoder) throws IOException {
+        final FloatBuffer out = FloatBuffer.allocate(1 << 20);
+        for (boolean more = true; more;) {
+            final Samples block = decoder == null ? demuxer.samples() : decoder.samples();
+            if (block != null) {
+                assertEquals(SampleType.FLT, block.type());
+                out.put(block.pcm().duplicate().order(block.pcm().order()).asFloatBuffer());
+            } else if (decoder == null || decoder.ended()) {
+                more = false;
+            } else {
+                Packet packet = demuxer.packet();
+                for (; packet != null && packet.track() != decoder.track(); packet = demuxer.packet()) packet.close();
+                decoder.packet(packet);
+            }
+        }
+        return out.flip();
     }
 
     // NESTED TYPES
@@ -355,6 +420,49 @@ public class FFDemuxerTest {
             try (final FFDemuxer demuxer = open(file)) {
                 assertTrue(demuxer.seek(12_500));
                 try (final Packet packet = demuxer.packet()) { assertTrue(Math.abs(packet.timeMs() - 12_500L) <= 60L, "landed on " + packet.timeMs() + " ms"); }
+            }
+        }
+
+        @ParameterizedTest(name = "{displayName}: {0} {1} {2}, {3} ms late")
+        @DisplayName("A seek to the start gives the very sound and packets of the first read, the ones that prime the decoder included")
+        @CsvSource({ "matroska, VP9, OPUS, 0", "matroska, VP9, OPUS, 5000", "matroska, , OPUS, 0", "matroska, , OPUS, 5000", "webm, VP9, OPUS, 0", "ogg, , OPUS, 0",
+                "mp4, H264, AAC, 0", "mp4, H264, AAC, 5000", "mp4, , AAC, 0", "mp4, H264, OPUS, 0", "matroska, H264, AAC, 0", "matroska, H264, AAC, 5000", "matroska, , AAC, 0",
+                "mpegts, H264, AAC, 0", "mpegts, H264, AAC, 5000", "mpegts, , AAC, 5000", "mpegts, H264, OPUS, 5000" })
+        void primed(final String format, final String video, final String audio, final long lateMs, @TempDir final Path directory) throws IOException {
+            final Path clip = directory.resolve("clip.bin"), file = directory.resolve("late.bin");
+            Fixtures.clip(clip, format.equals("ogg") ? Muldex.OGG : audio.equals(Codec.AAC) ? video == null ? Muldex.M4A : Muldex.MP4 : Muldex.MKV, video, audio, 64, 64, FPS, 3);
+            late(clip, file, format, lateMs);
+            try (final FFDemuxer demuxer = open(file)) {
+                final List<Long> once = times(demuxer);
+                for (int pass = 0; pass < 2; pass++) {
+                    assertTrue(demuxer.seek(0));
+                    assertEquals(once, times(demuxer), "the packets of the seek " + pass);
+                }
+            }
+            // A NEW DECODER EACH TIME, SO NOTHING BUT THE PACKETS TELLS THE READS APART
+            try (final FFDemuxer demuxer = open(file)) {
+                FloatBuffer once = null;
+                for (int pass = 0; pass < 3; pass++) {
+                    if (pass > 0) assertTrue(demuxer.seek(0));
+                    try (final FFDecoder decoder = demuxer.decoder(demuxer.info().audio(), FFDecoder.Target.RAM)) {
+                        final FloatBuffer sound = sound(demuxer, decoder);
+                        if (once == null) once = sound;
+                        assertTrue(once.remaining() > 2 * 48_000 * 2, "it sounds");
+                        assertEquals(once.remaining(), sound.remaining(), "the length of the sound of the read " + pass);
+                        assertEquals(-1, once.mismatch(sound), "the sound of the read " + pass);
+                    }
+                }
+            }
+            // THE DECODER THAT GOES ON CUTS THE START TO THE MILLISECOND, AND THE NOISE AAC MAKES UP IS NEVER THE SAME
+            try (final FFDemuxer demuxer = open(file)) {
+                final FloatBuffer once = sound(demuxer, null);
+                for (int pass = 0; pass < 2; pass++) {
+                    assertTrue(demuxer.seek(0));
+                    final FloatBuffer sound = sound(demuxer, null);
+                    final int cut = once.remaining() - sound.remaining();
+                    assertTrue(cut >= 0 && cut <= 48 * 2, "the seek " + pass + " lost " + cut / 2 + " samples");
+                    for (int i = 0; i < sound.remaining(); i++) assertEquals(once.get(cut + i), sound.get(i), 0.001F, "sample " + i + " of the seek " + pass);
+                }
             }
         }
 

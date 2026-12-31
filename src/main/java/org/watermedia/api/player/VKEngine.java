@@ -38,6 +38,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -150,6 +151,8 @@ public final class VKEngine extends GFXEngine {
     // COMPLETED FRAME WHILE NEWER ONES ARE STILL ON THE GPU.
     private static final int SLOTS = 3;
     private static final int MAX_PLANES = 4;
+    // THE PLANES OF ONE FRAME MORE THAN THE GPU MAY READ: ALL A VIDEO PLAYER ROTATES (FFMediaPlayer.PLANE_POOL_SETS), AND THE NEXT ONE OUT IS NEVER IN FLIGHT
+    private static final int MAX_IMPORTS = (SLOTS + 1) * MAX_PLANES;
     private static final int PUSH_BYTES = 96; // { int mode; float bitScale; int width; int height; vec4 colorimetry[4]; vec2 crop; vec2 origin; } (std430)
     private static final int YCBCR_PUSH_BYTES = 24; // { int width; int height; vec2 crop; vec2 origin; }
     private static final long WAIT_TIMEOUT_NS = 5_000_000_000L; // 5s, GUARD AGAINST A WEDGED GPU
@@ -208,7 +211,7 @@ public final class VKEngine extends GFXEngine {
     private final Slot[] slots = new Slot[SLOTS];
 
     // IMPORT CACHE: HOST POINTER -> IMPORTED {VkDeviceMemory, VkBuffer}. GUARDED BY THE ENGINE MONITOR.
-    private final Map<Long, Imported> importCache = new HashMap<>();
+    private final Map<Long, Imported> importCache = new LinkedHashMap<>(MAX_IMPORTS * 2, 0.75f, true); // THE LEAST RECENTLY USED FIRST
 
     // FORMAT-DERIVED STATE (BUILT IN apply())
     private boolean convert;     // TRUE WHEN A COMPUTE PASS PRODUCES THE MANAGED IMAGE
@@ -234,7 +237,7 @@ public final class VKEngine extends GFXEngine {
     // (NULL ON THIS DEVICE), A POOL REFUSED FOR GOOD AND THE COLORIMETRY CONSTANTS OF ITS IMAGE EXTENT
     private final Map<Long, Picture> pictures = new HashMap<>();
     private AVBufferRef framesRef;
-    private long framesCtx;
+    private long framesPool;     // VkFrame.poolId() OF THE POOL IN framesRef
     private Twin framesTwin;
     private long refusedPool;
     private float[] frameColorimetry;
@@ -390,9 +393,6 @@ public final class VKEngine extends GFXEngine {
         // DRAIN ENGINE WORK SO PER-FORMAT RESOURCES CAN BE DESTROYED SAFELY; A WEDGED GPU REFUSES THE LAYOUT INSTEAD
         if (!this.waitAllIdle()) return false;
         for (final Slot s: this.slots) {
-            // THE DECODED FRAME A SLOT HELD IS FULLY READ, SO IT RETURNS TO THE DECODER'S POOL
-            if (s.held != null) s.held.close();
-            s.held = null;
             this.retireOutput(s);
             this.destroySlotFormatRes(s);
             s.gen = -1L;
@@ -527,11 +527,6 @@ public final class VKEngine extends GFXEngine {
             LOGGER.error(IT, DataTool.errCode(WaterMedia.ERR_VK_RELEASE_WEDGED) + "Failed to release the engine due to a wedged GPU, its Vulkan objects are leaked");
             return;
         }
-        // THE DECODED FRAMES ARE FULLY READ: THEY RETURN TO THEIR POOL AND THE PICTURES OF ITS IMAGES DIE WITH THE REFERENCE
-        for (final Slot s: this.slots) {
-            if (s.held != null) s.held.close();
-            s.held = null;
-        }
         this.destroyPictures();
         this.destroyImportCache();
         final List<Runnable> old;
@@ -589,11 +584,7 @@ public final class VKEngine extends GFXEngine {
             if (this.head >= 2 && twoAgo.submitted && !this.await(this.device, twoAgo.fence, "Retention wait")) return;
             // THE SLOT WE REUSE LAST HELD FRAME head-SLOTS; ITS WORK MUST BE DONE BEFORE WE RESET
             // ITS COMMAND BUFFER AND OVERWRITE ITS IMAGES.
-            if (slot.submitted && !this.await(this.device, slot.fence, "Slot wait")) return;
-            synchronized (this.ctx.queueLock()) {
-                check(vkResetFences(this.device, slot.fence), "reset fence");
-            }
-            slot.submitted = false; // texture() SKIPS THIS SLOT WHILE WE RE-RECORD IT
+            if (!this.recycle(slot)) return;
 
             // LAZILY (RE)CREATE PLANE/OUTPUT IMAGES FOR THE CURRENT FORMAT (NO-OP IN STEADY STATE).
             this.ensureSlot(slot, false);
@@ -610,7 +601,7 @@ public final class VKEngine extends GFXEngine {
                 long buffer = 0L;
                 if (this.minAlign > 0 && bufs[i].position() == 0 && (ptr % this.minAlign) == 0L
                         && (bufs[i].capacity() % this.minAlign) == 0)
-                    buffer = this.importBuffer(ptr, bufs[i].capacity());
+                    buffer = this.importBuffer(ptr, bufs[i]);
                 if (buffer == 0L) buffer = this.stageInto(slot, i, bufs[i], needed[i]);
                 src[i] = buffer;
             }
@@ -722,19 +713,7 @@ public final class VKEngine extends GFXEngine {
         boolean locked = false;
         long crossed = 0L; // THE TIMELINE VALUE A TWIN'S IMAGE REACHED OUTSIDE THE TWIN WHILE ITS STEPS ARE UNFINISHED
         try (final MemoryStack stack = stackPush()) {
-            // THE FRAME THIS SLOT HELD IS FULLY READ ONCE ITS FENCES SIGNAL; ONLY THEN DOES IT RETURN TO THE DECODER'S POOL
-            if (slot.submitted && !this.await(this.device, slot.fence, "Slot wait")) return;
-            if (slot.twinSubmitted) {
-                if (!this.await(this.twinDevice, slot.twinFence, "Twin wait")) return;
-                check(vkResetFences(this.twinDevice, slot.twinFence), "reset twin fence");
-                slot.twinSubmitted = false;
-            }
-            synchronized (this.ctx.queueLock()) {
-                check(vkResetFences(this.device, slot.fence), "reset fence");
-            }
-            slot.submitted = false;
-            if (slot.held != null) slot.held.close();
-            slot.held = null;
+            if (!this.recycle(slot)) return;
 
             final Picture picture = this.picture(stack, frame);
             if (picture == null) return; // A POOL THIS DEVICE CANNOT IMPORT: THE PLAYER ASKED samples() AND DOWNLOADS ITS FRAMES
@@ -823,8 +802,11 @@ public final class VKEngine extends GFXEngine {
             synchronized (this.ctx.queueLock()) {
                 final int r = vkQueueSubmit(this.ctx.queue(), si, slot.fence);
                 if (r != VK_SUCCESS) {
-                    slot.held.close();
-                    slot.held = null;
+                    // A TWIN ALREADY RELEASES THE IMAGE, SO ITS FRAME WAITS FOR THE TWIN (SEE finally)
+                    if (twin == null) {
+                        slot.held.close();
+                        slot.held = null;
+                    }
                     this.fail("vkQueueSubmit", r);
                     return;
                 }
@@ -849,10 +831,11 @@ public final class VKEngine extends GFXEngine {
             this.fail(e);
         } finally {
             // A FAILED STEP LEAVES A TWIN'S IMAGE WITH THE EXTERNAL FAMILY AT THE LAST VALUE SUBMITTED, FOR THE DECODER'S NEXT BARRIER TO
-            // ACQUIRE, AND THE ENGINE OFF THE TWIN: AN UNFENCED RELEASE MAY STILL BE PENDING
+            // ACQUIRE, AND THE ENGINE OFF THE TWIN. THE RELEASE HAS NO FENCE, SO AN EMPTY SUBMISSION AFTER IT SIGNALS THE SLOT'S
             if (crossed != 0L) {
                 frame.update(0, crossed, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0L, VK_QUEUE_FAMILY_EXTERNAL);
                 this.twinBroken = true;
+                if (!slot.twinSubmitted) slot.twinSubmitted = twinSubmit(this.framesTwin, null, slot.twinFence) == VK_SUCCESS;
             }
             if (locked) frame.unlock();
         }
@@ -895,49 +878,50 @@ public final class VKEngine extends GFXEngine {
     // THE PICTURE OF A DECODER IMAGE, KEPT UNTIL ITS POOL GOES. A NEW POOL DRAINS THE ENGINE AND REPLACES THE PICTURES AND THE REFERENCE
     // THAT KEEPS THEIR IMAGES ALIVE; NULL FOR A POOL THIS DEVICE CANNOT SAMPLE
     private Picture picture(final MemoryStack stack, final VkFrame frame) {
-        final AVHWFramesContext fc = frame.pool();
         final AVVkFrame f = frame.image();
         if (frame.poolId() == this.refusedPool) return null;
-        if (frame.poolId() != this.framesCtx) {
+        // A STEP THAT FAILED MID-FRAME LEFT AN IMAGE HALFWAY BETWEEN BOTH DEVICES, SO THE ENGINE NEVER GOES BACK TO THE TWIN, NOR WITH THIS POOL
+        if (this.twinBroken && frame.device() != this.device.address()) return this.refuse(frame.poolId(), "lives on the twin this engine stopped using after a failed submission", null);
+        if (frame.poolId() != this.framesPool) {
             if (!this.waitAllIdle()) return null;
             this.destroyPictures();
             this.framesRef = frame.retainPool();
             if (FFTool.isNull(this.framesRef)) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_VK_POOL_REF) + "Failed to reference the decoder's frame pool");
-            this.framesCtx = frame.poolId();
+            this.framesPool = frame.poolId();
             // THE POOL LIVES ON THIS DEVICE OR ON THE KIT'S TWIN; THE FRAMES OF ANY OTHER DEVICE CANNOT BE REACHED FROM HERE
             final long owner = frame.device();
             final Twin twin = this.kit.twin;
             if (owner != this.device.address()) {
-                if (twin == null || owner != twin.device().address()) return this.refuse(fc, "lives on a foreign Vulkan device", null);
-                // A STEP THAT FAILED MID-FRAME MAY LEAVE A TWIN COMMAND BUFFER PENDING, SO THE ENGINE NEVER RECORDS ON THE TWIN AGAIN
-                if (this.twinBroken) return this.refuse(fc, "lives on the twin this engine stopped using after a failed submission", null);
+                if (twin == null || owner != twin.device().address()) return this.refuse(frame.poolId(), "lives on a foreign Vulkan device", null);
                 this.framesTwin = twin;
             }
         }
         final Picture cached = this.pictures.get(f.img(0));
         if (cached != null) return cached;
-        final Picture fresh = this.framesTwin != null ? this.importPicture(stack, fc, f, frame.images()) : new Picture(f.img(0), 0L, 0L, new long[MAX_PLANES + 1]);
+        final Picture fresh = this.framesTwin != null ? this.importPicture(stack, frame) : new Picture(f.img(0), 0L, 0L, new long[MAX_PLANES + 1]);
         if (fresh != null) this.pictures.put(f.img(0), fresh);
         return fresh;
     }
 
     // IMPORTS A TWIN'S DECODER IMAGE: AN IMAGE MADE HERE EXACTLY AS FFMPEG MADE IT (vulkan_pool_alloc AND create_frame OF hwcontext_vulkan.c),
     // BOUND TO ITS EXPORTED MEMORY, WITH ITS TIMELINE SEMAPHORE IMPORTED FOR GOOD, SO BOTH DEVICES SHARE ONE PAYLOAD; NULL REFUSES THE POOL
-    private Picture importPicture(final MemoryStack stack, final AVHWFramesContext fc, final AVVkFrame f, final int images) {
+    private Picture importPicture(final MemoryStack stack, final VkFrame frame) {
+        final AVHWFramesContext fc = frame.pool();
+        final AVVkFrame f = frame.image();
         final Twin twin = this.framesTwin;
         final AVVulkanFramesContext vfc = new AVVulkanFramesContext(fc.hwctx());
         // DECODER POOLS HOLD ONE OPTIMAL MULTIPLANAR IMAGE PER FRAME IN AN ALLOCATION OF ITS OWN; NOTHING ELSE IS REPEATED HERE
-        if (images != 1 || vfc.tiling() != VK_IMAGE_TILING_OPTIMAL || f.offset(0) != 0L) return this.refuse(fc, "is not one optimal image per frame", null);
+        if (frame.images() != 1 || vfc.tiling() != VK_IMAGE_TILING_OPTIMAL || f.offset(0) != 0L) return this.refuse(frame.poolId(), "is not one optimal image per frame", null);
         final long chain = FFTool.isNull(vfc.create_pnext()) ? 0L : vfc.create_pnext().address(); // THE VIDEO PROFILE LIST OF A DECODER POOL
         final int memoryType = twin.win32() ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT : VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
         final int semaphoreType = twin.win32() ? VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_WIN32_BIT : VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT;
         // FFMPEG CHAINS THE HANDLE TYPES ITS EXPORT QUERY CALLS COMPATIBLE INTO THE IMAGE (try_export_flags, WITHOUT THE PROFILE LIST)
         final int compatible = this.exportable(stack, vfc, memoryType, vfc.img_flags() != 0 ? vfc.img_flags() : VK_IMAGE_CREATE_ALIAS_BIT);
-        if (compatible == 0) return this.refuse(fc, "cannot be imported into this device", null);
+        if (compatible == 0) return this.refuse(frame.poolId(), "cannot be imported into this device", null);
         // BINARIES' FFMPEG ASKS WITH THE POOL'S FLAGS (63d0237033), OLDER ONES WITH THE ALIAS FLAG: OTHER NATIVES ARE TRUSTED ONLY WHERE BOTH
         // ANSWERS AGREE, AS ASKING FOR THE HANDLE OF MEMORY NEVER EXPORTED IS UNDEFINED
         if (!FFTool.bundled() && this.exportable(stack, vfc, memoryType, VK_IMAGE_CREATE_ALIAS_BIT) != compatible)
-            return this.refuse(fc, "may not be exported by natives other than the bundled ones", null);
+            return this.refuse(frame.poolId(), "may not be exported by natives other than the bundled ones", null);
 
         final LongBuffer p = stack.mallocLong(1);
         long image = 0L, memory = 0L, semaphore = 0L;
@@ -952,14 +936,14 @@ public final class VKEngine extends GFXEngine {
                     .tiling(vfc.tiling()).usage(vfc.usage()).initialLayout(VK_IMAGE_LAYOUT_UNDEFINED)
                     .sharingMode(VK_SHARING_MODE_CONCURRENT).pQueueFamilyIndices(stack.ints(twin.families()));
             ici.extent().width(fc.width()).height(fc.height()).depth(1);
-            if (vkCreateImage(this.device, ici, null, p) != VK_SUCCESS) return this.refuse(fc, "cannot be created on this device", null);
+            if (vkCreateImage(this.device, ici, null, p) != VK_SUCCESS) return this.refuse(frame.poolId(), "cannot be created on this device", null);
             image = p.get(0);
             // FFMPEG ALLOCATED THE REQUIRED SIZE FROM THE FIRST DEVICE-LOCAL TYPE, DEDICATED WHEN THE DRIVER PREFERS IT: THE IMPORT REPEATS ALL THREE
             final VkMemoryDedicatedRequirements dedicated = VkMemoryDedicatedRequirements.calloc(stack).sType$Default();
             final VkMemoryRequirements2 req = VkMemoryRequirements2.calloc(stack).sType$Default().pNext(dedicated);
             vkGetImageMemoryRequirements2(this.device, VkImageMemoryRequirementsInfo2.calloc(stack).sType$Default().image(image), req);
             final int type = this.memType(req.memoryRequirements().memoryTypeBits(), VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-            if (type < 0 || req.memoryRequirements().size() != f.size(0)) return this.refuse(fc, "needs another allocation on this device", null);
+            if (type < 0 || req.memoryRequirements().size() != f.size(0)) return this.refuse(frame.poolId(), "needs another allocation on this device", null);
             final long dedicate = dedicated.prefersDedicatedAllocation() || dedicated.requiresDedicatedAllocation()
                     ? VkMemoryDedicatedAllocateInfo.calloc(stack).sType$Default().image(image).address() : 0L;
             final VkMemoryAllocateInfo mai = VkMemoryAllocateInfo.calloc(stack).sType$Default().allocationSize(f.size(0)).memoryTypeIndex(type);
@@ -975,46 +959,46 @@ public final class VKEngine extends GFXEngine {
                 final PointerBuffer handle = stack.callocPointer(1);
                 if (vkGetMemoryWin32HandleKHR(twin.device(), VkMemoryGetWin32HandleInfoKHR.calloc(stack).sType$Default()
                         .memory(f.mem(0)).handleType(memoryType), handle) != VK_SUCCESS || handle.get(0) == 0L)
-                    return this.refuse(fc, "exports no memory", null);
+                    return this.refuse(frame.poolId(), "exports no memory", null);
                 mai.pNext(VkImportMemoryWin32HandleInfoKHR.calloc(stack).sType$Default().pNext(dedicate).handleType(memoryType).handle(handle.get(0)).address());
                 final int allocated = vkAllocateMemory(this.device, mai, null, p);
                 JNI.callPI(handle.get(0), close);
-                if (allocated != VK_SUCCESS) return this.refuse(fc, "cannot import its memory (VkResult " + allocated + ")", null);
+                if (allocated != VK_SUCCESS) return this.refuse(frame.poolId(), "cannot import its memory (VkResult " + allocated + ")", null);
                 memory = p.get(0);
                 handle.put(0, 0L);
                 if (vkGetSemaphoreWin32HandleKHR(twin.device(), VkSemaphoreGetWin32HandleInfoKHR.calloc(stack).sType$Default()
                         .semaphore(f.sem(0)).handleType(semaphoreType), handle) != VK_SUCCESS || handle.get(0) == 0L)
-                    return this.refuse(fc, "exports no semaphore", null);
+                    return this.refuse(frame.poolId(), "exports no semaphore", null);
                 // LWJGL 3.3.6 REJECTS A NULL name, WHICH THE SPEC REQUIRES NEXT TO A handle, SO THE IMPORT IS CALLED BY ITS ADDRESS
                 final int imported = JNI.callPPI(this.device.address(), VkImportSemaphoreWin32HandleInfoKHR.calloc(stack).sType$Default()
                         .semaphore(semaphore).handleType(semaphoreType).handle(handle.get(0)).address(), this.device.getCapabilities().vkImportSemaphoreWin32HandleKHR);
                 JNI.callPI(handle.get(0), close);
-                if (imported != VK_SUCCESS) return this.refuse(fc, "cannot import its semaphore (VkResult " + imported + ")", null);
+                if (imported != VK_SUCCESS) return this.refuse(frame.poolId(), "cannot import its semaphore (VkResult " + imported + ")", null);
             } else {
                 final IntBuffer fd = stack.mallocInt(1);
                 if (vkGetMemoryFdKHR(twin.device(), VkMemoryGetFdInfoKHR.calloc(stack).sType$Default().memory(f.mem(0)).handleType(memoryType), fd) != VK_SUCCESS)
-                    return this.refuse(fc, "exports no memory", null);
+                    return this.refuse(frame.poolId(), "exports no memory", null);
                 mai.pNext(VkImportMemoryFdInfoKHR.calloc(stack).sType$Default().pNext(dedicate).handleType(memoryType).fd(fd.get(0)).address());
                 final int allocated = vkAllocateMemory(this.device, mai, null, p);
                 if (allocated != VK_SUCCESS) {
                     UNISTD.close(null, fd.get(0));
-                    return this.refuse(fc, "cannot import its memory (VkResult " + allocated + ")", null);
+                    return this.refuse(frame.poolId(), "cannot import its memory (VkResult " + allocated + ")", null);
                 }
                 memory = p.get(0);
                 if (vkGetSemaphoreFdKHR(twin.device(), VkSemaphoreGetFdInfoKHR.calloc(stack).sType$Default().semaphore(f.sem(0)).handleType(semaphoreType), fd) != VK_SUCCESS)
-                    return this.refuse(fc, "exports no semaphore", null);
+                    return this.refuse(frame.poolId(), "exports no semaphore", null);
                 final int imported = vkImportSemaphoreFdKHR(this.device, VkImportSemaphoreFdInfoKHR.calloc(stack).sType$Default()
                         .semaphore(semaphore).handleType(semaphoreType).fd(fd.get(0)));
                 if (imported != VK_SUCCESS) {
                     UNISTD.close(null, fd.get(0));
-                    return this.refuse(fc, "cannot import its semaphore (VkResult " + imported + ")", null);
+                    return this.refuse(frame.poolId(), "cannot import its semaphore (VkResult " + imported + ")", null);
                 }
             }
-            if (vkBindImageMemory(this.device, image, memory, 0L) != VK_SUCCESS) return this.refuse(fc, "cannot bind its imported memory", null);
+            if (vkBindImageMemory(this.device, image, memory, 0L) != VK_SUCCESS) return this.refuse(frame.poolId(), "cannot bind its imported memory", null);
             kept = true;
             return new Picture(image, memory, semaphore, new long[MAX_PLANES + 1]);
         } catch (final RuntimeException | LinkageError e) {
-            return this.refuse(fc, "failed to import", e); // A DRIVER OR BINDING FAILURE STILL LEAVES THE RAM PATH, NEVER A PARKED ENGINE
+            return this.refuse(frame.poolId(), "failed to import", e); // A DRIVER OR BINDING FAILURE STILL LEAVES THE RAM PATH, NEVER A PARKED ENGINE
         } finally {
             if (!kept) {
                 if (semaphore != 0L) vkDestroySemaphore(this.device, semaphore, null);
@@ -1036,8 +1020,10 @@ public final class VKEngine extends GFXEngine {
     }
 
     // REFUSES THE CURRENT POOL FOR GOOD, LOGGED ONCE PER ENGINE: samples() TURNS ITS FRAMES DOWN, SO THE PLAYER BRINGS THEM TO RAM
-    private Picture refuse(final AVHWFramesContext fc, final String reason, final Throwable cause) {
-        this.refusedPool = fc.address();
+    private Picture refuse(final long pool, final String reason, final Throwable cause) {
+        // ITS PICTURES AND THE REFERENCE TO IT WOULD KEEP ALL ITS MEMORY UNTIL THE NEXT POOL
+        if (this.waitAllIdle()) this.destroyPictures();
+        this.refusedPool = pool;
         if (!this.importWarned) LOGGER.warn(IT, "The decoder's frame pool {}; its frames come down to RAM instead", reason, cause);
         this.importWarned = true;
         return null;
@@ -1094,7 +1080,6 @@ public final class VKEngine extends GFXEngine {
 
     // ONE OWNERSHIP STEP OF A TWIN'S IMAGE ON THE TWIN'S SHARED QUEUE: A LONE BARRIER FROM oldLayout TO THE SAMPLED LAYOUT BETWEEN THE
     // FAMILIES, WAITING wait AND SIGNALING wait + 1 ON THE IMAGE'S TIMELINE
-    @SuppressWarnings("deprecation") // lock_queue LEAVES WITH avutil 62 FOR VK_KHR_internally_synchronized_queues, WHICH CONSUMERS DO NOT ENABLE
     private void twinStep(final MemoryStack stack, final VkCommandBuffer cmd, final Twin twin, final AVVkFrame f, final int oldLayout,
                           final int srcFamily, final int dstFamily, final long wait, final long fence) {
         check(vkResetCommandBuffer(cmd, 0), "reset twin command buffer");
@@ -1102,14 +1087,20 @@ public final class VKEngine extends GFXEngine {
         this.barrier(stack, cmd, f.img(0), oldLayout, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                 VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, srcFamily, dstFamily);
         check(vkEndCommandBuffer(cmd), "end twin command buffer");
-        final VkSubmitInfo si = VkSubmitInfo.calloc(stack).sType$Default()
+        final VkSubmitInfo.Buffer si = VkSubmitInfo.calloc(1, stack).sType$Default()
                 .pNext(VkTimelineSemaphoreSubmitInfo.calloc(stack).sType$Default().pWaitSemaphoreValues(stack.longs(wait)).pSignalSemaphoreValues(stack.longs(wait + 1)))
                 .waitSemaphoreCount(1).pWaitSemaphores(stack.longs(f.sem(0))).pWaitDstStageMask(stack.ints(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT))
                 .pCommandBuffers(stack.pointers(cmd)).pSignalSemaphores(stack.longs(f.sem(0)));
-        // FFMPEG MAY SUBMIT TO THE SAME QUEUE FROM ITS OWN THREADS: ITS lock_queue SERIALIZES BOTH (A NO-OP ON INTERNALLY SYNCHRONIZED QUEUES)
+        check(twinSubmit(twin, si, fence), "submit to the twin");
+    }
+
+    // SUBMITS TO THE TWIN'S QUEUE, OR ONLY A FENCE FOR WHAT IT ALREADY HAS WHEN batch IS NULL. FFMPEG MAY SUBMIT TO THE SAME QUEUE FROM ITS OWN
+    // THREADS: ITS lock_queue SERIALIZES BOTH (A NO-OP ON INTERNALLY SYNCHRONIZED QUEUES)
+    @SuppressWarnings("deprecation") // lock_queue LEAVES WITH avutil 62 FOR VK_KHR_internally_synchronized_queues, WHICH CONSUMERS DO NOT ENABLE
+    private static int twinSubmit(final Twin twin, final VkSubmitInfo.Buffer batch, final long fence) {
         twin.vk().lock_queue().call(twin.context(), twin.family(), 0);
         try {
-            check(vkQueueSubmit(twin.queue(), si, fence), "submit to the twin");
+            return vkQueueSubmit(twin.queue(), batch, fence);
         } finally {
             twin.vk().unlock_queue().call(twin.context(), twin.family(), 0);
         }
@@ -1141,15 +1132,15 @@ public final class VKEngine extends GFXEngine {
         this.pictures.clear();
         if (this.framesRef != null) av_buffer_unref(this.framesRef);
         this.framesRef = null;
-        this.framesCtx = 0L;
+        this.framesPool = 0L;
         this.framesTwin = null;
-        this.refusedPool = 0L;
     }
 
     // HOST-POINTER IMPORT (ZERO-COPY), CACHED BY HOST POINTER
     // IMPORTS THE DECODER'S HOST MEMORY AS A TRANSFER-SOURCE VkBuffer SO THE GPU READS IT IN PLACE.
     // RETURNS THE VkBuffer, OR 0 IF THE IMPORT IS REJECTED (CALLER FALLS BACK TO STAGING).
-    private long importBuffer(final long ptr, final long size) {
+    private long importBuffer(final long ptr, final ByteBuffer host) {
+        final long size = host.capacity();
         final Imported cached = this.importCache.get(ptr);
         if (cached != null && cached.size() >= size) return cached.buffer();
         if (cached != null) { // A LARGER REGION IS NEEDED: DRAIN THE READS OF THE STALE IMPORT, THEN DROP IT
@@ -1199,7 +1190,13 @@ public final class VKEngine extends GFXEngine {
                 vkDestroyBuffer(this.device, buffer, null);
                 return 0L;
             }
-            this.importCache.put(ptr, new Imported(memory, buffer, importSize));
+            this.importCache.put(ptr, new Imported(memory, buffer, importSize, host));
+            // A PRODUCER THAT DROPS ITS BUFFERS NEVER SAYS SO (SEE release). THE FENCES push() WAITED FOR COVER EVERY READ OF THE ONE THAT GOES
+            if (this.importCache.size() > MAX_IMPORTS) {
+                final Imported oldest = this.importCache.remove(this.importCache.keySet().iterator().next());
+                vkDestroyBuffer(this.device, oldest.buffer(), null);
+                vkFreeMemory(this.device, oldest.memory(), null);
+            }
             return buffer;
         }
     }
@@ -1372,12 +1369,33 @@ public final class VKEngine extends GFXEngine {
         this.kit.release();
     }
 
-    // DRAINS THE ENGINE'S OWN FENCES, THE TWIN'S INCLUDED; FALSE PARKS THE ENGINE BECAUSE A WEDGED GPU MAY STILL READ EVERY OBJECT
+    // DRAINS THE ENGINE'S OWN FENCES, THE TWIN'S INCLUDED, AND RETURNS THE DECODED FRAMES, FULLY READ BY THEN, TO THEIR POOL; FALSE PARKS THE
+    // ENGINE BECAUSE A WEDGED GPU MAY STILL READ EVERY OBJECT
     private boolean waitAllIdle() {
         for (final Slot s: this.slots) {
             if (s.fence != 0L && s.submitted && !this.await(this.device, s.fence, "Idle wait")) return false;
             if (s.twinFence != 0L && s.twinSubmitted && !this.await(this.twinDevice, s.twinFence, "Twin idle wait")) return false;
+            if (s.held != null) s.held.close();
+            s.held = null;
         }
+        return true;
+    }
+
+    // READIES A SLOT FOR ITS NEXT FRAME: WAITS FOR ITS LAST ONE AND RETURNS THE DECODED FRAME IT READ TO ITS POOL. texture() SKIPS THE SLOT
+    // WHILE IT IS RECORDED AGAIN; FALSE PARKS THE ENGINE
+    private boolean recycle(final Slot slot) {
+        if (slot.submitted && !this.await(this.device, slot.fence, "Slot wait")) return false;
+        if (slot.twinSubmitted) {
+            if (!this.await(this.twinDevice, slot.twinFence, "Twin wait")) return false;
+            check(vkResetFences(this.twinDevice, slot.twinFence), "reset twin fence");
+            slot.twinSubmitted = false;
+        }
+        synchronized (this.ctx.queueLock()) {
+            check(vkResetFences(this.device, slot.fence), "reset fence");
+        }
+        slot.submitted = false;
+        if (slot.held != null) slot.held.close();
+        slot.held = null;
         return true;
     }
 
@@ -2267,8 +2285,8 @@ public final class VKEngine extends GFXEngine {
     // A PERSISTENT MAPPED HOST-VISIBLE STAGING BUFFER (FALLBACK COPY SOURCE).
     private record Stage(long buffer, long memory, long mapped, long size) {}
 
-    // A HOST POINTER IMPORTED AS A VkBuffer (ZERO-COPY COPY SOURCE).
-    private record Imported(long memory, long buffer, long size) {}
+    // HOST MEMORY IMPORTED AS A TRANSFER SOURCE. host KEEPS WHAT THE GARBAGE COLLECTOR WOULD FREE, AND ITS ADDRESS WITH IT, WHILE THE IMPORT LIVES
+    private record Imported(long memory, long buffer, long size, ByteBuffer host) {}
 
     // AN IMAGE + ITS BACKING MEMORY + ITS VIEW.
     private record Img(long image, long memory, long view) {}
