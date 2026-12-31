@@ -269,18 +269,18 @@ public class FFTracksTest {
         @DisplayName("Back from a clock too fast to follow backwards, every picture shows again at once")
         void slowsDownBackwards() throws Exception {
             final HeadlessGFXEngine gfx = new HeadlessGFXEngine(false);
-            // GROUPS OF 10 PICTURES OF 300 ms
-            final FFMediaPlayer player = new FFMediaPlayer(toy("fast.toy", MediaType.VIDEO, 100, 300), 0, gfx, null);
-            final Timeline clock = new Timeline(29_000L, -8f, false);
-            ToyFormat.decodeMs = 60L;
+            // GROUPS OF 10 PICTURES OF 600 ms
+            final FFMediaPlayer player = new FFMediaPlayer(toy("fast.toy", MediaType.VIDEO, 100, 600), 0, gfx, null);
+            final Timeline clock = new Timeline(59_000L, -8f, false);
+            ToyFormat.decodeMs = 120L;
             try {
                 player.clock(clock);
                 player.start();
                 // INSIDE A GROUP OF WHICH ONLY THE KEYFRAME WAS DECODED, WHICH IS STILL FAR
-                assertTrue(PlayerWait.awaitCondition(() -> player.playing() && gray(gfx) % 10 == 0 && clock.timeMs() - gray(gfx) * 300L > 1_200L && ((Pipeline) field(player, "decoder")).leapt(), TIMEOUT_MS), () -> "it never leapt, on " + gray(gfx) + " at " + clock.timeMs());
+                assertTrue(PlayerWait.awaitCondition(() -> player.playing() && gray(gfx) % 10 == 0 && clock.timeMs() - gray(gfx) * 600L > 2_400L && ((Pipeline) field(player, "decoder")).leapt(), TIMEOUT_MS), () -> "it never leapt, on " + gray(gfx) + " at " + clock.timeMs());
                 ToyFormat.decodeMs = 0L;
                 clock.run(-1f);
-                assertTrue(PlayerWait.awaitCondition(() -> gray(gfx) % 10 != 0 && Math.abs(gray(gfx) * 300L - clock.timeMs()) <= 700L, 900L), () -> "it stands on " + gray(gfx) + " at " + clock.timeMs());
+                assertTrue(PlayerWait.awaitCondition(() -> gray(gfx) % 10 != 0 && Math.abs(gray(gfx) * 600L - clock.timeMs()) <= 1_400L, 1_800L), () -> "it stands on " + gray(gfx) + " at " + clock.timeMs());
             } finally {
                 player.release();
             }

@@ -121,7 +121,7 @@ public class FFRegisteredFormatTest {
     @Test
     @DisplayName("Behind a clock too fast for its decoder the picture leaps between keyframes close to it, and back at 1x every frame shows again")
     void leapsBehindAFastClock() throws Exception {
-        // A SLEEP MAY TAKE SEVERAL TIMES AS LONG ON A BUSY HOST. WHATEVER A PICTURE TAKES THERE, IT FITS THREE TIMES IN A FRAME AT 1x AND NEVER IN ONE AT 12x
+        // A PICTURE MAY TAKE SEVERAL TIMES AS LONG ON A BUSY HOST. WHATEVER A PICTURE TAKES THERE, IT FITS THREE TIMES IN A FRAME AT 1x AND NEVER IN ONE AT 12x
         ToyFormat.reset();
         ToyFormat.decodeMs = 15L;
         final long started = System.nanoTime();

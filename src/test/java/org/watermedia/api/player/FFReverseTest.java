@@ -236,7 +236,7 @@ public class FFReverseTest {
             assertEquals(0, ToyFormat.OPEN.get(), "every decoder was closed");
         }
 
-        // HOW LONG A SLEEP REALLY TAKES IS UP TO THE HOST, SO THE PICTURES SHOWN ARE COUNTED AGAINST THE ONES IT GOT TO DECODE
+        // HOW LONG A PICTURE REALLY TAKES IS UP TO THE HOST, SO THE PICTURES SHOWN ARE COUNTED AGAINST THE ONES IT GOT TO DECODE
         @ParameterizedTest(name = "{0} ms per picture")
         @ValueSource(longs = { 24L, 50L })
         @DisplayName("A decoder that needs over twice the time there is still shows pictures all the way, never one alone")

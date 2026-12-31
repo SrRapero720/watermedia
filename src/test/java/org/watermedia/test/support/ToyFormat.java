@@ -38,7 +38,7 @@ public final class ToyFormat {
     public static final AtomicInteger OPEN = new AtomicInteger();
     /** What each picture takes to decode in milliseconds, for a decoder that cannot keep up. */
     public static volatile long decodeMs;
-    /** Pictures decoded, and what the slowest one took in milliseconds: a busy host sleeps longer than {@link #decodeMs}. */
+    /** Pictures decoded, and what the slowest one took in milliseconds: on a busy host it is more than {@link #decodeMs}. */
     public static final AtomicInteger DECODED = new AtomicInteger();
     public static volatile long slowestMs;
     /** Seeks its demuxers were asked for. */
@@ -64,11 +64,10 @@ public final class ToyFormat {
         slowestMs = decodeMs = 0L;
     }
 
-    /** Spends what a picture takes to decode. */
+    /** Spends what a picture takes to decode, busy as a decoder is: macOS lets a sleep last several times as long. */
     public static void work() {
-        final long started = System.nanoTime();
-        try { Thread.sleep(decodeMs); }
-        catch (final InterruptedException e) { Thread.currentThread().interrupt(); }
+        final long started = System.nanoTime(), lengthNanos = decodeMs * 1_000_000L;
+        while (System.nanoTime() - started < lengthNanos) Thread.onSpinWait();
         slowestMs = Math.max(slowestMs, (System.nanoTime() - started) / 1_000_000L);
     }
 
