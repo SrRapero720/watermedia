@@ -1198,6 +1198,7 @@ public final class FFMediaPlayer extends MediaPlayer {
                 long landAudioMs = -1;
                 if (!this.settled) {
                     // THE FOLLOWER SAYS WHERE THE SESSION IS WHILE ITS SEEK FLIES: THE LANDING GOES THERE, NOT WHERE THE SEEK WAS SENT
+                    // TODO: A DECODER SLOWER THAN THE SESSION NEVER GETS THERE AND THE PLAYER BUFFERS FOREVER, WHERE LEAPING BETWEEN KEYFRAMES WOULD SHOW SOMETHING
                     final long guide = this.guideMs == Long.MIN_VALUE ? Long.MIN_VALUE : this.at(this.guideMs);
                     if (guide > this.floorMs && guide >= this.at(this.seekTargetMs) && guide - this.at(this.seekTargetMs) <= GUIDE_RANGE_MS) {
                         this.floorMs = guide;
@@ -1290,6 +1291,10 @@ public final class FFMediaPlayer extends MediaPlayer {
                         final double diff = frameSec - clockSec;
 
                         if (!landing && diff > AV_SYNC_TOO_EARLY_SEC) break;
+                        // A PICTURE THAT LASTS UNTIL AFTER THE CLOCK, WITH NONE DUE BEHIND IT, IS THE ONE TO SHOW HOWEVER LATE IT CAME: WHAT A SLOW DECODER
+                        // SKIPS MAKES EACH ONE LAST LONGER
+                        final FrameQueue.Slot<IFrame> following = videoFrames.peekNext();
+                        final boolean covers = diff < 0 && (slot.ptsMs() + slot.durationMs()) / 1_000.0 > clockSec && (following == null || following.ptsMs() / 1_000.0 > clockSec);
                         // PAST THE END THE LAST PICTURE IS SHOWN HOWEVER LATE IT IS, AND SO IS THE NEWEST ONE BEHIND A CLOCK TOO FAST TO FOLLOW
                         if (!landing && (this.outside || this.rushed) && diff < 0) {
                             if (videoFrames.peekNext() != null) {
@@ -1298,7 +1303,7 @@ public final class FFMediaPlayer extends MediaPlayer {
                                 continue;
                             }
                             if (this.outside && !decoder.ended()) break;
-                        } else if (!landing && diff < -(this.clock.skipThresholdMs() / 1_000.0)) {
+                        } else if (!landing && !covers && diff < -(this.clock.skipThresholdMs() / 1_000.0)) {
                             // LATE: THE DECODER DROPS WHAT PLAYS BEFORE THE CLOCK ITSELF, BEFORE IT LEAVES THE GPU OR TAKES A SLOT, INSTEAD
                             // OF HANDING EVERY LATE FRAME OVER TO BE SKIPPED HERE
                             this.floorMs = Math.max(this.floorMs, (long) (clockSec * 1_000.0));
@@ -1341,7 +1346,7 @@ public final class FFMediaPlayer extends MediaPlayer {
                         }
 
                         // CLOCK UPDATE: THE PICTURE DRIVES THE CLOCK ONLY WITHOUT SOUND
-                        if (!audioOn && !landing && !this.governed) this.clock.update(this.reversed ? -frameSec : frameSec, this.epoch);
+                        if (!audioOn && !landing && !covers && !this.governed) this.clock.update(this.reversed ? -frameSec : frameSec, this.epoch);
 
                         didWork = true;
                         break;

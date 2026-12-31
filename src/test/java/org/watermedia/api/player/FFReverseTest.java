@@ -236,24 +236,32 @@ public class FFReverseTest {
             assertEquals(0, ToyFormat.OPEN.get(), "every decoder was closed");
         }
 
-        @Test
+        // HOW LONG A SLEEP REALLY TAKES IS UP TO THE HOST, SO THE PICTURES SHOWN ARE COUNTED AGAINST THE ONES IT GOT TO DECODE
+        @ParameterizedTest(name = "{0} ms per picture")
+        @ValueSource(longs = { 24L, 50L })
         @DisplayName("A decoder that needs over twice the time there is still shows pictures all the way, never one alone")
-        void hopelessDecoder() throws Exception {
+        void hopelessDecoder(final long decodeMs) throws Exception {
             ToyFormat.register();
             final Path file = ToyFormat.write(media.resolve("hopeless.toy"), MediaType.VIDEO, 400, 20);
             final HeadlessGFXEngine gfx = new HeadlessGFXEngine(false);
             final FFMediaPlayer player = new FFMediaPlayer(resolve(file.toUri()), 0, gfx, null);
-            ToyFormat.decodeMs = 24L;
+            ToyFormat.reset();
+            ToyFormat.decodeMs = decodeMs;
             try {
                 player.speed(-2f);
                 player.start();
                 assertTrue(PlayerWait.awaitStatus(player, TIMEOUT_MS, Status.PLAYING));
                 assertTrue(PlayerWait.awaitCondition(() -> player.time() < 7_000L, TIMEOUT_MS));
                 final long uploads = gfx.uploadCount(), started = System.nanoTime();
+                final int before = ToyFormat.DECODED.get();
                 assertTrue(PlayerWait.awaitCondition(() -> player.time() < 1_000L, TIMEOUT_MS));
+                final long shown = gfx.uploadCount() - uploads;
+                final int decoded = ToyFormat.DECODED.get() - before;
                 final long tookMs = (System.nanoTime() - started) / 1_000_000L;
                 assertTrue(tookMs < 4_500L, () -> "6 s at -2x took " + tookMs);
-                assertTrue(gfx.uploadCount() - uploads >= 8, () -> (gfx.uploadCount() - uploads) + " pictures in 3 s");
+                // THE CLOCK CROSSES A GROUP IN 100 ms. A PICTURE THAT TAKES MOST OF THEM OFTEN LEAVES NOTHING OF ITS GROUP IN TIME, SO FEWER COUNT
+                final long share = tookMs < 80L * decoded ? 2L : 4L;
+                assertTrue(shown > 1L && shown * share >= decoded, () -> "only " + shown + " of the " + decoded + " pictures it decoded in 3 s, up to " + ToyFormat.slowestMs + " ms each");
             } finally {
                 ToyFormat.decodeMs = 0L;
                 player.release();

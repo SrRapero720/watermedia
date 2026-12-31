@@ -910,9 +910,12 @@ final class Pipeline {
             final long[] order = LongStream.of(Arrays.copyOfRange(times, key, last + 1)).sorted().toArray();
             int given = 0;
             boolean trimmed = false; // SOME OF THE PART DID NOT FIT, SO THE NEXT ONE TAKES THEM
+            boolean gone = false;    // THE CLOCK PASSED ALL OF IT WHILE IT DECODED, SO ITS REST IS NOT WORTH IT
+            long atMs = floor;
+            long stepMs = END;       // THE LEAST THE CLOCK WENT WHILE ONE OF ITS PACKETS DECODED
             decoder.flush();
             if (ffmpeg != null) ffmpeg.floor(sinceMs);
-            for (int i = key; i <= last + 1 && generation == this.generation && !this.aborted; i++) try {
+            for (int i = key; i <= last + 1 && !gone && generation == this.generation && !this.aborted; i++) try {
                 decoder.packet(i > last ? null : packets.get(i) instanceof final FFPacket own ? own.retain() : again(packets.get(i)));
                 for (IFrame frame; (frame = decoder.frame()) != null;) {
                     if (ffmpeg == null) this.videoDecoded++;
@@ -940,6 +943,10 @@ final class Pipeline {
                         trimmed = true;
                     }
                 }
+                final long nowMs = this.floorMs;
+                stepMs = Math.min(stepMs, nowMs - atMs);
+                atMs = nowMs;
+                gone = rush == NONE && floor != NONE && i > key && 1L - nowMs <= sinceMs;
             } catch (final IOException | RuntimeException e) {
                 if (this.aborted) break;
                 if (!this.videoWarned) LOGGER.warn(IT, "The video decoder failed on a packet, which is skipped", e);
@@ -951,9 +958,10 @@ final class Pipeline {
             // A PART THE CLOCK REACHED BEFORE IT CAME WAS TOO SLOW: THE NEXT ONE STARTS WHERE THE CLOCK WILL BE BY THEN (SEE aim), AND WITH ANOTHER LATE ONE BEHIND IT ONLY EVERY SECOND
             // PICTURE STAYS. AFTER A FEW ON TIME THEY ALL COME BACK, LATER EACH TIME THAT PROVES TOO MANY
             final long clock = this.floorMs;
-            final boolean late = this.videoFrames.empty() && !held.isEmpty() && 1L - held.peekLast().ptsMs() <= clock;
+            final boolean late = gone || this.videoFrames.empty() && !held.isEmpty() && 1L - held.peekLast().ptsMs() <= clock;
             if (floor != NONE && clock > floor) {
-                final double packetMs = (clock - floor) / (double) (last - key + 2);
+                // A CLOCK THAT JUMPED SAYS NOTHING OF THE DECODER, AND ONLY ONE OF THE PACKETS OF A PART LEFT HALFWAY SAW IT JUMP
+                final double packetMs = gone ? stepMs : (clock - floor) / (double) (last - key + 2);
                 this.packetMs = this.packetMs == 0.0 ? packetMs : (this.packetMs + packetMs) / 2.0;
             }
             this.hurried |= late;

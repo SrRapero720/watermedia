@@ -38,6 +38,9 @@ public final class ToyFormat {
     public static final AtomicInteger OPEN = new AtomicInteger();
     /** What each picture takes to decode in milliseconds, for a decoder that cannot keep up. */
     public static volatile long decodeMs;
+    /** Pictures decoded, and what the slowest one took in milliseconds: a busy host sleeps longer than {@link #decodeMs}. */
+    public static final AtomicInteger DECODED = new AtomicInteger();
+    public static volatile long slowestMs;
     /** Seeks its demuxers were asked for. */
     public static final AtomicInteger SEEKS = new AtomicInteger();
     /** The pictures that have sound, and the bytes each packet carries besides its number. */
@@ -53,11 +56,20 @@ public final class ToyFormat {
 
     /** Puts every option back. */
     public static void reset() {
-        decodeMs = 0L;
         soundFrom = padding = 0;
         soundUntil = Integer.MAX_VALUE;
         drainFails = timeless = false;
         SEEKS.set(0);
+        DECODED.set(0);
+        slowestMs = decodeMs = 0L;
+    }
+
+    /** Spends what a picture takes to decode. */
+    public static void work() {
+        final long started = System.nanoTime();
+        try { Thread.sleep(decodeMs); }
+        catch (final InterruptedException e) { Thread.currentThread().interrupt(); }
+        slowestMs = Math.max(slowestMs, (System.nanoTime() - started) / 1_000_000L);
     }
 
     /** Registers the formats once per JVM. */
@@ -163,10 +175,8 @@ public final class ToyFormat {
         public IFrame frame() {
             if (this.packet == null && this.drained && drainFails) throw new IllegalStateException("it cannot drain");
             if (this.packet == null) return null;
-            if (decodeMs > 0L) {
-                try { Thread.sleep(decodeMs); }
-                catch (final InterruptedException e) { Thread.currentThread().interrupt(); }
-            }
+            if (decodeMs > 0L) work();
+            DECODED.incrementAndGet();
             try (final Packet packet = this.packet) {
                 this.packet = null;
                 final ByteBuffer pixels = ByteBuffer.allocate(SIZE * SIZE * 4);

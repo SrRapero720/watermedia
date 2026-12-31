@@ -121,10 +121,16 @@ public class FFRegisteredFormatTest {
     @Test
     @DisplayName("Behind a clock too fast for its decoder the picture leaps between keyframes close to it, and back at 1x every frame shows again")
     void leapsBehindAFastClock() throws Exception {
+        // A SLEEP MAY TAKE SEVERAL TIMES AS LONG ON A BUSY HOST. WHATEVER A PICTURE TAKES THERE, IT FITS THREE TIMES IN A FRAME AT 1x AND NEVER IN ONE AT 12x
+        ToyFormat.reset();
+        ToyFormat.decodeMs = 15L;
+        final long started = System.nanoTime();
+        for (int i = 0; i < 20; i++) ToyFormat.work();
+        final int frameMs = (int) Math.max(FRAME_MS, (System.nanoTime() - started) / 20_000_000L * 3L);
+
         final HeadlessGFXEngine gfx = new HeadlessGFXEngine();
-        final FFMediaPlayer player = new FFMediaPlayer(resolve(ToyFormat.write(media.resolve("long.toy"), MediaType.VIDEO, 1_001 * 3 + 1, FRAME_MS).toUri()), 0, gfx, null);
+        final FFMediaPlayer player = new FFMediaPlayer(resolve(ToyFormat.write(media.resolve("long.toy"), MediaType.VIDEO, 1_001 * 3 + 1, frameMs).toUri()), 0, gfx, null);
         final Timeline clock = new Timeline(0L, 1f, false);
-        ToyFormat.decodeMs = 15L; // 66 PICTURES A SECOND, WHERE 12x ASKS FOR 300
         try {
             player.clock(clock);
             player.start();
@@ -135,14 +141,16 @@ public class FFRegisteredFormatTest {
                 final long uploads = gfx.uploadCount();
                 assertTrue(PlayerWait.awaitCondition(() -> gfx.uploadCount() > uploads, TIMEOUT_MS), "the picture moves");
                 // THE PICTURE SAYS ITS NUMBER MODULO 256
-                final long behindMs = Math.floorMod(clock.timeMs() / FRAME_MS - shown(gfx), 256L) * FRAME_MS;
-                assertTrue(behindMs < 2_500L, "the picture is " + behindMs + " ms of media behind the clock");
+                final long behindMs = Math.floorMod(clock.timeMs() / frameMs - shown(gfx), 256L) * frameMs;
+                // A KEYFRAME EVERY 10 FRAMES, AND WHAT THE CLOCK RUNS WHILE THE ONE SHOWN AND THE ONE BEHIND IT DECODE
+                final long limitMs = Math.max(2_500L, 10L * frameMs + 12L * 2L * ToyFormat.slowestMs);
+                assertTrue(behindMs < limitMs, () -> "the picture is " + behindMs + " ms of media behind the clock, over " + limitMs + " with up to " + ToyFormat.slowestMs + " ms per picture");
             }
             clock.run(1f);
-            assertTrue(PlayerWait.awaitCondition(() -> player.playing() && Math.floorMod(clock.timeMs() / FRAME_MS - shown(gfx), 256L) <= 3L, TIMEOUT_MS), "it is back on the clock");
+            assertTrue(PlayerWait.awaitCondition(() -> player.playing() && Math.floorMod(clock.timeMs() / frameMs - shown(gfx), 256L) <= 3L, TIMEOUT_MS), "it is back on the clock");
             final long uploads = gfx.uploadCount();
             Thread.sleep(1_000L);
-            assertTrue(gfx.uploadCount() - uploads > 15L, "every frame shows again, not " + (gfx.uploadCount() - uploads) + " in a second");
+            assertTrue((gfx.uploadCount() - uploads) * frameMs > 600L, "every frame shows again, not " + (gfx.uploadCount() - uploads) + " in a second");
         } finally {
             player.release();
         }

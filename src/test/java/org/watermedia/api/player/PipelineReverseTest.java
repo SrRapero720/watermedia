@@ -27,6 +27,7 @@ import org.watermedia.natives.ffmpeg.global.avutil;
 import org.watermedia.test.support.CountedMedia;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.MediaBootstrap;
+import org.watermedia.test.support.PlayerWait;
 import org.watermedia.test.support.ToyFormat;
 
 import java.io.ByteArrayOutputStream;
@@ -184,6 +185,24 @@ public class PipelineReverseTest {
             final List<Integer> shown = run.pictures(WIDTH, HEIGHT);
             assertTrue(shown.contains(77) || shown.contains(60), () -> "the clock is at 77: " + shown);
             assertTrue(shown.size() < 240, () -> "it leapt: " + shown);
+        }
+    }
+
+    @Test
+    @DisplayName("A group the clock jumps over while it decodes is left there, and the pictures go on where the clock is")
+    void leavesWhatIsGone() throws Exception {
+        ToyFormat.register();
+        ToyFormat.reset();
+        ToyFormat.decodeMs = 50L;
+        final Path file = ToyFormat.write(media.resolve("gone.toy"), MediaType.VIDEO, 200, 40);
+        try (final Run run = new Run(file, true, false)) {
+            run.back(4_360L); // THE LAST OF THE TEN PICTURES FROM 4 000
+            assertTrue(PlayerWait.awaitCondition(() -> ToyFormat.DECODED.get() > 0, 15_000L));
+            run.pipeline.floor(run.generation, -1_160L);
+            assertEquals(29, run.gray(), "the picture where the clock went");
+            assertTrue(ToyFormat.DECODED.get() < 20, () -> ToyFormat.DECODED.get() + " pictures were decoded");
+        } finally {
+            ToyFormat.reset();
         }
     }
 
