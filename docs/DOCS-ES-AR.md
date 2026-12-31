@@ -494,7 +494,7 @@ se puede ahora, ya se liberó o la velocidad está fuera de rango). Los ajustes 
 
 ```java
 // PLAY, PAUSE AND STOP
-boolean started = player.start();                 // PLAYS FROM THE BEGINNING; ALSO RESTARTS AN ENDED, STOPPED OR FAILED PLAYER
+boolean started = player.start();                 // PLAYS FROM THE BEGINNING (THE END BACKWARDS); ALSO RESTARTS AN ENDED, STOPPED OR FAILED PLAYER
 boolean startedPaused = player.startPaused();     // THE SAME, BUT LANDS PAUSED (SAFER THAN start() FOLLOWED BY pause())
 boolean paused = player.pause();                  // false WHEN ALREADY PAUSED, ENDED, STOPPED OR FAILED; WHILE LOADING IT WAITS FOR THE PIPELINE
 boolean resumed = player.resume();                // false UNLESS PAUSED
@@ -535,7 +535,7 @@ boolean positional = player.spatial();            // POSITIONAL AUDIO IS AVAILAB
 
 // WHERE IT IS
 MediaPlayer.Status status = player.status();      // ALSO playing(), paused(), buffering(), ended(), error()...
-long time = player.time();                        // 0 BEFORE THE FIRST FRAME, THE DURATION ONCE ENDED
+long time = player.time();                        // 0 BEFORE THE FIRST FRAME, THE DURATION ONCE ENDED (0 BACKWARDS)
 long duration = player.duration();                // 0 WHEN UNKNOWN OR LIVE
 int buffered = player.buffered();                 // 0 TO 100: REAL PROGRESS WHILE A VIDEO LOADS OR BUFFERS; IMAGES AND CLOCKS REPORT 100 OR 0
 float fps = player.fps();                         // 0 UNTIL KNOWN
@@ -556,8 +556,8 @@ aceptó.
 
 Una textura DDS (BC1, BC3 o BC7) va a la GPU tal cual en OpenGL y Vulkan, si la GPU la sabe leer; en Vulkan,
 `VKContext.textureCompressionBC()` dice si la activaste en tu dispositivo. AWT y JavaFX no la muestran. Con Binaries
-instalado, las animaciones quedan así en la caché después de la primera vez, así que abren sin decodificar y ocupan por
-lo menos 4 veces menos VRAM.
+instalado, las animaciones y las imágenes grandes (desde 1024x1024) quedan así en la caché después de la primera vez,
+así que abren sin decodificar y ocupan por lo menos 4 veces menos VRAM.
 
 ```java
 final MediaPlayer.StatusListener playlist = new MediaPlayer.StatusListener() {
@@ -601,7 +601,8 @@ player.speed(-1.0f);                                         // SPEEDS FROM -4 U
   puesta antes de abrir la fuente se chequea al abrirla, y vuelve a 1 con una advertencia si no se puede.
 - El sonido también va para atrás. Java Sound no puede cambiar de velocidad, así que la rechaza.
 - `start()` arranca por el final. Al llegar al principio el reproductor queda en `ENDED`, o salta al final con
-  `repeat(true)`. Sin una duración conocida no hay final desde donde arrancar, así que `start()` se rechaza.
+  `repeat(true)`. Sin una duración conocida no hay final desde donde arrancar: un `ServerMediaPlayer` rechaza
+  `start()`, y los demás van para adelante a 1 con una advertencia.
 - Si a la máquina no le da, se descartan cuadros y el tiempo sigue.
 
 ## 3.2 PISTAS DE AUDIO E IDIOMAS
@@ -1174,3 +1175,4 @@ recorrer desde cualquier hilo, con cada código como mucho una vez:
 | `WARN_DEMUXER_REWOUND` | La fuente no pudo saltar, así que sigue desde su inicio. |
 | `WARN_DECODER_DAMAGED` | Se saltearon partes dañadas del contenido. |
 | `WARN_PLAYER_CLOCK` | Tu reloj falló, y el reproductor sigue desde su última respuesta. |
+| `WARN_PLAYER_REVERSE` | El contenido no puede ir para atrás, así que va para adelante a 1. |

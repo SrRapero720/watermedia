@@ -10,20 +10,11 @@ import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.codecs.common.PartFile;
 import org.watermedia.api.codecs.common.Registry;
 import org.watermedia.api.codecs.dds.DdsReader;
-import org.watermedia.api.codecs.encoders.FFEncoder;
-import org.watermedia.api.codecs.encoders.GifEncoder;
-import org.watermedia.api.codecs.encoders.PngEncoder;
 import org.watermedia.api.codecs.ffmpeg.FFAbort;
 import org.watermedia.api.codecs.ffmpeg.FFDemuxer;
 import org.watermedia.api.codecs.ffmpeg.FFMuxer;
 import org.watermedia.api.codecs.ffmpeg.FFSource;
 import org.watermedia.api.codecs.ffmpeg.FFTransmuxer;
-import org.watermedia.api.codecs.readers.GifReader;
-import org.watermedia.api.codecs.readers.JpegReader;
-import org.watermedia.api.codecs.readers.NetpbmReader;
-import org.watermedia.api.codecs.readers.PngReader;
-import org.watermedia.api.codecs.readers.WebPReader;
-import org.watermedia.api.codecs.svg.SvgReader;
 import org.watermedia.api.util.Colorimetry;
 import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.PixelFormat;
@@ -42,7 +33,6 @@ import org.watermedia.tools.IOTool;
 import org.watermedia.tools.ThreadTool;
 
 import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
@@ -67,64 +57,59 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.watermedia.WaterMedia.LOGGER;
 
 /**
- * Codec entry point: the house-made image and animation codecs, and the FFmpeg natives that process audio and video.
+ * Reads and writes images, videos and sound: the formats WaterMedia reads and writes by itself, the ones FFmpeg does and
+ * the ones mods add with {@code register}.
  *
- * <p>{@link #reader(ByteBuffer)} scans the buffer's leading bytes against the supported
- * format headers, identifies the format, advances the buffer position past the matched header,
- * and returns the matching {@link ImageReader}. Readers parse only the format body.
+ * <p>{@link #decode} gives every picture of an image at once and {@link #encode} writes them. {@link #demuxer} reads any
+ * source piece by piece, {@link #muxer} writes one, and {@link #transmuxer} changes a source of format. {@link #probe}
+ * and {@link #sniff} say what a source is without decoding it.
  *
- * <p><b>Experimental:</b> {@link #decode}, {@link #reader}, {@link #sniff} and {@link #encoder}, plus the readers,
- * encoders and filters they hand out, may change or break in any update, so mods should not use them yet. The status
- * queries {@link #ffmpegLoaded()}, {@link #ffmpegError()} and {@link #vulkanDecode()} are safe to call.
+ * <p>Nothing here needs a player or a graphics context. Videos and sound need FFmpeg: ask {@link #ffmpegLoaded()} first.
+ *
+ * <p>Times are milliseconds from the start of the source. Whatever is {@code Closeable} is closed by who opened it, and an
+ * {@link ImageData}, a {@link Frame} or a {@link Samples} needs no closing.
+ * <pre>{@code
+ * // IMAGE IN, PIXELS OUT, AND BACK TO A FILE
+ * Frame first = CodecsAPI.decode(bytes, PixelFormat.BGRA).frames().get(0);     // first.pixels() IS A ByteBuffer
+ * CodecsAPI.encode(Muldex.PNG, path, Frame.of(pixels, width, height, PixelFormat.BGRA));
+ *
+ * // WHAT IS INSIDE
+ * String codec = CodecsAPI.probe(bytes).video().codec();                       // video() IS NULL WITHOUT PICTURES
+ *
+ * // PICTURES OF A VIDEO, ONE BY ONE
+ * try (Demuxer demuxer = CodecsAPI.demuxer(path)) {
+ *     demuxer.seek(30_000);                                                    // THE NEXT PICTURE IS THE ONE OF THAT TIME
+ *     for (Frame frame; (frame = demuxer.frame()) != null;) draw(frame);
+ * }
+ *
+ * // SOUND OF ANYTHING, CONVERTED
+ * try (Demuxer demuxer = CodecsAPI.demuxer(stream)) {
+ *     demuxer.resample(Resampler.samples(SampleType.S16, 48_000, 2));
+ *     for (Samples block; (block = demuxer.samples()) != null;) play(block);   // block.pcm(), block.count() PER CHANNEL
+ * }
+ *
+ * // RECORD: THE FIRST CODEC AVAILABLE WINS
+ * try (Muxer muxer = CodecsAPI.muxer(Muldex.WEBM, path)) {
+ *     muxer.video(1280, 720, 60, Codec.AV1, Codec.VP9, Codec.VP8);
+ *     muxer.audio(48_000, 2, Codec.OPUS, Codec.VORBIS);
+ *     muxer.frame(Frame.of(pixels, 1280, 720, PixelFormat.BGRA));              // FRAME N SHOWS AT N / 60 SECONDS
+ *     muxer.samples(Samples.of(pcm, SampleType.S16, 48_000, 2));
+ * }
+ *
+ * // CHANGE THE FORMAT, ENCODING AGAIN ONLY WHAT IT CANNOT CARRY
+ * try (Transmuxer transmuxer = CodecsAPI.transmuxer(source, Muldex.MP4, target)) { transmuxer.run(); }
+ *
+ * // DEMUX AND DECODE APART, EACH ON ITS THREAD. WHO TAKES A PACKET CLOSES IT, AND THE DECODER CLOSES THE ONES IT GETS
+ * Decoder decoder = demuxer.decoder(demuxer.info().video());
+ * demuxer.select(decoder.track());
+ * for (Packet packet; (packet = demuxer.packet()) != null;) queue.put(packet); // READER
+ * decoder.packet(packet);                                                      // DECODER, AND null AT THE END FOR THE LAST PICTURES
+ * for (IFrame frame; (frame = decoder.frame()) != null;) show(frame);          // AFTER EACH packet(...)
+ * }</pre>
  */
 public final class CodecsAPI extends WaterMedia.Module {
     private static final Marker IT = MarkerManager.getMarker(CodecsAPI.class.getSimpleName());
 
-    // METADATA KEYS: VALUES ARE JDK TYPES ONLY, SO EVERY HOST CAN READ THEM
-    /** ICC colour profile, decompressed, as {@code byte[]}; published by PNG, JPEG and WebP. */
-    public static final String METAKEY_ICC_PROFILE = "icc_profile";
-    /** EXIF payload as {@code byte[]} starting at its TIFF header; published by PNG, JPEG and WebP. */
-    public static final String METAKEY_EXIF = "exif";
-    /** XMP packet as {@code byte[]}; published by PNG, JPEG and WebP. */
-    public static final String METAKEY_XMP = "xmp";
-    /** EXIF orientation already applied to the delivered pixels, as {@code Integer}; published by JPEG and WebP. */
-    public static final String METAKEY_ORIENTATION = "orientation";
-    /** Loop count exactly as the container declares it, as {@code Integer}; {@link LegacyImageData#repeat()} carries the normalized plays. */
-    public static final String METAKEY_LOOP_COUNT = "loop_count";
-
-    /** PNG tEXt entries as {@code Map<String, List<String>>}, keyword to values. */
-    public static final String PNG_METAKEY_TEXT = "png.text";
-    /** PNG zTXt entries as {@code Map<String, List<String>>}, keyword to values. */
-    public static final String PNG_METAKEY_COMPRESSED_TEXT = "png.compressed_text";
-    /** PNG iTXt entries as {@code Map<String, List<String>>}, keyword to values. */
-    public static final String PNG_METAKEY_INTERNATIONAL_TEXT = "png.international_text";
-    /** PNG gAMA as {@code Double}, the encoding gamma. */
-    public static final String PNG_METAKEY_GAMMA = "png.gamma";
-    /** PNG cHRM as {@code double[8]}: white point, red, green and blue x/y pairs. */
-    public static final String PNG_METAKEY_CHROMATICITIES = "png.chromaticities";
-    /** PNG sRGB rendering intent as {@code Integer}. */
-    public static final String PNG_METAKEY_SRGB = "png.srgb";
-    /** PNG sBIT as {@code int[]}, one entry per channel. */
-    public static final String PNG_METAKEY_SIGNIFICANT_BITS = "png.significant_bits";
-    /** PNG cICP as {@code int[4]}: colour primaries, transfer function, matrix coefficients, full-range flag. */
-    public static final String PNG_METAKEY_CICP = "png.cicp";
-    /** PNG mDCV as {@code double[10]}: red, green, blue and white x/y pairs, then maximum and minimum luminance. */
-    public static final String PNG_METAKEY_MASTERING_DISPLAY_COLOR_VOLUME = "png.mastering_display_color_volume";
-    /** PNG cLLI as {@code double[2]} in cd/m²: maximum content light level and maximum frame-average light level. */
-    public static final String PNG_METAKEY_CONTENT_LIGHT_LEVEL = "png.content_light_level";
-    /** PNG pHYs as {@code long[3]}: pixels per unit on x and y, then the unit specifier. */
-    public static final String PNG_METAKEY_PHYSICAL_PIXEL_DIMENSIONS = "png.physical_pixel_dimensions";
-    /** PNG hIST as {@code int[]}, one frequency per palette entry. */
-    public static final String PNG_METAKEY_HISTOGRAM = "png.histogram";
-    /** PNG sPLT entries as {@code Map<String, int[]>}, palette name to its entries flattened as R, G, B, A, frequency. */
-    public static final String PNG_METAKEY_SUGGESTED_PALETTES = "png.suggested_palettes";
-    /** PNG tIME as {@code LocalDateTime}. */
-    public static final String PNG_METAKEY_LAST_MODIFIED_TIME = "png.last_modified_time";
-    /** Unknown PNG ancillary chunks as {@code Map<String, List<byte[]>>}, chunk type to raw payloads. */
-    public static final String PNG_METAKEY_ANCILLARY_CHUNK = "png.ancillary_chunk";
-
-    /** GIF application extensions as {@code Map<String, List<byte[]>>}, identifier plus authentication code to payloads. */
-    public static final String GIF_METAKEY_APPLICATION_EXTENSION = "gif.application_extension";
 
     // SIGNATURES OF THE HOUSE-MADE FORMATS, WHICH OPEN WITHOUT FFMPEG
     private static final byte[] PNG_HEADER = { (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
@@ -219,122 +204,6 @@ public final class CodecsAPI extends WaterMedia.Module {
     /** Creates the codecs module; {@link WaterMedia#start} calls it once per process and a second call throws. */
     public CodecsAPI() {
         if (!LOADED.compareAndSet(false, true)) throw new IllegalStateException(DataTool.errCode(WaterMedia.ERR_CODECS_LOADED) + "Failed to load CodecsAPI, it is already loaded");
-    }
-
-    // PUBLIC API: READERS, ENCODERS AND SNIFFING
-    /**
-     * Opens an {@link ImageReader} for the given source. The buffer is left positioned after the
-     * consumed format header. The reader returns frames in its own {@link PixelFormat}: BGRA for
-     * every format except a grayscale JPEG, which returns GRAY. Use
-     * {@link #reader(ByteBuffer, PixelFormat)} to request a specific output layout.
-     *
-     * @throws UnsupportedFormatException if the leading bytes don't match any supported format
-     * @throws IOException                on malformed bitstream
-     * @throws IllegalArgumentException   when {@code source} is null
-     */
-    public static ImageReader reader(final ByteBuffer source) throws IOException {
-        return reader(source, null);
-    }
-
-    /**
-     * Opens an {@link ImageReader} for the given source that delivers frames in the specified
-     * {@link PixelFormat}: {@link PixelFormat#BGRA}, {@link PixelFormat#RGBA} or
-     * {@link PixelFormat#GRAY}, converted by the reader when it is not its own layout. When
-     * {@code requestedFormat} is {@code null} the reader delivers its own layout without converting.
-     * The source buffer is shared with the reader, not copied, so its contents must not change until
-     * the reader is closed; when the reader refuses the body the buffer position is left where it was.
-     *
-     * @throws UnsupportedFormatException if the leading bytes don't match any supported format
-     * @throws IOException                on malformed bitstream
-     * @throws IllegalArgumentException   when {@code source} is null or the matched reader is asked for another layout
-     */
-    public static ImageReader reader(final ByteBuffer source, final PixelFormat requestedFormat) throws IOException {
-        if (source == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_READER_NULL_SOURCE) + "Failed to open the image reader due to null source");
-        final int start = source.position();
-        try {
-            if (DataTool.startsWith(source, start, PNG_HEADER)) {
-                source.position(start + PNG_HEADER.length);
-                return new PngReader(source, requestedFormat);
-            }
-            if (DataTool.startsWith(source, start, JPEG_HEADER)) {
-                source.position(start + JPEG_HEADER.length);
-                return new JpegReader(source, requestedFormat);
-            }
-            if (DataTool.startsWith(source, start, GIF87_HEADER) || DataTool.startsWith(source, start, GIF89_HEADER)) {
-                source.position(start + GIF89_HEADER.length);
-                return new GifReader(source, requestedFormat);
-            }
-            if (DataTool.startsWith(source, start, RIFF_HEADER) && DataTool.startsWith(source, start + 8, WEBP_HEADER)) {
-                // THE RIFF SIZE BOUNDS THE FILE: BYTES BEYOND IT (TRAILING JUNK, A CONCATENATED FILE) ARE NOT CHUNKS
-                final long riffBytes = 8L + Integer.toUnsignedLong(Integer.reverseBytes(source.getInt(start + 4)));
-                final ByteBuffer webp = source.duplicate();
-                webp.limit((int) Math.min(source.limit(), start + riffBytes)).position(Math.min(webp.limit(), start + 12));
-                source.position(start + 12);
-                return new WebPReader(webp, requestedFormat);
-            }
-            if (source.limit() - start >= 2 && source.get(start) == 'P') {
-                final int version = source.get(start + 1) & 0xFF;
-                if (version >= '1' && version <= '7') {
-                    source.position(start + 2);
-                    return new NetpbmReader(source, version - '0', requestedFormat);
-                }
-            }
-            if (looksLikeSvg(probeText(source, start))) {
-                // SVG HAS NO FIXED HEADER: THE WHOLE DOCUMENT IS THE BODY, SO LEAVE THE POSITION AT start
-                source.position(start);
-                return new SvgReader(source, requestedFormat);
-            }
-        } catch (final IOException | RuntimeException refused) { // A READER THAT REFUSES ITS BODY LEAVES THE BUFFER UNTOUCHED
-            source.position(start);
-            throw refused;
-        }
-
-        source.position(start);
-        throw new UnsupportedFormatException(DataTool.errCode(WaterMedia.ERR_CODECS_READER_FORMAT) + "Failed to open the image reader due to unsupported image format at buffer position " + start);
-    }
-
-    /**
-     * Opens an {@link LegacyEncoder} that writes {@code container} into {@code file}, replacing it; FFmpeg containers
-     * encode into {@code <file>.part} and rename it over the target once finished.
-     *
-     * @param container the format to write
-     * @param file      the target file
-     * @param video     the video track, or null for an audio-only encode
-     * @param audio     the audio track, or null for none
-     * @throws IllegalArgumentException when a track does not fit the container or its codec refuses the track
-     * @throws IOException              when FFmpeg or the codec is unavailable, or the file cannot be written
-     */
-    public static LegacyEncoder encoder(final Container container, final Path file, final LegacyEncoder.Video video, final LegacyEncoder.Audio audio) throws IOException {
-        if (file == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_ENCODER_NULL_FILE) + "Failed to open the encoder due to null target file");
-        LegacyEncoder.check(container, video, audio);
-        return switch (container) {
-            case PNG -> new PngEncoder(new LazyFile(file), video);
-            case GIF -> new GifEncoder(new LazyFile(file), video);
-            default -> new FFEncoder(container, file, null, video, audio);
-        };
-    }
-
-    /**
-     * Opens an {@link LegacyEncoder} that writes {@code container} into {@code out}; once open, the encoder owns the
-     * stream and closes it, while a refused open leaves it with the caller. Audio and video containers encode into
-     * a private temporary file, since MP4 and Matroska patch their header once the last frame is in, and copy it
-     * to {@code out} on {@link LegacyEncoder#close()}.
-     *
-     * @param container the format to write
-     * @param out       the target stream
-     * @param video     the video track, or null for an audio-only encode
-     * @param audio     the audio track, or null for none
-     * @throws IllegalArgumentException when a track does not fit the container or its codec refuses the track
-     * @throws IOException              when FFmpeg or the codec is unavailable, or setup fails
-     */
-    public static LegacyEncoder encoder(final Container container, final OutputStream out, final LegacyEncoder.Video video, final LegacyEncoder.Audio audio) throws IOException {
-        if (out == null) throw new IllegalArgumentException(DataTool.errCode(WaterMedia.ERR_CODECS_ENCODER_NULL_OUT) + "Failed to open the encoder due to null output stream");
-        LegacyEncoder.check(container, video, audio);
-        return switch (container) {
-            case PNG -> new PngEncoder(out, video);
-            case GIF -> new GifEncoder(out, video);
-            default -> new FFEncoder(container, null, out, video, audio);
-        };
     }
 
     // PUBLIC API: READING
@@ -693,6 +562,7 @@ public final class CodecsAPI extends WaterMedia.Module {
      * Registers a codec by its classes, from any thread and even before WaterMedia starts; one of them may be null. A video or audio
      * name WaterMedia knows can get one too, used when FFmpeg is missing. FFmpeg's own
      * implementation of a name goes first in the formats it opens.
+     * <p>A codec is reached through the formats that carry its name, so one with files of its own needs its format registered too.
      *
      * @param name    codec name, ignoring case
      * @param kind    {@code IMAGE}, {@code VIDEO} or {@code AUDIO}
@@ -1096,23 +966,6 @@ public final class CodecsAPI extends WaterMedia.Module {
         }
     }
 
-    // OPENS THE FILE ON THE FIRST WRITE, SO AN ENCODER THAT REFUSES ITS TRACKS OR GETS NO FRAMES LEAVES IT UNTOUCHED
-    private static final class LazyFile extends OutputStream {
-        private final Path file;
-        private OutputStream out;
-
-        private LazyFile(final Path file) { this.file = file; }
-
-        @Override public void write(final int b) throws IOException { this.open().write(b); }
-        @Override public void write(final byte[] b, final int off, final int len) throws IOException { this.open().write(b, off, len); }
-        @Override public void flush() throws IOException { if (this.out != null) this.out.flush(); }
-        @Override public void close() throws IOException { if (this.out != null) this.out.close(); }
-
-        private OutputStream open() throws IOException {
-            if (this.out == null) this.out = new BufferedOutputStream(Files.newOutputStream(this.file));
-            return this.out;
-        }
-    }
 
     private static final class NativeLog extends LogCallback {
         private static final Marker FFMPEG = MarkerManager.getMarker("FFmpeg");

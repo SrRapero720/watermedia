@@ -38,12 +38,27 @@ public final class ToyFormat {
     public static final AtomicInteger OPEN = new AtomicInteger();
     /** What each picture takes to decode in milliseconds, for a decoder that cannot keep up. */
     public static volatile long decodeMs;
+    /** Seeks its demuxers were asked for. */
+    public static final AtomicInteger SEEKS = new AtomicInteger();
+    /** The pictures that have sound, and the bytes each packet carries besides its number. */
+    public static volatile int soundFrom = 0, soundUntil = Integer.MAX_VALUE, padding = 0;
+    /** Whether a drained decoder fails when it is asked for another picture, and whether pictures come without a time. */
+    public static volatile boolean drainFails, timeless;
     private static final String PICTURE = "WMTOYPICTURE";
     private static final String STILL = "WMTOYSTILL";
     private static final String SOUND = "WMTOYSOUND";
     private static boolean registered;
 
     private ToyFormat() {}
+
+    /** Puts every option back. */
+    public static void reset() {
+        decodeMs = 0L;
+        soundFrom = padding = 0;
+        soundUntil = Integer.MAX_VALUE;
+        drainFails = timeless = false;
+        SEEKS.set(0);
+    }
 
     /** Registers the formats once per JVM. */
     public static synchronized void register() {
@@ -96,9 +111,9 @@ public final class ToyFormat {
                 final int index = this.next / 2;
                 final boolean second = (this.next++ & 1) == 1;
                 final MediaInfo.Track track = second ? this.sound : index < this.frames ? this.picture : null;
-                if (track == null) continue;
+                if (track == null || second && (index < soundFrom || index >= soundUntil)) continue;
                 PACKETS.incrementAndGet();
-                return new Packet(track, ByteBuffer.allocate(4).putInt(0, index), (long) index * this.frameMs, this.frameMs, second || index % 10 == 0) {
+                return new Packet(track, ByteBuffer.allocate(4 + padding).putInt(0, index), (long) index * this.frameMs, this.frameMs, second || index % 10 == 0) {
                     private boolean closed;
 
                     @Override
@@ -113,6 +128,7 @@ public final class ToyFormat {
 
         @Override
         protected boolean move(final long timeMs) {
+            SEEKS.incrementAndGet();
             if (this.frames % 7 == 0) return false;
             this.next = (int) Math.min(this.frames, timeMs / this.frameMs) / 10 * 20;
             return true;
@@ -125,6 +141,7 @@ public final class ToyFormat {
     /** Gives a flat gray picture as bright as its number, in heap memory. */
     public static final class PictureDecoder extends Decoder {
         private Packet packet;
+        private boolean drained;
 
         /** Opens the decoder of a track. */
         public PictureDecoder(final MediaInfo.Track track) {
@@ -133,10 +150,18 @@ public final class ToyFormat {
         }
 
         @Override
-        public void packet(final Packet packet) { this.packet = packet; }
+        public void packet(final Packet packet) {
+            if (this.drained) {
+                if (packet != null) packet.close();
+                throw new IllegalStateException("drained");
+            }
+            this.drained = packet == null;
+            if (packet != null) this.packet = packet;
+        }
 
         @Override
         public IFrame frame() {
+            if (this.packet == null && this.drained && drainFails) throw new IllegalStateException("it cannot drain");
             if (this.packet == null) return null;
             if (decodeMs > 0L) {
                 try { Thread.sleep(decodeMs); }
@@ -147,7 +172,7 @@ public final class ToyFormat {
                 final ByteBuffer pixels = ByteBuffer.allocate(SIZE * SIZE * 4);
                 for (int i = 0; i < pixels.capacity(); i++) pixels.put(i, i % 4 == 3 ? (byte) 0xFF : (byte) packet.data().getInt(0));
                 final Frame frame = Frame.of(pixels, SIZE, SIZE, PixelFormat.BGRA);
-                return new Frame(frame.pixels(), SIZE, SIZE, frame.format(), 8, frame.color(), packet.timeMs(), packet.durationMs());
+                return new Frame(frame.pixels(), SIZE, SIZE, frame.format(), 8, frame.color(), timeless ? Frame.NO_TIME : packet.timeMs(), packet.durationMs());
             }
         }
 
@@ -155,6 +180,7 @@ public final class ToyFormat {
         public void flush() {
             if (this.packet != null) this.packet.close();
             this.packet = null;
+            this.drained = false;
         }
 
         @Override

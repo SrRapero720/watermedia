@@ -455,7 +455,7 @@ try {
 
 ```java
 // PLAY, PAUSE AND STOP
-boolean started = player.start();                 // PLAYS FROM THE BEGINNING; ALSO RESTARTS AN ENDED, STOPPED OR FAILED PLAYER
+boolean started = player.start();                 // PLAYS FROM THE BEGINNING (THE END BACKWARDS); ALSO RESTARTS AN ENDED, STOPPED OR FAILED PLAYER
 boolean startedPaused = player.startPaused();     // THE SAME, BUT LANDS PAUSED (SAFER THAN start() FOLLOWED BY pause())
 boolean paused = player.pause();                  // false WHEN ALREADY PAUSED, ENDED, STOPPED OR FAILED; WHILE LOADING IT WAITS FOR THE PIPELINE
 boolean resumed = player.resume();                // false UNLESS PAUSED
@@ -496,7 +496,7 @@ boolean positional = player.spatial();            // POSITIONAL AUDIO IS AVAILAB
 
 // WHERE IT IS
 MediaPlayer.Status status = player.status();      // ALSO playing(), paused(), buffering(), ended(), error()...
-long time = player.time();                        // 0 BEFORE THE FIRST FRAME, THE DURATION ONCE ENDED
+long time = player.time();                        // 0 BEFORE THE FIRST FRAME, THE DURATION ONCE ENDED (0 BACKWARDS)
 long duration = player.duration();                // 0 WHEN UNKNOWN OR LIVE
 int buffered = player.buffered();                 // 0 TO 100: REAL PROGRESS WHILE A VIDEO LOADS OR BUFFERS; IMAGES AND CLOCKS REPORT 100 OR 0
 float fps = player.fps();                         // 0 UNTIL KNOWN
@@ -516,7 +516,8 @@ player.release();                                 // IDEMPOTENT, LEAVES status()
 
 在 OpenGL 和 Vulkan 上，只要 GPU 能读取，DDS 纹理（BC1、BC3 或 BC7）就会原样送入 GPU；在 Vulkan 上，
 `VKContext.textureCompressionBC()` 说明你是否在设备上启用了它。AWT 和 JavaFX 不显示它。安装了 Binaries
-时，动画在第一次播放之后会以这种形式保存在缓存中，因此无需解码即可打开，占用的显存至少减少到四分之一。
+时，动画和大图片（从 1024x1024 起）在第一次播放之后会以这种形式保存在缓存中，因此无需解码即可打开，
+占用的显存至少减少到四分之一。
 
 ```java
 final MediaPlayer.StatusListener playlist = new MediaPlayer.StatusListener() {
@@ -559,8 +560,8 @@ player.speed(-1.0f);                                         // SPEEDS FROM -4 U
 - 媒体必须能够跳转（`canSeek()`），所以直播永远不能倒放。在媒体源打开之前设置的负速度会在打开时检查，如果不支持，
   就恢复为 1 并留下一条警告。
 - 声音也会倒放。Java Sound 无法改变速度，所以会拒绝。
-- `start()` 从结尾开始。到达开头时，播放器进入 `ENDED`，或者在 `repeat(true)` 时跳到结尾。时长未知时没有可以开始的结尾，
-  所以 `start()` 会被拒绝。
+- `start()` 从结尾开始。到达开头时，播放器进入 `ENDED`，或者在 `repeat(true)` 时跳到结尾。时长未知时没有可以开始的结尾：
+  `ServerMediaPlayer` 会拒绝 `start()`，其他播放器则以速度 1 正向播放并留下一条警告。
 - 当机器跟不上时，会丢弃一些帧，时间继续前进。
 
 ## 3.2 音轨与语言
@@ -1084,3 +1085,4 @@ for (Warning warning: muxer.warnings()) switch (warning.code()) {
 | `WARN_DEMUXER_REWOUND` | 媒体源无法跳转，所以从开头继续。 |
 | `WARN_DECODER_DAMAGED` | 媒体中损坏的部分被跳过。 |
 | `WARN_PLAYER_CLOCK` | 你的时钟出错了，播放器从它最后一次的返回值继续。 |
+| `WARN_PLAYER_REVERSE` | 媒体不能倒放，所以以速度 1 正向播放。 |

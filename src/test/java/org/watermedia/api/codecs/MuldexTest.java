@@ -3,12 +3,12 @@ package org.watermedia.api.codecs;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.watermedia.api.codecs.ffmpeg.FFCodecs;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -98,7 +98,9 @@ public class MuldexTest {
         @Test
         @DisplayName("VORBIS is read but never written")
         void vorbisReadOnly() {
-            for (final Muldex muldex: ALL) assertFalse(muldex.encoders().contains(Codec.VORBIS), muldex.name());
+            // ASKED TO THE ENCODERS OF FFMPEG ALONE: ANOTHER TEST REGISTERS AN ENCODER FOR IT, AND THE REGISTRY LIVES AS LONG AS THE JVM
+            assertEquals(0, FFCodecs.names(Codec.VORBIS).length);
+            for (final Muldex muldex: List.of(Muldex.MKV, Muldex.WEBM, Muldex.OGG)) assertTrue(muldex.codecs().contains(Codec.VORBIS), muldex.name());
         }
     }
 }

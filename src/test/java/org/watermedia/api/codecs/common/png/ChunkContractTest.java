@@ -322,7 +322,7 @@ public class ChunkContractTest {
             final ByteBuffer flipped = envelope(text);
             flipped.put(flipped.limit() - 1, (byte) (flipped.get(flipped.limit() - 1) ^ 0x01));
             assertTrue(PngChunk.read(flipped.duplicate()).corrupted(), "a flipped wire CRC is flagged corrupted");
-            // PngReader CHECKS THE CRC ONLY UNDER failOnCorruptedData, SO THE TYPED PARSER MUST NOT DECIDE IT
+            // PngDemuxer CHECKS THE CRC ONLY UNDER failOnCorruptedData, SO THE TYPED PARSER MUST NOT DECIDE IT
             assertEquals(text, TEXT.read(flipped));
         }
     }

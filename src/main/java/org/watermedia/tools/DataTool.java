@@ -290,7 +290,7 @@ public final class DataTool {
         dst.position(0).limit(ow * oh * bytesPerPixel);
     }
 
-    // PIXEL-PLANE AREA SCALING (TxMediaPlayer, DownscaleFilter)
+    // PIXEL-PLANE AREA SCALING (TxMediaPlayer)
     // WHETHER THE AREA SCALER UNDERSTANDS format: PACKED YUYV/UYVY (PIXEL PAIRS SHARE CHROMA) AND
     // COMPRESSED BCn (GPU-SIDE BLOCKS) CANNOT BE AVERAGED BYTE-WISE.
     public static boolean scalable(final PixelFormat format) {

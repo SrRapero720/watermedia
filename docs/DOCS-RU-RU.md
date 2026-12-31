@@ -501,7 +501,7 @@ _FFmpeg_, а `ServerMediaPlayer` представляет собой часы с
 
 ```java
 // PLAY, PAUSE AND STOP
-boolean started = player.start();                 // PLAYS FROM THE BEGINNING; ALSO RESTARTS AN ENDED, STOPPED OR FAILED PLAYER
+boolean started = player.start();                 // PLAYS FROM THE BEGINNING (THE END BACKWARDS); ALSO RESTARTS AN ENDED, STOPPED OR FAILED PLAYER
 boolean startedPaused = player.startPaused();     // THE SAME, BUT LANDS PAUSED (SAFER THAN start() FOLLOWED BY pause())
 boolean paused = player.pause();                  // false WHEN ALREADY PAUSED, ENDED, STOPPED OR FAILED; WHILE LOADING IT WAITS FOR THE PIPELINE
 boolean resumed = player.resume();                // false UNLESS PAUSED
@@ -542,7 +542,7 @@ boolean positional = player.spatial();            // POSITIONAL AUDIO IS AVAILAB
 
 // WHERE IT IS
 MediaPlayer.Status status = player.status();      // ALSO playing(), paused(), buffering(), ended(), error()...
-long time = player.time();                        // 0 BEFORE THE FIRST FRAME, THE DURATION ONCE ENDED
+long time = player.time();                        // 0 BEFORE THE FIRST FRAME, THE DURATION ONCE ENDED (0 BACKWARDS)
 long duration = player.duration();                // 0 WHEN UNKNOWN OR LIVE
 int buffered = player.buffered();                 // 0 TO 100: REAL PROGRESS WHILE A VIDEO LOADS OR BUFFERS; IMAGES AND CLOCKS REPORT 100 OR 0
 float fps = player.fps();                         // 0 UNTIL KNOWN
@@ -562,8 +562,8 @@ player.release();                                 // IDEMPOTENT, LEAVES status()
 
 Текстура DDS (BC1, BC3 или BC7) уходит в GPU как есть на OpenGL и Vulkan, если GPU умеет её читать; на Vulkan
 `VKContext.textureCompressionBC()` сообщает, включили ли вы её на своём устройстве. AWT и JavaFX её не показывают. С
-установленным Binaries анимации после первого раза хранятся в кэше именно так, поэтому открываются без декодирования и
-занимают минимум в 4 раза меньше VRAM.
+установленным Binaries анимации и большие изображения (от 1024x1024) после первого раза хранятся в кэше именно так,
+поэтому открываются без декодирования и занимают минимум в 4 раза меньше VRAM.
 
 ```java
 final MediaPlayer.StatusListener playlist = new MediaPlayer.StatusListener() {
@@ -608,7 +608,8 @@ player.speed(-1.0f);                                         // SPEEDS FROM -4 U
   заданная до открытия источника, проверяется при открытии и возвращается к 1 с предупреждением, если это невозможно.
 - Звук тоже идёт назад. Java Sound не умеет менять скорость, поэтому отказывает.
 - `start()` начинает с конца. Дойдя до начала, плеер переходит в `ENDED` или, с `repeat(true)`, прыгает в конец. Без
-  известной длительности нет конца, с которого можно начать, поэтому `start()` отклоняется.
+  известной длительности нет конца, с которого можно начать: `ServerMediaPlayer` отклоняет `start()`, а остальные плееры
+  идут вперёд со скоростью 1 и оставляют предупреждение.
 - Если машина не справляется, кадры отбрасываются, а время идёт дальше.
 
 ## 3.2 АУДИОДОРОЖКИ И ЯЗЫКИ
@@ -1188,3 +1189,4 @@ for (Warning warning: muxer.warnings()) switch (warning.code()) {
 | `WARN_DEMUXER_REWOUND` | Источник не смог перемотаться и продолжает с начала. |
 | `WARN_DECODER_DAMAGED` | Повреждённые части медиа пропущены. |
 | `WARN_PLAYER_CLOCK` | Ваши часы дали сбой, и плеер продолжает с их последнего ответа. |
+| `WARN_PLAYER_REVERSE` | Медиа не может идти назад, поэтому идёт вперёд со скоростью 1. |

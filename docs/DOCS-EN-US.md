@@ -481,7 +481,7 @@ All three players share the controls: they return `true` when the call took effe
 
 ```java
 // PLAY, PAUSE AND STOP
-boolean started = player.start();                 // PLAYS FROM THE BEGINNING; ALSO RESTARTS AN ENDED, STOPPED OR FAILED PLAYER
+boolean started = player.start();                 // PLAYS FROM THE BEGINNING (THE END BACKWARDS); ALSO RESTARTS AN ENDED, STOPPED OR FAILED PLAYER
 boolean startedPaused = player.startPaused();     // THE SAME, BUT LANDS PAUSED (SAFER THAN start() FOLLOWED BY pause())
 boolean paused = player.pause();                  // false WHEN ALREADY PAUSED, ENDED, STOPPED OR FAILED; WHILE LOADING IT WAITS FOR THE PIPELINE
 boolean resumed = player.resume();                // false UNLESS PAUSED
@@ -522,7 +522,7 @@ boolean positional = player.spatial();            // POSITIONAL AUDIO IS AVAILAB
 
 // WHERE IT IS
 MediaPlayer.Status status = player.status();      // ALSO playing(), paused(), buffering(), ended(), error()...
-long time = player.time();                        // 0 BEFORE THE FIRST FRAME, THE DURATION ONCE ENDED
+long time = player.time();                        // 0 BEFORE THE FIRST FRAME, THE DURATION ONCE ENDED (0 BACKWARDS)
 long duration = player.duration();                // 0 WHEN UNKNOWN OR LIVE
 int buffered = player.buffered();                 // 0 TO 100: REAL PROGRESS WHILE A VIDEO LOADS OR BUFFERS; IMAGES AND CLOCKS REPORT 100 OR 0
 float fps = player.fps();                         // 0 UNTIL KNOWN
@@ -542,8 +542,8 @@ Call `speed(...)` with the audio context current: the player only takes a rate t
 
 A DDS texture (BC1, BC3 or BC7) goes to the GPU as it is on OpenGL and Vulkan, when the GPU can read it; on Vulkan
 `VKContext.textureCompressionBC()` says whether you enabled it on your device. AWT and JavaFX don't show it. With
-Binaries installed, animations are kept in the cache that way after the first time, so they open without decoding and
-take at least 4 times less VRAM.
+Binaries installed, animations and large pictures (from 1024x1024) are kept in the cache that way after the first
+time, so they open without decoding and take at least 4 times less VRAM.
 
 ```java
 final MediaPlayer.StatusListener playlist = new MediaPlayer.StatusListener() {
@@ -587,7 +587,8 @@ player.speed(-1.0f);                                         // SPEEDS FROM -4 U
   is checked then, and goes back to 1 with a warning when it can't.
 - The sound plays backwards too. Java Sound can't change its speed, so it refuses.
 - `start()` begins at the end. At the beginning the player lands in `ENDED`, or jumps to the end with `repeat(true)`.
-  Without a known duration there's no end to start from, so `start()` is refused.
+  Without a known duration there's no end to start from: a `ServerMediaPlayer` refuses `start()`, and the others play
+  forward at 1 with a warning.
 - When the machine can't keep up, frames are dropped and the time goes on.
 
 ## 3.2 AUDIO TRACKS AND LANGUAGES
@@ -1142,3 +1143,4 @@ any thread, with each code at most once:
 | `WARN_DEMUXER_REWOUND` | The source couldn't seek, so it goes on from its start. |
 | `WARN_DECODER_DAMAGED` | Damaged parts of the media were skipped. |
 | `WARN_PLAYER_CLOCK` | Your clock failed, and the player goes on from its last answer. |
+| `WARN_PLAYER_REVERSE` | The media can't play backwards, so it plays forward at 1. |

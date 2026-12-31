@@ -1,7 +1,6 @@
 package org.watermedia.test.support;
 
 import org.watermedia.api.codecs.ImageData;
-import org.watermedia.api.codecs.LegacyImageData;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -44,13 +43,6 @@ public record PamImage(int width, int height, int depth, byte[] pixels) {
         return new PamImage(width, height, depth, pixels);
     }
 
-    // TODO: DIES WITH LegacyImageData
-    /** Returns one frame of a four-byte layout as little-endian ints, which reads BGRA as ARGB. */
-    public static int[] argb(final LegacyImageData image, final int frame) {
-        final int[] pixels = new int[image.width() * image.height()];
-        image.frames()[frame].duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(pixels);
-        return pixels;
-    }
 
     /** Returns one frame of a four-byte layout as little-endian ints, which reads BGRA as ARGB. */
     public static int[] argb(final ImageData image, final int frame) {

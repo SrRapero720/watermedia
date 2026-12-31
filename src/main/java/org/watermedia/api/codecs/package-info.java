@@ -1,10 +1,9 @@
 /**
- * Experimental public API package
- * <p>Try to avoid using any class contained here: most of the implementation is still experimental or internal, so
- * stay away until it gets a proper API behavior. Its API is {@link CodecsAPI} plus the decoder ({@link ImageReader})
- * and encoder ({@link LegacyEncoder}) it hands out; the readers, encoders and chunk structures behind them are internal.</p>
+ * CodecsAPI
+ * <p>Reads and writes images, videos and sound without a player or a graphics context. Start at {@link CodecsAPI}: decode or
+ * encode an image in one call, open a {@link Demuxer} to read any source piece by piece, record with a {@link Muxer} or
+ * change a source of format with a {@link Transmuxer}. A mod adds its own formats and codecs by registering them there.</p>
  *
- * <p>The breaking change schema doesn't apply to these classes: any update can break them without following the
- * version schema.</p>
+ * <p>The packages inside this one hold what each format does and are internal: use only the classes of this package.</p>
  */
 package org.watermedia.api.codecs;

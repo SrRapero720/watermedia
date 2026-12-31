@@ -231,8 +231,8 @@ while the game is closed is safe.
 - `codecs.ffmpeg.cacheMaxResponse`: the biggest video or music file it keeps, in MB (10 by default). Bigger files
   stream every time.
 - `player.watertx.cache` and `codecs.ffmpeg.cache`: set them to `false` to stop caching pictures or videos.
-- `player.watertx.cacheCodec`: how animations are kept for the GPU. `BC7` looks best, `BC3` saves faster at the same
-  size and `BC1` takes half the space, for animations without transparency.
+- `player.watertx.cacheCodec`: how animations and large pictures are kept for the GPU. `BC7` looks best, `BC3` saves
+  faster at the same size and `BC1` takes half the space, for images without transparency.
 - `player.watertx.texturesBudget`: video memory for smooth animations, in MB (32 by default). Set it to 0 when your
   GPU runs short on VRAM.
 
