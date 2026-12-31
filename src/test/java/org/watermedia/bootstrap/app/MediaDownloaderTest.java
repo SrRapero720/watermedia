@@ -348,10 +348,10 @@ public class MediaDownloaderTest {
             assertTrue(downloader.videoAllowed(null));
             assertTrue(downloader.ready());
 
-            downloader.container = new Muldex("MKV", "MPEG2VIDEO", Codec.H264, Codec.VORBIS, Codec.OPUS);
+            downloader.container = new Muldex("MKV", "MPEG2VIDEO", Codec.H264, "COOK", Codec.OPUS);
             assertFalse(downloader.videoAllowed("MPEG2VIDEO"), "the format carries it, nothing encodes it");
             assertTrue(downloader.videoAllowed(Codec.H264));
-            assertFalse(downloader.audioAllowed(Codec.VORBIS));
+            assertFalse(downloader.audioAllowed("COOK"));
             assertTrue(downloader.audioAllowed(Codec.OPUS));
 
             downloader.container = new Muldex("MP4", "MPEG1VIDEO", Codec.H264);

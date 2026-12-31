@@ -166,7 +166,8 @@ public class TxReverseTest {
             player.start();
             assertTrue(PlayerWait.awaitCondition(() -> player.playing() && player.time() < 1_500L && near(player, gfx, clock), TIMEOUT_MS), () -> number(player, gfx) + " at " + clock.timeMs() + " " + player.status());
             clock.move(150L);
-            assertTrue(PlayerWait.awaitCondition(() -> player.time() == 0L && number(player, gfx) == 0, TIMEOUT_MS), () -> "it waits at 0, on " + number(player, gfx));
+            // ON THE WAY THROUGH 0 THE ROUNDING OF BOTH CLOCKS STILL GOES BETWEEN 0 AND 1
+            assertTrue(PlayerWait.awaitCondition(() -> clock.timeMs() < 0L && player.time() == 0L && number(player, gfx) == 0, TIMEOUT_MS), () -> "it waits at 0, on " + number(player, gfx));
             for (int i = 0; i < 40; i++) {
                 assertEquals(0L, player.time(), "its time stands while the clock is before it");
                 Thread.sleep(OBSERVE_MS / 40L);

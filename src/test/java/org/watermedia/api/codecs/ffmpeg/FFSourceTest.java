@@ -254,13 +254,18 @@ public class FFSourceTest {
         @Test
         @DisplayName("Sources open and close by the hundred without keeping native memory")
         void leaksNothing() throws Exception {
-            final byte[] bytes = Fixtures.webm(64, 64, 10, 30);
+            // LONGER THAN A READER, WHICH ONLY COUNTS AS MEMORY OF THE PROCESS ONCE FILLED
+            final byte[] webm = Fixtures.webm(64, 64, 10, 30), bytes = Arrays.copyOf(webm, webm.length + 128 * 1_024);
             for (int i = 0; i < 50; i++) packets(FFSource.open(ByteBuffer.wrap(bytes), null));
-            final long before = Pointer.physicalBytes();
-            for (int i = 0; i < 400; i++) packets(FFSource.open(ByteBuffer.wrap(bytes), null));
-            final long grown = Pointer.physicalBytes() - before;
+            // THE PROCESS ALSO GROWS WITH THE JAVA HEAP, BUT ONLY A LEAK DOES IT EVERY ROUND
+            long grown = Long.MAX_VALUE;
+            for (int round = 0; round < 3 && grown >= 12L << 20; round++) {
+                final long before = Pointer.physicalBytes();
+                for (int i = 0; i < 400; i++) packets(FFSource.open(ByteBuffer.wrap(bytes), null));
+                grown = Math.min(grown, Pointer.physicalBytes() - before);
+            }
             // EACH KEPT READER ALONE WOULD LEAVE 64 KiB, 25 MiB IN ALL, AND ITS CONTEXT MORE
-            assertTrue(grown < 20L << 20, "400 sources grew the process by " + (grown >> 10) + " KiB");
+            assertTrue(grown < 12L << 20, "400 sources grew the process by " + (grown >> 10) + " KiB every round");
         }
 
         @Test
