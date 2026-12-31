@@ -11,10 +11,16 @@ import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.test.support.LocalHttp;
+import org.watermedia.test.support.Origin;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -37,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies {@link NetworkCache} against a loopback origin: index hits for bytes and files, the on-disk key and its split by
- * request headers, the refusal of unbounded (chunked or ICY) and truncated transfers, and an abandoned uncached read.
+ * request headers, the refusal of unbounded (chunked or ICY) and truncated transfers, an abandoned uncached read, and the first bytes of any server.
  */
 @DisplayName("NetworkCache")
 public class NetworkCacheTest {
@@ -294,6 +300,76 @@ public class NetworkCacheTest {
                 assertFalse(second.cached(), "other headers are another entry");
                 assertTrue(firstAgain.cached(), "the same headers hit their own entry");
                 assertEquals(2, hits.get(), "each header set reaches the origin once");
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("First bytes")
+    class Heads {
+        private static final int HEAD_BYTES = 7;
+        private static final String BODY = "RIFFxWAVEfmt";
+
+        // SENDS A RAW RESPONSE AND KEEPS THE CONNECTION OPEN UNTIL THE CLIENT LEAVES, WHICH IT TELLS
+        private static byte[] ask(final String response) throws Exception {
+            final CountDownLatch left = new CountDownLatch(1);
+            try (final ServerSocket server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+                final Thread origin = new Thread(() -> {
+                    try (final Socket socket = server.accept()) {
+                        final BufferedReader request = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.ISO_8859_1));
+                        for (String line; (line = request.readLine()) != null && !line.isEmpty();) if (line.startsWith("Range:")) assertEquals("Range: bytes=0-6", line);
+                        socket.getOutputStream().write(response.getBytes(StandardCharsets.ISO_8859_1));
+                        socket.getOutputStream().flush();
+                        while (request.read() >= 0) Thread.onSpinWait();
+                        left.countDown();
+                    } catch (final IOException reset) {
+                        left.countDown();
+                    }
+                }, "NetworkCacheTest-Origin");
+                origin.setDaemon(true);
+                origin.start();
+                final long before = System.nanoTime();
+                final byte[] head = NetworkCache.head(URI.create("http://" + server.getInetAddress().getHostAddress() + ":" + server.getLocalPort() + "/clip"), new HttpHeaders(), HEAD_BYTES);
+                final long tookMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - before);
+                assertTrue(tookMs < TIMEOUT_MS, "the rest of the body is not waited for, it took " + tookMs + " ms");
+                assertTrue(left.await(TIMEOUT_MS, TimeUnit.MILLISECONDS), "the connection is let go");
+                return head;
+            }
+        }
+
+        @Test
+        @DisplayName("They come as soon as they are there and the connection is let go, from an endless body, one without ranges and an error")
+        void anyServer() throws Exception {
+            final byte[] first = BODY.substring(0, HEAD_BYTES).getBytes(StandardCharsets.US_ASCII);
+            assertArrayEquals(first, ask("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nc\r\n" + BODY + "\r\n"), "endless and silent after its first chunk");
+            assertArrayEquals(first, ask("HTTP/1.1 200 OK\r\nContent-Length: 900000000\r\n\r\n" + BODY), "without ranges");
+            assertArrayEquals(first, ask("HTTP/1.1 200 OK\r\nicy-name: radio\r\nicy-metaint: 16000\r\n\r\n" + BODY), "a radio, without a length");
+            assertArrayEquals(first, ask("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-6/12\r\nContent-Length: 7\r\nConnection: close\r\n\r\n" + BODY.substring(0, HEAD_BYTES)), "with ranges");
+            assertEquals(0, ask("HTTP/1.1 404 Not Found\r\nContent-Length: 900000000\r\n\r\n" + BODY).length, "the page of an error has no signature");
+            // A SHOUTCAST ANSWER IS NO HTTP TO THE JDK, SO THE SOURCE GOES TO FFMPEG
+            assertThrows(IOException.class, () -> ask("ICY 200 OK\r\nicy-name: radio\r\n\r\n" + BODY));
+        }
+
+        @Test
+        @DisplayName("An interrupt ends the wait for a server that never answers at once")
+        void interrupted() throws Exception {
+            try (final Origin origin = Origin.of(new byte[64], "video/mp4")) {
+                origin.hold();
+                final IOException[] outcome = new IOException[1];
+                final boolean[] kept = new boolean[1];
+                final Thread caller = new Thread(() -> {
+                    try { NetworkCache.head(origin.uri(".mp4"), new HttpHeaders(), HEAD_BYTES); }
+                    catch (final IOException failure) { outcome[0] = failure; }
+                    kept[0] = Thread.currentThread().isInterrupted();
+                }, "NetworkCacheTest-Caller");
+                caller.start();
+                assertTrue(origin.awaitEntered(TIMEOUT_MS));
+                final long before = System.nanoTime();
+                caller.interrupt();
+                caller.join(TIMEOUT_MS);
+                assertTrue(!caller.isAlive() && TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - before) < LEAVE_MS, "the caller leaves at once");
+                assertInstanceOf(InterruptedIOException.class, outcome[0]);
+                assertTrue(kept[0], "and stays interrupted");
             }
         }
     }

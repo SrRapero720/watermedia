@@ -639,7 +639,7 @@ public final class MRL {
         // A KNOWN TYPE SAVES THE READ, UNLESS ONLY A REGISTERED FORMAT COULD GIVE IT A THUMBNAIL
         if (type != MediaType.UNKNOWN && (CodecsAPI.ffmpegLoaded() || !Registry.registered())) return new Sniffed(type, false);
         try (final InputStream in = req.inputStream()) {
-            final byte[] head = in.readNBytes(SNIFF_BYTES);
+            final byte[] head = in.readNBytes(type == MediaType.UNKNOWN ? SNIFF_BYTES : Registry.signature());
             registered = Thumbnails.registered(head);
             if (type == MediaType.UNKNOWN) type = CodecsAPI.sniff(ByteBuffer.wrap(head));
         } catch (final IOException e) {

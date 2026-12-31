@@ -104,6 +104,16 @@ final class NetworkCache {
         return hit != null ? hit : fetchShared(store, hex, hash, uri, headers, accept, maxBytes, false).body();
     }
 
+    /** Returns up to {@code bytes} from the start of an HTTP(S) body, none on an error status, and lets the connection go; an interrupt ends the wait at once. */
+    public static byte[] head(final URI uri, final HttpHeaders headers, final int bytes) throws IOException {
+        final Abort abort = new Abort();
+        return await(transfer(() -> abort.run(() -> {
+            try (final NetRequest request = new NetRequest(uri).headers(headers).header("Range", "bytes=0-" + (bytes - 1)).send(); final InputStream in = request.inputStream()) {
+                return request.statusCode() >= 400 ? new byte[0] : in.readNBytes(bytes);
+            }
+        })), abort);
+    }
+
     /** Returns the bytes WaterMedia made for {@code key}, renewing their use, or null when they expired or are gone. */
     public static CachedBytes made(final URI key) throws IOException {
         final Store store = active;

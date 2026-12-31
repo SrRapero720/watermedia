@@ -65,7 +65,6 @@ final class Thumbnails {
     private static final int REQUEST_TIMEOUT_MS = 5_000;
     private static final int MAX_WIDTH = 640;
     private static final int MAX_HEIGHT = 360;
-    private static final int HEAD_BYTES = 4_096;          // WHAT A REGISTERED FORMAT IS RECOGNIZED BY
     private static final int MEMORY_LIMIT = 64;           // PICTURES THAT MAY NOT TOUCH THE DISK, A FEW HUNDRED KB EACH
     private static final long DEFAULT_TTL_MS = TimeUnit.DAYS.toMillis(7);
     private static final long LIVE_TTL_MS = TimeUnit.MINUTES.toMillis(10);
@@ -279,16 +278,18 @@ final class Thumbnails {
     private static Head head(final URI media, final MRL.Source source) throws IOException {
         final boolean web = IOTool.web(media);
         if (!web && !(Registry.registered() && "file".equalsIgnoreCase(media.getScheme()))) return new Head(true, new byte[0]);
-        try (final NetRequest request = new NetRequest(media).headers(source.headers()).header("Range", "bytes=0-" + (HEAD_BYTES - 1))
+        // NO MORE THAN THE LONGEST SIGNATURE: A LIVE SOURCE MAY SEND LITTLE ELSE
+        final int signature = Registry.signature();
+        try (final NetRequest request = new NetRequest(media).headers(source.headers()).header("Range", "bytes=0-" + Math.max(0, signature - 1))
                 .connectTimeout(REQUEST_TIMEOUT_MS).readTimeout(REQUEST_TIMEOUT_MS).send()) {
             final String control = request.header("Cache-Control");
             final boolean storable = control == null || !control.toLowerCase(Locale.ROOT).contains("no-store");
-            if (!Registry.registered() || request.statusCode() >= 400) return new Head(storable, new byte[0]);
+            if (signature == 0 || request.statusCode() >= 400) return new Head(storable, new byte[0]);
             try (final InputStream in = request.inputStream()) {
                 // A SOCKET IGNORES THE INTERRUPT OF THE LIMIT, SO ONE THAT TRICKLES IS ASKED BETWEEN READS
-                final byte[] bytes = new byte[HEAD_BYTES];
+                final byte[] bytes = new byte[signature];
                 int length = 0;
-                for (int read; length < HEAD_BYTES && !Thread.currentThread().isInterrupted() && (read = in.read(bytes, length, HEAD_BYTES - length)) > 0;) length += read;
+                for (int read; length < signature && !Thread.currentThread().isInterrupted() && (read = in.read(bytes, length, signature - length)) > 0;) length += read;
                 return new Head(storable, Arrays.copyOf(bytes, length));
             }
         }

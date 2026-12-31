@@ -131,6 +131,17 @@ public final class Registry {
     // WHETHER ANY MOD REGISTERED A FORMAT, SO A PLAYER ONLY LOOKS AT THE FIRST BYTES OF ITS SOURCE WHEN ONE DID
     public static boolean registered() { return !FORMATS.isEmpty(); }
 
+    // HOW MANY BYTES OF A SOURCE TELL WHETHER A MOD REGISTERED ITS FORMAT, 0 WHILE NONE OF THEM OPENS ANY
+    public static int signature() {
+        int longest = 0;
+        boolean opens = false;
+        for (final Format format: FORMATS) {
+            opens |= format.demuxer() != null;
+            longest = Math.max(longest, format.magic().length);
+        }
+        return opens ? longest : 0;
+    }
+
     public static boolean house(final Muldex muldex) { return HOUSE_FORMATS.contains(muldex.name()); }
 
     public static boolean ffmpeg(final Muldex muldex) { return FFMPEG_FORMATS.contains(muldex.name()); }

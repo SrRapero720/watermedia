@@ -23,7 +23,6 @@ import org.watermedia.api.codecs.ffmpeg.FFSource;
 import org.watermedia.api.codecs.ffmpeg.FFTrack;
 import org.watermedia.api.util.HttpHeaders;
 import org.watermedia.api.util.MediaType;
-import org.watermedia.api.util.NetRequest;
 import org.watermedia.api.util.PixelFormat;
 import org.watermedia.api.util.SampleType;
 import org.watermedia.api.util.Track;
@@ -97,8 +96,6 @@ final class Pipeline {
     private static final int MAX_PATIENCE = 32;
     private static final long SOUND_PART_MS = 2_000L;
     private static final long SOUND_MARGIN_MS = 250L;
-
-    private static final int HEAD_BYTES = 64 * 1_024; // ENOUGH TO FIND THE SIGNATURE OF A REGISTERED FORMAT
 
     // LANGUAGES: THE ISO 639-2/B CODES CONTAINERS MAY CARRY, MAPPED TO THE 639-2/T ONES Locale REPORTS
     private static final Map<String, String> BIBLIOGRAPHIC = Map.ofEntries(
@@ -1197,39 +1194,35 @@ final class Pipeline {
             if (this.aborted) throw e;
             LOGGER.debug(IT, "Cache bypass for {}", uri, e);
         }
-        if (Registry.registered()) {
-            input.whole = this.registered(uri, cached);
-            if (input.whole != null) return CodecsAPI.demuxer(input.whole);
-        }
+        input.whole = this.registered(uri, cached);
+        if (input.whole != null) return CodecsAPI.demuxer(input.whole);
         if (this.aborted) throw new IOException(DataTool.errCode(WaterMedia.ERR_PIPELINE_ABORTED) + "Failed to open the media, it was aborted");
         this.reached = true;
         input.source = cached != null ? FFSource.open(cached, null, input.abort) : FFSource.open(uri, this.headers, input.abort);
         return new FFDemuxer(input.source);
     }
 
-    // THE BYTES OF A SOURCE WHOSE SIGNATURE A MOD REGISTERED, OR null FOR ANY OTHER, WHICH COSTS ONE SHORT REQUEST AND ONLY WHILE A MOD REGISTERED ONE
+    // THE BYTES OF A SOURCE WHOSE SIGNATURE A MOD REGISTERED, OR null FOR ANY OTHER. ASKING READS NO MORE THAN THE LONGEST SIGNATURE: AN ENDLESS OR SLOW
+    // SOURCE MAY SEND LITTLE ELSE. IT WAITS WHERE AN INTERRUPT CUTS IT, WHICH NO READ OF A SOCKET HERE WOULD NOTICE
     private ByteBuffer registered(final URI uri, final Path cached) throws IOException {
-        final String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        final Path file = cached != null ? cached : scheme.equals("file") ? Path.of(uri) : null;
-        if (file == null && !scheme.equals("http") && !scheme.equals("https")) return null;
+        final int signature = Registry.signature();
+        final boolean file = cached != null || "file".equalsIgnoreCase(uri.getScheme());
+        if (signature == 0 || !file && !IOTool.web(uri)) return null;
         final String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
         if (path.endsWith(".m3u8") || path.endsWith(".mpd")) return null;
-        final ByteBuffer head;
+        final byte[] head;
         try {
-            if (file != null) {
-                try (final InputStream in = Files.newInputStream(file)) { head = ByteBuffer.wrap(in.readNBytes(HEAD_BYTES)); }
-            } else {
-                try (final NetRequest request = new NetRequest(uri).headers(this.headers).header("Range", "bytes=0-" + (HEAD_BYTES - 1)).send(); final InputStream in = request.inputStream()) { head = ByteBuffer.wrap(in.readNBytes(HEAD_BYTES)); }
-            }
-        } catch (final IOException e) {
+            if (!file) head = NetworkCache.head(uri, this.headers, signature);
+            else try (final InputStream in = Files.newInputStream(cached != null ? cached : Path.of(uri))) { head = in.readNBytes(signature); }
+        } catch (final IOException | RuntimeException e) {
             if (this.aborted) throw e;
             LOGGER.debug(IT, "No signature read from {}, it goes to FFmpeg", uri, e);
             return null;
         }
-        final Registry.Format format = Registry.format(head, 0);
+        final Registry.Format format = Registry.format(ByteBuffer.wrap(head), 0);
         if (format == null || format.demuxer() == null) return null; // FFMPEG MAY READ WHAT A MOD ONLY WRITES
         final long limit = DataTool.megabytes(Math.max(1L, WaterMediaConfig.codecs.maxRegisteredSourceSize));
-        return ByteBuffer.wrap(NetworkCache.read(file != null ? file.toUri() : uri, this.headers, "*/*", limit, false).bytes());
+        return ByteBuffer.wrap(NetworkCache.read(cached != null ? cached.toUri() : uri, this.headers, "*/*", limit, false).bytes());
     }
 
     // STARTS A SOURCE THAT CANNOT SEEK OVER FROM ITS FIRST PACKET: FFMPEG OPENS ITS AGAIN, AND A REGISTERED ONE IS WHOLE IN MEMORY

@@ -7,6 +7,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.codecs.Codec;
@@ -23,6 +25,7 @@ import org.watermedia.test.support.LogCapture;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.Origin;
 import org.watermedia.test.support.PlayerWait;
+import org.watermedia.test.support.RegisteredFormats;
 
 import java.net.URI;
 import java.nio.file.Path;
@@ -111,14 +114,16 @@ public class FFLandingTest {
         }
     }
 
-    @Test
+    @ParameterizedTest(name = "{displayName}: a format registered {0}")
+    @ValueSource(booleans = { false, true })
     @DisplayName("A picture that stops coming while its separate sound track keeps plenty sends the player to BUFFERING, with the clock held")
-    void starvedPictureHoldsTheSound(@TempDir final Path directory) throws Exception {
+    void starvedPictureHoldsTheSound(final boolean registered, @TempDir final Path directory) throws Exception {
         // ABOUT HALF OF A 10 s VIDEO ON A CONNECTION THAT STAYS OPEN, AND ALL 10 s OF ITS SOUND IN A FILE
         final byte[] webm = Fixtures.webm(WIDTH, HEIGHT, 10 * FPS, FPS);
         final Path track = directory.resolve("track.wav");
         Fixtures.wav(track, RATE_HZ, 1, Fixtures.tone((short) 7_000, RATE_HZ * 10));
-        try (final Origin origin = Origin.endless(Arrays.copyOf(webm, webm.length / 2), "video/webm")) {
+        try (final RegisteredFormats formats = registered ? RegisteredFormats.toy() : RegisteredFormats.none();
+             final Origin origin = Origin.endless(Arrays.copyOf(webm, webm.length / 2), "video/webm")) {
             final URI main = origin.uri(".webm");
             final String host = "p" + main.getPort();
             final Platform platform = new Platform() {

@@ -35,6 +35,7 @@ import org.watermedia.test.support.LogCapture;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.Origin;
 import org.watermedia.test.support.PlayerWait;
+import org.watermedia.test.support.RegisteredFormats;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -348,10 +349,10 @@ public class ThumbnailsTest {
             exchange.getResponseHeaders().set("Content-Type", "video/webm");
             exchange.sendResponseHeaders(200, 0);
             try {
-                exchange.getResponseBody().write(media);
-                // THE HEAD THAT NAMES THE FORMAT COMES AT ONCE FOR THE MRL, AND THE REST TRICKLES
+                exchange.getResponseBody().write(media, 0, 64);
+                // THE SIGNATURE COMES AT ONCE, WHICH IS ALL THE MRL NEEDS OF A TYPE THE SERVER NAMED, AND THE REST TRICKLES
                 for (int i = 0; i < 1_000; i++) {
-                    exchange.getResponseBody().write(new byte[i == 0 ? 8_192 : 1]);
+                    exchange.getResponseBody().write(0);
                     exchange.getResponseBody().flush();
                     Thread.sleep(500L);
                 }
@@ -700,6 +701,12 @@ public class ThumbnailsTest {
                 final URI live = loaded(origin.uri(".ts")).source(0).thumbnail();
                 loaded(live);
                 this.lasts(live, TimeUnit.MINUTES.toMillis(10));
+            }
+            // ONE THAT SENT LITTLE MORE THAN ITS SIGNATURE, WHICH A REGISTERED FORMAT IS LOOKED FOR IN
+            final byte[] little = Fixtures.webm(16, 16, 60, FPS);
+            assertTrue(little.length < 4_096, "a short start of " + little.length + " bytes");
+            try (final RegisteredFormats formats = RegisteredFormats.toy(); final Origin origin = Origin.endless(little, "video/webm")) {
+                assertEquals(16, picture(loaded(origin.uri(".webm")).source(0).thumbnail()).width());
             }
         }
 

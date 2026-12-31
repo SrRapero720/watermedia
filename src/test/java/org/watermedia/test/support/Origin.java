@@ -8,7 +8,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Loopback origin serving one body under every path; {@link #hold()} keeps later requests in flight until {@link #release()}. */
+/** Loopback origin serving one body under every path; {@link #hold(int)} keeps later requests in flight until {@link #release()}. */
 public final class Origin implements AutoCloseable {
     private static final long HOLD_LIMIT_MS = 30_000L; // A HELD REQUEST NEVER OUTLIVES A FAILED TEST BY MORE
 
@@ -17,6 +17,7 @@ public final class Origin implements AutoCloseable {
     private final AtomicInteger requests = new AtomicInteger();
     private final LocalHttp http;
     private CountDownLatch gate = new CountDownLatch(0);     // GUARDED BY this
+    private int answered;                                    // GUARDED BY this, THE REQUESTS A hold(int) STILL LETS THROUGH
     private CountDownLatch entered = new CountDownLatch(1);  // GUARDED BY this
 
     private Origin(final byte[] body, final String type, final boolean endless) {
@@ -26,8 +27,9 @@ public final class Origin implements AutoCloseable {
             final CountDownLatch admission;
             final CountDownLatch arrival;
             synchronized (this) {
-                admission = this.gate;
-                arrival = this.entered;
+                final boolean through = this.answered-- > 0;
+                admission = through ? new CountDownLatch(0) : this.gate;
+                arrival = through ? new CountDownLatch(1) : this.entered;
             }
             arrival.countDown();
             try (exchange) {
@@ -57,7 +59,11 @@ public final class Origin implements AutoCloseable {
     public URI uri(final String extension) { return this.http.uri("/clip-" + System.nanoTime() + extension); }
 
     /** Parks every later request before its headers until {@link #release()}; {@link #awaitEntered} answers once the first arrives. */
-    public synchronized void hold() {
+    public void hold() { this.hold(0); }
+
+    /** Parks the requests after the next {@code answered} ones, as {@link #hold()} does. */
+    public synchronized void hold(final int answered) {
+        this.answered = answered;
         this.entered = new CountDownLatch(1);
         this.gate = new CountDownLatch(1);
     }

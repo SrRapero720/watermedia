@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.codecs.Codec;
@@ -23,6 +24,7 @@ import org.watermedia.test.support.LogCapture;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.Origin;
 import org.watermedia.test.support.PlayerWait;
+import org.watermedia.test.support.RegisteredFormats;
 
 import java.net.URI;
 import java.nio.ByteBuffer;
@@ -87,16 +89,17 @@ public class FFControlContractTest {
 
     // UTILITY
 
-    // HOLDS THE ORIGIN UNTIL A NEW PIPELINE THREAD BLOCKS WHERE blocked SAYS, THEN STOPS THE LOADING PLAYER THERE. ONLY A
-    // STOP INSIDE FFMPEG'S OPEN CUTS THAT OPEN SHORT ("Open aborted"); A STOP INSIDE THE CACHE WAIT NEVER REACHES THE OPEN
-    private static void stopWhileLoading(final boolean cached, final Predicate<StackTraceElement> blocked) throws Exception {
+    // HOLDS THE ORIGIN AFTER THE answered REQUESTS OF THE LOAD UNTIL A NEW PIPELINE THREAD BLOCKS WHERE blocked SAYS, THEN STOPS THE LOADING PLAYER THERE. ONLY A
+    // STOP INSIDE FFMPEG'S OPEN CUTS THAT OPEN SHORT ("Open aborted"); ONE INSIDE THE WAIT FOR THE CACHE OR FOR A SIGNATURE NEVER REACHES THE OPEN
+    private static void stopWhileLoading(final boolean cached, final boolean registered, final int answered, final boolean opens, final Predicate<StackTraceElement> blocked) throws Exception {
         WaterMediaConfig.codecs.ffmpeg.cache = cached;
-        try (final Origin origin = Origin.of(Fixtures.readAll(Fixtures.MP4_H264), "video/mp4")) {
+        try (final RegisteredFormats formats = registered ? RegisteredFormats.toy() : RegisteredFormats.none();
+             final Origin origin = Origin.of(Fixtures.readAll(Fixtures.MP4_H264), "video/mp4")) {
             final MRL mrl = resolve(origin.uri(".mp4"));
             final Set<Thread> baseline = Set.copyOf(Thread.getAllStackTraces().keySet());
             final FFMediaPlayer player = new FFMediaPlayer(mrl, 0, new HeadlessGFXEngine(false), null);
             try {
-                origin.hold();
+                origin.hold(answered);
                 assertTrue(player.start());
                 assertTrue(origin.awaitEntered(LOAD_TIMEOUT_MS), "the open must reach the held origin");
                 assertTrue(PlayerWait.awaitCondition(() -> pipeline(baseline).stream()
@@ -116,7 +119,7 @@ public class FFControlContractTest {
                             () -> "pipeline threads left behind: " + pipeline(baseline));
                     final boolean aborted = capture.events().stream().anyMatch(event -> event.getThreadName().startsWith("FFThread-")
                             && event.getMessage().getFormattedMessage().startsWith("Open aborted"));
-                    assertEquals(!cached, aborted, cached ? "the stopped load opened the source it abandoned" : "the stop must cut the open short");
+                    assertEquals(opens, aborted, !opens ? "the stopped load opened the source it abandoned" : "the stop must cut the open short");
                 }
             } finally {
                 origin.release();
@@ -258,23 +261,54 @@ public class FFControlContractTest {
     @DisplayName("Slow and unbounded HTTP origins")
     class Origins {
 
-        @Test
+        // WITH A FORMAT REGISTERED THE FIRST REQUEST OF A LOAD ONLY ASKS FOR A SIGNATURE, WHICH IS ANSWERED HERE SO FFMPEG GETS TO ITS OWN
+        @ParameterizedTest(name = "{displayName}: a format registered {0}")
+        @ValueSource(booleans = { false, true })
         @DisplayName("stop() while FFmpeg opens a held origin returns at once, cuts the open short and lands STOPPED without leaking threads")
-        void stopWhileFFmpegOpens() throws Exception {
-            stopWhileLoading(false, frame -> frame.getMethodName().equals("avformat_open_input"));
+        void stopWhileFFmpegOpens(final boolean registered) throws Exception {
+            stopWhileLoading(false, registered, registered ? 1 : 0, true, frame -> frame.getMethodName().equals("avformat_open_input"));
         }
 
         @Test
+        @DisplayName("stop() while a held origin is asked for the signature of a registered format lands STOPPED without opening the source in FFmpeg")
+        void stopWhileTheSignatureComes() throws Exception {
+            stopWhileLoading(false, true, 0, false, frame -> frame.getClassName().equals(NetworkCache.class.getName()) && frame.getMethodName().equals("head"));
+        }
+
+        @Test
+        @DisplayName("release() while a held origin is asked for the signature of a registered format returns at once")
+        void releaseWhileTheSignatureComes() throws Exception {
+            WaterMediaConfig.codecs.ffmpeg.cache = false;
+            try (final RegisteredFormats formats = RegisteredFormats.toy();
+                 final Origin origin = Origin.of(Fixtures.readAll(Fixtures.MP4_H264), "video/mp4")) {
+                final FFMediaPlayer player = new FFMediaPlayer(resolve(origin.uri(".mp4")), 0, new HeadlessGFXEngine(false), null);
+                try {
+                    origin.hold();
+                    assertTrue(player.start());
+                    assertTrue(origin.awaitEntered(LOAD_TIMEOUT_MS), "the load must reach the held origin");
+                } finally {
+                    final long before = System.nanoTime();
+                    player.release();
+                    final long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - before);
+                    assertTrue(elapsedMs < STOP_SETTLE_MS, "release() must not wait for the origin, it took " + elapsedMs + " ms");
+                }
+            }
+        }
+
+        @ParameterizedTest(name = "{displayName}: a format registered {0}")
+        @ValueSource(booleans = { false, true })
         @DisplayName("stop() while the network cache downloads a held origin lands STOPPED without opening the source in FFmpeg")
-        void stopWhileTheCacheDownloads() throws Exception {
-            stopWhileLoading(true, frame -> frame.getClassName().equals(NetworkCache.class.getName()));
+        void stopWhileTheCacheDownloads(final boolean registered) throws Exception {
+            stopWhileLoading(true, registered, 0, false, frame -> frame.getClassName().equals(NetworkCache.class.getName()) && frame.getMethodName().equals("readFile"));
         }
 
-        @Test
+        @ParameterizedTest(name = "{displayName}: a format registered {0}")
+        @ValueSource(booleans = { false, true })
         @DisplayName("An HTTP source without Content-Length plays while the network cache is on, streamed instead of cached")
-        void unboundedSourceBypassesTheCache() throws Exception {
+        void unboundedSourceBypassesTheCache(final boolean registered) throws Exception {
             WaterMediaConfig.codecs.ffmpeg.cache = true;
-            try (final Origin origin = Origin.endless(Fixtures.webm(96, 64, WEBM_FRAMES, 30), "video/webm")) {
+            try (final RegisteredFormats formats = registered ? RegisteredFormats.toy() : RegisteredFormats.none();
+                 final Origin origin = Origin.endless(Fixtures.webm(96, 64, WEBM_FRAMES, 30), "video/webm")) {
                 final MRL mrl = resolve(origin.uri(".webm"));
                 final int probes = origin.requests();
                 final HeadlessGFXEngine gfx = new HeadlessGFXEngine(false);
@@ -285,7 +319,7 @@ public class FFControlContractTest {
                     assertTrue(PlayerWait.awaitCondition(() -> gfx.uploadCount() > 0, PLAY_OBSERVE_MS),
                             () -> "no frame reached the engine, status " + player.status());
                     assertNull(player.exception(), "the streamed source plays without a failure");
-                    assertTrue(origin.requests() - probes >= 2, "the cache must ask first and FFmpeg then stream the source itself");
+                    assertTrue(origin.requests() - probes >= (registered ? 3 : 2), "the cache must ask first, a signature is read while a format is registered and FFmpeg then streams the source itself");
                 } finally {
                     player.release();
                 }

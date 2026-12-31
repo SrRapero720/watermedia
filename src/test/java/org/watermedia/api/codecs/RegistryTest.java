@@ -3,7 +3,9 @@ package org.watermedia.api.codecs;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.watermedia.api.codecs.common.Registry;
 import org.watermedia.api.util.MediaType;
+import org.watermedia.test.support.RegisteredFormats;
 
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
@@ -40,6 +42,23 @@ public class RegistryTest {
             assertEquals(MediaType.VIDEO, Codec.kind("h264"));
             assertEquals(MediaType.AUDIO, Codec.kind("Opus"));
             assertNull(Codec.kind("PRUEBA_NOBODY"));
+        }
+    }
+
+    @Nested
+    @DisplayName("Signatures")
+    class Signatures {
+
+        @Test
+        @DisplayName("A source is asked for as much as the longest signature, and for nothing while no format opens any")
+        void longest() {
+            try (final RegisteredFormats formats = RegisteredFormats.none()) {
+                assertEquals(0, Registry.signature());
+                CodecsAPI.register(new Muldex("PRUEBAREG_WRITTEN", Codec.VP8), MediaType.VIDEO, magic("PrBaWritten"), null, GoodMuxer.class);
+                assertEquals(0, Registry.signature(), "one that is only written opens nothing");
+                CodecsAPI.register(new Muldex("PRUEBAREG_SHORT", Codec.VP8), MediaType.VIDEO, magic("PrBaS"), GoodDemuxer.class, null);
+                assertEquals(11, Registry.signature());
+            }
         }
     }
 
