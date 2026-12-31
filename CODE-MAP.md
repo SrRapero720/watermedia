@@ -1,4 +1,5 @@
 <!-- CODE-MAP V3 (Experimental) -->
+<!-- FOR OWNER'S AI AGENTS: CODE-MAP is deprecated and not longer used in other projects, this file is intended for contributors and AI contributors -->
 # PROJECT METADATA
 Brand Project name is WATERMeDIA: Multimedia API, short name is WaterMedia and the id/slug is watermedia.
 Multimedia API, uses own made decoders writen in JAVA and FFMPEG as Video Backend.
@@ -23,17 +24,18 @@ backports: a later update is a new port from the branches of the PRs in `A:\dev\
   master, see NOTEPAD).
 - `ffmpeg-headers.patch`: ours, never proposed. It has to stay between the other two, as the recipe applies them.
 
+# FFMPEG BACKLOG
+
 # EXPERIMENTAL
-- CodecsAPI
 - BCn Encoding and Cache
   
 # NOTES
 I have to write the codecs for the next formats/containers:
 - Their specs are in `docs/specs/` (retrieved 2026-12-08, each entry names its files). `CodecsAPI.sniff` answers IMAGE
-  for every format below and none decodes through `CodecsAPI.reader`. Grouped by estimated size:
-- Encoders missing for formats that already have a reader: JPEG (`jpeg-itu-t81.pdf`, `jpeg-jfif-1.02.pdf`), WebP
+  for every format below and none decodes through `CodecsAPI.decode` (a DDS gives its blocks). Grouped by estimated size:
+- Encoders missing for formats that already have a decoder: JPEG (`jpeg-itu-t81.pdf`, `jpeg-jfif-1.02.pdf`), WebP
   (`webp-rfc9649.txt`, `vp8-rfc6386.txt`) and Netpbm (`netpbm-*.html`).
-- Gaps inside the readers stay in §6.2. For the JPEG ones: `jpeg-itu-t81.pdf` (lossless, arithmetic, hierarchical,
+- Gaps inside the decoders stay in §6.2. For the JPEG ones: `jpeg-itu-t81.pdf` (lossless, arithmetic, hierarchical,
   12-bit) and `jpeg-adobe-5116-dct-filters.pdf` (CMYK).
 - Not recognized by `sniff` today, for the owner to pick: TGA (`tga-2.0.txt`), ANI, MNG, JPEG XR, PCX.
 - ⚠ `docs/specs/` holds third-party documents and some (ITU, Adobe, the JPEG XL draft) are not ours to redistribute. The
@@ -47,7 +49,7 @@ I have to write the codecs for the next formats/containers:
   - Considered in future updates (maybe even vibecoded by the lack of popularity):
     - PSD: the flattened composite, raw or PackBits. `psd-file-formats.html`. | This is popular but the layering is complex
     - BMP: DIB headers (core, info, V4, V5), RLE4, RLE8, bitfields. `bmp-*.md`.
-    - DDS: `BcReader` hands out the BC1, BC3 and BC7 ones of DX10 arrays. Missing: BC2, BC4, BC5, BC6H and legacy headers. `dds-*.md`,`bc*.md`, `khronos-data-format-1.3.pdf`.
+    - DDS: `CodecsAPI.decode` hands out the BC1, BC3 and BC7 ones of DX10 arrays. Missing: BC2, BC4, BC5, BC6H and legacy headers. `dds-*.md`,`bc*.md`, `khronos-data-format-1.3.pdf`.
       - Doens't require decoding (for obvious reasons) but requires to be contemplated on the API as a "direct ram to gpu" format
     - KTX 1 and 2: container of GPU textures (BCn, ETC2, ASTC), KTX 2 adds BasisLZ, Zstandard and zlib supercompression. `ktx-1.0.html`, `ktx-2.0.html`, `khronos-data-format-1.3.pdf`.
     - AVIF: AV1 intra frames in ISOBMFF. `avif.html`, `av1-isobmff.html`, `av1-bitstream.pdf`.
@@ -74,7 +76,7 @@ Quick notes, pending tasks and reminders of the owner and the agents. The owner 
   stream mixing codings switches per frame. Checked on an RTX 5060 with a minimal MSVC build of 9.0.3: unpatched,
   progressive frames gave 0 of 5 and a mixed stream 3 of 5, patched all decode. The bundled natives carry it
   since Binaries 958998b (2026-12-23, FFmpeg Rebuild run 51308724498). Pending: the upstream PR.
-  `FFDecoder.initVideo` still routes around it (§6.4).
+  `FFDecoder.start` still routes around it (§6.4).
 - FFmpeg stays on 9.0.3 (owner 2026-11-28: 9.1 lacks the fix of watermedia#280). The 9.1 port waits unpushed as
   `git am` patches of the presets fork in `A:\dev\cpp\ffmpeg-9.1-recipe`: they go into `binaries/ffmpeg` by hand.
 - The 3.0.5 bump waits for the `CodecsAPI` rework (owner 2026-12-25). It stays staged in both repositories.
@@ -120,11 +122,12 @@ Where to look (task → section → entry point):
 |---|---|---|
 | Start the library or add a lifecycle module | §5 | `WaterMedia.start`, `X extends WaterMedia.Module` |
 | Add or read a setting | §14, §5 | `WaterMediaConfig` nested classes (`@Spec.Field`) |
-| Decode an image or animation | §6.1 | `CodecsAPI.decode` / `CodecsAPI.reader` + `ImageReader.next()` |
+| Decode an image or animation | §6.1 | `CodecsAPI.decode`, or `CodecsAPI.demuxer` + `Demuxer.frame()` one by one |
 | Classify unknown bytes or a MIME type | §6.1, §11 | `CodecsAPI.sniff`, `MediaType.of` / `ofExtension` |
-| Write PNG/APNG/GIF or an FFmpeg container | §6.5 | `CodecsAPI.encoder` + `Encoder.Video` / `Encoder.Audio` |
-| Add an image format or a chunk type | §6.2, §6.3 | `ImageReader` subclass + `CodecsAPI.reader` dispatch, `common/png` records |
-| Copy or re-encode a media into a file | §6.5, §12.1 | `FFTranscoder.probe` + `new FFTranscoder(Job, listener).run()`, the app's `MediaDownloader` |
+| Write PNG/APNG/GIF/DDS or an FFmpeg container | §6.5 | `CodecsAPI.encode`, or `CodecsAPI.muxer` + `Muxer.video` / `audio` / `frame` / `samples` |
+| Add an image format or a chunk type | §6.2, §6.3 | `XDemuxer` + `XDecoder` in `api/codecs/<format>`, `Registry` and `CodecsAPI.house`, `common/png` records |
+| Add a format or codec from a mod | §6.1 | `CodecsAPI.register` |
+| Copy or re-encode a media into a file | §6.5, §12.1 | `CodecsAPI.probe` + `CodecsAPI.transmuxer(...).run()`, the app's `MediaDownloader` |
 | Open media and play it | §7.2, §7.1 | `PlayerAPI.mrl` → poll `MRL.status()` → `PlayerAPI.player` → `MediaPlayer` controls |
 | Give a player a GPU or audio sink | §8 | `PlayerAPI.glEngine` / `vkEngine` / `alEngine`, the host implements `VKContext` |
 | Synchronize players across hosts | §7.4 | `PlayerAPI.serverPlayer()`, `MediaPlayer.PlayerState.toBytes`, `MediaPlayer.sync` |
@@ -289,32 +292,35 @@ Only what this codebase adds to the generic code pattern.
 | Root files | `CODE-MAP.md`, `CHANGELOG.md`, `TODO.md`, `PENDING.md` (gitignored), `WATER.md` (`water://` spec), `README.md`, `LICENSE.md` (DPS NC v1.0.1), `jitpack.yml` (JDK 25, custom `install`) |
 
 Package map (`src/main/java/org/watermedia`):
-- `api/codecs`: `CodecsAPI`, `ImageReader`, `ImageData`, `ImageMetadata`, `Encoder`, `Container`, `VideoCodec`,
-  `AudioCodec`, `BcReader`, `ReaderFilter`, `DownscaleFilter`, `CodecException`, `UnsupportedFormatException`.
-  - `common/`: `Canvas`, `Limits`, `Lookahead`, `Tiff`, `Xmp`, `dds/DdsHeader`, `png/*` (25 chunk records, `PngChunk`,
-    `IChunk`, `ColorType`, `Zlib`), `gif/*` (4 block records, `IChunk`).
-  - `readers/`: `PngReader`, `GifReader`, `JpegReader`, `WebPReader`, `NetpbmReader`, `svg/*` (`SvgReader`,
-    `SvgParser`, `SvgDocument`, `SvgNode`, `SvgPaint`, `SvgColor`, `SvgRasterizer`, `RenderState`, `Path`,
-    `PathParser`, `Affine`), `webp/AlphaDecoder`, `webp/lossless/*` (`VP8LosslessDecoder`, `HuffmanDecoder`,
-    `HuffmanTable`, `BitReader`, `ColorCache`, `ColorTransform`, `LZ77`, `Predictor`), `webp/lossy/*`
-    (`VP8LossyDecoder`, `VP8BoolDecoder`, `VP8Tables`).
-  - `decoders/`: `FFDecoder`, `FrameQueue`, `PacketQueue`, `Placebo`. `encoders/`: `AnimationEncoder`, `PngEncoder`,
-    `GifEncoder`, `FFEncoder`, `FFTranscoder`.
-- `api/player`: `PlayerAPI`, `MediaPlayer`, `FFMediaPlayer`, `TxMediaPlayer`, `ServerMediaPlayer`, `MRL`,
-  `MasterClock`, `NetworkCache`, `GFXEngine`, `GLEngine`, `VKEngine`, `VKContext`, `HeadlessGFXEngine`, `SWEngine`,
-  `AWTEngine`, `JFXEngine`, `SFXEngine`, `ALEngine`, `JSEngine`, `Colorimetry`, `WhitelistException`,
-  `BlacklistException`.
+- `api/codecs`: `CodecsAPI`, `Demuxer`, `Decoder`, `Encoder`, `Muxer`, `Transmuxer` (package-private `FrameTransmuxer`
+  and `NativeTransmuxer`), `Resampler`, `Codec`, `Muldex`, `Encoding`, `IFrame`, `Frame`, `VirtualFrame`, `Samples`,
+  `Packet`, `ImageData`, `MediaInfo`, `MediaMetadata`, `CodecException`, `UnsupportedFormatException`. ⚠ Every package
+  below is internal, public classes included.
+  - `common/`: `Registry`, `CanvasDecoder`, `Canvas`, `Limits`, `Lookahead`, `PartFile`, `Tiff`, `Xmp`, `png/*` (25 chunk
+    records, `PngChunk`, `IChunk`, `ColorType`, `Zlib`), `gif/*` (4 block records, `IChunk`).
+  - One package per format: `png/` and `gif/` (`X{Demuxer, Decoder, Encoder, Muxer}`), `jpeg/` and `netpbm/`
+    (`X{Demuxer, Decoder}`), `svg/*` (`SvgDemuxer`, `SvgDecoder`, `SvgParser`, `SvgDocument`, `SvgNode`, `SvgPaint`,
+    `SvgColor`, `SvgRasterizer`, `RenderState`, `Path`, `PathParser`, `Affine`), `webp/*` (`WebpDemuxer`,
+    `WebpDecoder`, `AlphaDecoder`), `webp/lossless/*` (`VP8LosslessDecoder`, `HuffmanDecoder`, `HuffmanTable`,
+    `BitReader`, `ColorCache`, `ColorTransform`, `LZ77`, `Predictor`), `webp/lossy/*` (`VP8LossyDecoder`,
+    `VP8BoolDecoder`, `VP8Tables`), `dds/` (`DdsReader`, `DdsHeader`, `DdsMuxer`, `BcEncoder`, `Ispc`).
+  - `ffmpeg/`: `FFSource`, `FFAbort`, `FFProbe`, `FFDemuxer`, `FFTrack`, `FFPacket`, `FFDecoder`, `FFFrame`, `VkFrame`,
+    `VkPool`, `Placebo`, `FFResampler`, `FFCodecs`, `FFEncoder`, `FFMuxer`, `FFTransmuxer`.
+- `api/player`: `PlayerAPI`, `MediaPlayer`, `FFMediaPlayer`, `TxMediaPlayer`, `ServerMediaPlayer`, `MRL`, `Thumbnails`,
+  `Pipeline`, `PacketQueue`, `FrameQueue`, `FramePool`, `MasterClock`, `DefaultClock`, `SimpleClock`, `PlaybackClock`,
+  `NetworkCache`, `TextureCache`, `GFXEngine`, `GLEngine`, `VKEngine`, `VKContext`, `HeadlessGFXEngine`, `SWEngine`,
+  `AWTEngine`, `JFXEngine`, `SFXEngine`, `ALEngine`, `JSEngine`, `WhitelistException`, `BlacklistException`.
 - `api/platform`: `PlatformAPI`, `Platform`, `PlatformResult`, `PlatformException`, `MatureContentException`,
   `internal/WaterPlatform`, `web/*` (21 handlers + `WebRequests`).
 - `api/network`: `NetworkAPI`, `NetworkServer`. `api/util`: `NetRequest`, `HttpHeaders`, `MediaType`, `MediaQuality`,
-  `PixelFormat`, `SampleType`, `Metadata`, `Track`, `MathUtil`, `MathEases`.
+  `PixelFormat`, `SampleType`, `Colorimetry`, `Metadata`, `Track`, `Warning`, `FloatSupplier`, `MathUtil`, `MathEases`.
 - `bootstrap`: `AppBootstrap`, `DefensiveCheck`, `ForgeBootstrap`, `NeoBootstrap`, `FabricBootstrap`.
   - `app`: `WaterMediaApp`, `AppContext`, `AppConfig`, `AppEnvironment`, `Assets`, `WinFrame`, `ScreenManager`,
     `MediaSession`, `MediaCatalog`, `MediaDownloader`, `LogUploader`, `SystemInfo`, `CacheCleaner`, `ClickSound`.
   - `app/render`: `RenderSystem`, `RenderEngine`, `RenderBackend`, `opengl/OpenGLRenderBackend`,
     `vulkan/VulkanRenderBackend`. `app/element` (34 widgets and containers), `app/ui` (`AppTheme`, `Gravity`,
     `Spacing`, `PixelIcon`, `TextRenderer`), `app/screen` (17 screens and shell parts) (§12).
-- `tools`: `DataTool`, `FFTool`, `IOTool`, `JSONTool`, `M3UTool`, `ThreadTool`.
+- `tools`: `DataTool`, `FFTool`, `IOTool`, `JSONTool`, `M3UTool`, `ThreadTool`, `Warnings`.
 - `natives` (§11): `ispc/ISPC`, `ffmpeg/{avcodec, avfilter, avformat, avutil, swresample, swscale, global, presets}`.
 - `binaries/src/main/java/org/watermedia/binaries`: `WaterMediaBinaries`, `NativeArchive`, `FFmpegBinaries`,
   `ISPCBinaries`, `ExecutableBinary`, `YtDlpBinary`, `BotGuardBinary`, `bootstrap/{Forge,Neo,Fabric}Bootstrap` (§5).
@@ -448,7 +454,7 @@ runs only by `workflow_dispatch` (input `platform`: all or one of the six) and r
   libwebp, FreeType, HarfBuzz and zimg are out, as the PNG, APNG, GIF, JPEG, WebP and Netpbm components WaterMedia
   replaces and the libvpx, OpenH264 and Opus decoders the native ones shadow. `random_seed.c` loses its OpenSSL fallback,
   so libcrypto lives only in libavformat. ⚠ The `png` and `mjpeg` decoders stay: video streams, cover art
-  (`FFDecoder.videoCover`) and the decoders that select mjpeg (tiff, jpegls, mjpegb, thp...).
+  (`MediaInfo.Track.cover()`) and the decoders that select mjpeg (tiff, jpegls, mjpegb, thp...).
 - Windows ARM64 (bytedeco PR 1827, clang of MSYS2 CLANGARM64): no NVENC, NVDEC, AMF or QSV, the rest as on the others,
   Vulkan, libplacebo and Kvazaar included. First built and verified on a real
   ARM64 Windows on 2026-12-27 (`FFmpeg Rebuild` run 52070357979).
@@ -492,7 +498,8 @@ runs only by `workflow_dispatch` (input `platform`: all or one of the six) and r
   after `SetupJava.ps1` and the Linux media runtime packages) and job `native`, a matrix (linux x64/arm64, windows,
   x64/arm64, macOS x64/arm64, plus a Java 17 "compatibility" leg on Windows with `java_compat_version`) that runs
   `gradle test -Prequire_natives=true` with explicit `--tests` filters:
-  - Native legs: `org.watermedia.api.player.FF*Test`, `api.codecs.decoders.*`, `api.codecs.encoders.*`,
+  - Native legs: `org.watermedia.api.player.FF*Test`, `api.player.Pipeline*Test`, `api.player.ColorimetryTest`,
+    `api.player.StatusDeliveryTest`, `api.codecs.ffmpeg.*`, `api.codecs.dds.*`, `api.codecs.CodecsWriteTest`,
     `api.codecs.FFmpegLogRoutingTest`.
   - Compatibility leg: `org.watermedia.Bootstrap*Test`, `api.network.*`, `api.player.AWTEngineTest`,
     `SFXEngineTest`, `SpatialAudioTest`, `api.util.NetRequestTest`, `api.codecs.FFmpegLogRoutingTest`.
@@ -502,8 +509,6 @@ runs only by `workflow_dispatch` (input `platform`: all or one of the six) and r
     libva-drm2 libdrm2` on both, §6.1). ALSA, PulseAudio and xcb left with libavdevice, and OpenAL only tries its null
     driver (`ALSOFT_DRIVERS`).
   - ⚠ Renaming, moving or deleting a test class means updating these filters.
-  - ⚠ No filter reaches the FFmpeg cases of `ColorimetryTest` (`Tags`) and `StatusDeliveryTest` (`LockFreeRelease`):
-    only the `build` job runs them, where natives are optional and a failed load skips them.
   - Both jobs set `ALSOFT_DRIVERS=null`, so OpenAL opens its null device and the `OpenALContext` cases run. A failed
     leg keeps its `hs_err_pid*.log` and test results as artifact `native-failure-<platform>`.
 - `build-release.yml` (tags), one job per step over a single build: `build` (fails unless the tag is `version`, keeps
@@ -714,27 +719,31 @@ runs only by `workflow_dispatch` (input `platform`: all or one of the six) and r
 
 ## 6. Codecs API (`api/codecs`)
 
-⚠ Experimental (owner 2026-11-01): `CodecsAPI.decode`, `reader`, `sniff`, `encoder` and the readers, encoders and
-filters they hand out are documented as "don't use in mods yet" (class Javadoc, README, docs, changelog). The status
-queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players use the codecs internally.
+Public API: the classes of `api/codecs` itself, no longer experimental (BCn encoding still is). Images work without
+FFmpeg, videos and sound need `CodecsAPI.ffmpegLoaded()`. Players use the same classes. The parts: a source is a
+`Demuxer`, its packets go to a `Decoder`, an `Encoder` makes packets and a `Muxer` writes them. A `Muldex` names the
+format, a `Codec` the coding.
 
 ### 6.1 Surface
 - `CodecsAPI` (module with a static API):
-  - `reader(ByteBuffer[, PixelFormat])`: dispatch by magic bytes at `position()` in order PNG, JPEG, GIF, WebP
-    (limit clamped to the RIFF size), Netpbm `P1`..`P7`, SVG, else `UnsupportedFormatException`. The reader shares
-    the buffer (`slice()`, no copy): keep its bytes unchanged until `close()`. The requested layout is null, `BGRA`,
-    `RGBA` or `GRAY`.
-  - `decode(byte[]|ByteBuffer|InputStream[, PixelFormat])` → `ImageData` (streams are read up to
-    `ImageReader.MAX_DECODED_BYTES`).
-  - `encoder(Container, Path|OutputStream, Encoder.Video, Encoder.Audio)`: `Encoder.check`, then PNG → `PngEncoder`,
-    GIF → `GifEncoder` (a `Path` opens lazily, so a refused encode never creates the file), others → `FFEncoder`.
-  - `sniff(InputStream)` (consumes ≤ `PROBE_SIZE=4096` bytes) / `sniff(ByteBuffer)` (pure) → `MediaType` from magic
-    numbers. ⚠ Many image formats sniff as IMAGE without a reader (BMP, TIFF, PSD, JP2, JXL, ICO, DDS, QOI, EXR,
-    HEIF/AVIF...).
+  - Sources are `byte[]`, `ByteBuffer` (from its position, which stays), `InputStream` or `Path`. A stream is
+    closed by the call (or by its demuxer), except in `sniff`, which puts it back (⚠ it must support `mark`).
+  - `demuxer([Muldex,] source)`: `house(...)` picks by magic bytes in order PNG, JPEG, GIF, WebP, DDS, Netpbm `P1`..`P7`,
+    SVG, then the registered formats, and anything else goes to `FFDemuxer`. ⚠ A buffer is shared, not copied: keep its
+    bytes unchanged until `close()`. House-made and registered formats read their file whole into memory (≤ 512 MiB).
+  - `decode(source[, PixelFormat])` → `ImageData`, images only, in `BGRA`, `RGBA` or `GRAY` (null = their own layout).
+    `MAX_IMAGE_BYTES = 512 MiB` bounds all the frames together. ⚠ Empirical (real fixtures need 261 MiB): never lower
+    it without running the GIF suite.
+  - ⚠ A DDS only goes through `decode` and `probe` (`DdsReader`): it gives its blocks for the GPU, refuses a layout, and
+    `demuxer` refuses it. BC1/BC3/BC7 DX10 arrays with an optional `WMTC` footer of delays.
+  - `probe(source)` → `MediaInfo` without decoding. `sniff(source)` → `MediaType` from the first `PROBE_SIZE=4096` bytes.
+    ⚠ Many image formats sniff as IMAGE without a decoder here (BMP, TIFF, PSD, JP2, JXL, ICO, QOI, EXR, HEIF/AVIF...).
+  - `muxer`, `encode`, `transmuxer`: §6.5.
+  - `register(codec, kind, decoder, encoder)` and `register(Muldex, type, magic, demuxer, muxer)`, for mods, from any
+    thread and before `WaterMedia.start`. Classes must be public and concrete with the public constructor the Javadoc
+    names, and no name is taken twice (`Registry` below).
   - `ffmpegLoaded()`, `ffmpegError()`, `vulkanDecode()` (FFmpeg lists a `vulkan` hwdevice and
     `FFTool.vulkanBindings()` answers).
-  - Metadata keys: `METAKEY_ICC_PROFILE/EXIF/XMP/ORIENTATION/LOOP_COUNT`, 15 `PNG_METAKEY_*`,
-    `GIF_METAKEY_APPLICATION_EXTENSION` (values are JDK types only).
   - `start(...)`: nothing on a server, WARN without the Binaries class and without `codecs.ffmpeg.customPath`, else
     `startFFmpeg(installed)` (null without Binaries): honours `codecs.ffmpeg.disable`, sets the preload path from
     `customFolder`, links the libva of a Linux system (below), loads the six `FFMPEG_LIBRARIES` (avfilter included),
@@ -781,7 +790,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   - Unpatched natives (no `header_origin`, `tls_verify`/`ca_file` on http, `protocol_opts` on hls/dash): `startTLS`
     requires their `tls` protocol to verify by default (`ERR_FFTOOL_TLS_PATCHES` otherwise), nested HLS/DASH
     connections use the build's own store (_Schannel_ ignores `ca_file` and trusts the Windows store) and
-    `FFDecoder.inputOptions` refuses credential headers (§6.4). `VKEngine.importPicture` trusts the pool export query
+    `FFSource.options` refuses credential headers (§6.4). `VKEngine.importPicture` trusts the pool export query
     only when `FFTool.bundled()`.
 - Foreign JavaCPP: the jar merges `org.bytedeco.javacpp` without relocation, and Fabric loads every mod in one classloader,
   so the JavaCPP of a mod that bundles one can win those classes for the whole game (_Flashback_: 1.5.10, with FFmpeg
@@ -804,96 +813,110 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
     while the callback swaps and from the shutdown hook `FFmpeg-Log-Quiet` on, so no decoder thread enters a dying VM.
   - ⚠ An earlier routing crashed JVMs on macOS ARM and Linux: never change it without `FFmpegLogRoutingTest` green
     on every platform of the CI native matrix.
-- `ImageReader` (abstract, `Closeable`): `MAX_DECODED_BYTES = 512 MiB` (aggregate `readAll()` budget, stream read
-  cap, BC texture cap). ⚠ Empirical (real fixtures need 261 MiB): never lower it without running the GIF suite.
-  - Subclass contract: abstract `width()`, `height()`, `scan()`, `decodedFormat()`, `hasMore()` and `decode()` (a
-    reader-owned reused direct buffer at position 0), optional `rewind()` and `dispose()` (⚠ idempotent).
-  - Public: `name()`, `frameWidth()/Height()` (after filters), `pixelFormat()`, `scan()`, `repeat()`, `frameCount()`,
-    `duration()`, `delays()`, `averageFps()`, `variableFrameRate()`, `delay()`, `metadata()`, `addFilter`,
-    `hasNext()`, `next()` (decode → requested layout → filters), `readAll()` (detached copies, budget check),
-    `reset()` (false if the reader cannot rewind), `close()` (idempotent, the only cross-thread method).
-  - `copyTo(dst, since)` copies the latest frame into `dst` and returns the serial to pass next time. When `dst`
-    holds one of the last `HISTORY=16` frames it writes only the rectangles the reader reported through the
-    protected `changed(x, y, w, h)`. It writes the whole frame otherwise, and also with a filter attached, when a
-    frame in between reported none or more than `MAX_CHANGES=4`, or when the row copies would cost as much.
-  - ⚠ `next()` buffers are reused and read-only for the caller: copy before the next call and never write into
-    them (animated readers only rewrite the rows the next frame changes).
-  - A `next()` that raced `close()` throws `IllegalStateException` (`ERR_IMAGEREADER_CLOSED_DECODING` or
-    `_CLOSED_LOCATING`).
-- `ImageData(frames, format, width, height, delays, duration, repeat)` record: one tightly packed plane per frame,
-  `REPEAT_FOREVER=0`, `duration(boolean repeatAware)`, nested `Scan(frameCount, delays, duration, repeat)`.
-- `ImageMetadata`: normalized fields (`title`, `description`, `authors`, `copyright`, `comments`, `creationTime`,
-  `software`, `source`, trimmed and stripped of control and bidi characters) + the raw `values()` map. `frozen()`
-  snapshot, `EMPTY`.
-- `Encoder` (abstract): records `Video(codec, width, height, format, fps, quality, repeat)` (fps 1..1000, quality
-  0..100, raw formats only) and `Audio(codec, sampleRate, channels, type, bitrate)` (4 k..384 k Hz, 1..8 channels).
-  Final `video(ByteBuffer, long ptsUs)` (exact `frameBytes()`, strictly increasing pts), `audio(ByteBuffer)` (whole
-  sample frames), `close()` (throws if nothing was encoded). Hooks `frame`, `samples`, `finish`.
-- `Container` enum (video / audio codecs): `PNG{PNG}`, `GIF{GIF}`, decode-only `WEBP`, `JPEG`, `NETPBM`, `SVG`,
-  `MP4{H264,HEVC,AV1,VP9 / AAC,OPUS,MP3,FLAC}`, `MOV{H264,HEVC,PRORES / AAC,PCM}`, `MKV{H264,HEVC,AV1,VP8,VP9,PRORES
-  / AAC,OPUS,MP3,FLAC,PCM}`, `WEBM{VP8,VP9,AV1 / OPUS}`, `OGG{- / OPUS,FLAC}`, `MP3{- / MP3}`, `M4A{- / AAC}`.
-- `ReaderFilter.compute(Frame)`: never rewrite `src`, return `src` or a fresh buffer. `DownscaleFilter`: area average
-  via `DataTool.scaleArea`, never enlarges. Only caller: `TxMediaPlayer`.
-- `BcReader(ByteBuffer)` + `common/dds/DdsHeader`: BC1/BC3/BC7 DX10 DDS texture arrays with an optional `WMTC` delay
-  footer. ⚠ Not wired into `CodecsAPI.reader` and no engine accepts BC formats (`TODO.md`).
-- Helpers (`common/`):
+- `Demuxer` (public abstract, one calling thread, `close()` from any): `info()` (readable after `close()`), then either
+  `packet()` for your own decoders or `frame()`/`samples()`, never both (ISE). `select(tracks)` and `resample(...)` go
+  before the first read, by default the main video and audio. `decoder(track)` outlives it and is yours to close.
+  - `seek(ms)`: false when the source cannot. Pictures and sound resume exactly there, packets at the keyframe before.
+  - `frame()` gives a new buffer, `frame(ByteBuffer)` writes into yours and `frame(Frame old)` reuses an old one: when it
+    is one of the last `RECENT=16` it gave, only what changed since is written. ⚠ The caller must not have written on it.
+  - Subclass hooks: `read` (⚠ null only at the real end, and its track is the very object of `info()`), `move`, `open`,
+    `selected`, `interrupt`, `free`. What does not stop the read goes to `warnings()`.
+- `Decoder` (public abstract, one track, one thread): `packet` (⚠ it closes the packet, null drains), then
+  `frame()`/`samples()` until null, `flush()` after a seek. A damaged packet of an image throws `CodecException`, one of a
+  video only costs what it held.
+- `CanvasDecoder` (`common`, base of the house-made picture decoders): `compose()` paints the next picture on one reused
+  direct buffer, `shown(...)` states its time and `changed(x, y, w, h)` the rectangles that differ.
+  - `advance()`, then `frame(...)`/`peek()`/`copy(dst, since)`: `copy` writes only the reported rectangles when `dst`
+    holds one of the last `HISTORY=16` pictures (`serial()`). It writes all of it otherwise, and also when a picture in
+    between reported none or more than `MAX_CHANGES=4`, or when the row copies would cost as much.
+  - ⚠ `peek()` is the canvas itself, valid until the next `advance()` and never written by the caller.
+  - `wants()`: whether another packet lets it decode ahead. ↪ Feed while it holds, before `advance()`.
+- Carriers: `IFrame` (`width`, `height`, `format`, `bits`, `color`, `timeMs`, `durationMs`, `download()`), in RAM a `Frame`
+  (`NO_TIME`, `Frame.of`), outside it a `VirtualFrame` (⚠ close it, it holds pool memory). `Samples` (interleaved pcm,
+  `count()` per channel), `Packet` (`data()` valid until `close()`), `MediaInfo` (`video()` is never a cover, a public
+  class `Track`). `ImageData(frames, width, height, format, durationMs, repeat)`, `REPEAT_FOREVER=0`. It, `Frame` and
+  `Samples` need no closing.
+- `MediaMetadata`: normalized fields (`title`, `description`, `authors`, `copyright`, `comments`, `creationTime`,
+  `software`, `source`, `album`, `genre`, `language`, `rotation`, texts trimmed and stripped of control and bidi
+  characters) + the raw `values()` map. `frozen()` snapshot, `EMPTY`.
+  - Its keys: `METAKEY_ICC_PROFILE/EXIF/XMP/ORIENTATION/LOOP_COUNT/SPHERICAL/STEREO`, 15 `PNG_METAKEY_*`,
+    `GIF_METAKEY_APPLICATION_EXTENSION` (⚠ values are JDK types only).
+- `Muldex` (a final class, equal by name, so mods add theirs): `codecs()` in order of preference, `decoders()` and
+  `encoders()` = the ones this install can. `PNG{PNG}`, `GIF{GIF}`, `DDS{BC1,BC3,BC7}`, read-only `WEBP{VP8L,VP8}`,
+  `JPEG`, `NETPBM`, `SVG`, and through FFmpeg `MP4{H264,HEVC,AV1,VP9,AAC,OPUS,MP3,FLAC}`, `MOV{H264,HEVC,PRORES,AAC,PCM}`,
+  `MKV{H264,HEVC,AV1,VP8,VP9,PRORES,AAC,OPUS,VORBIS,MP3,FLAC,PCM}`, `WEBM{AV1,VP9,VP8,OPUS,VORBIS}`,
+  `OGG{OPUS,VORBIS,FLAC}`, `MP3{MP3}`, `M4A{AAC}`.
+- `Resampler`: `frames(format[, width, height])` or `samples(type, rate, channels)`, given to `Demuxer.resample` (which
+  closes it) or used alone. Packed 8-bit pictures in RAM convert without FFmpeg (`DataTool.scaleArea`), the rest needs
+  `FFResampler` (§6.4).
+- Helpers (`common/`, `PartFile` in §6.5):
+  - `Registry`: what implements each codec and format (house-made, FFmpeg, registered). `own(...)` = opens without FFmpeg,
+    `decodes`/`encodes(muldex, codec)`, `demuxer`, `muxer`, `decoder`, `encoder`. ⚠ A house-made format never reaches
+    FFmpeg, so images work without it. A mod may bring a codec FFmpeg knows: it is the fallback for when FFmpeg lacks it.
   - `Limits`: `MAX_DIM=16_384`, `MAX_PIXELS=1<<26`, `fits(w,h)`, `MAX_FRAMES=4_096` frames per pass, `delay(ms)`
     (the browser floor `≤10 ms → 100 ms` of every multi-frame animation).
-  - `Canvas`: ARGB `int[]` compositing for animated readers (`fill`, `save`/`restore` of a clipped rectangle,
+  - `Canvas`: ARGB `int[]` compositing for animated decoders (`fill`, `save`/`restore` of a clipped rectangle,
     `write(...)` hands off only the clipped rectangle as little-endian BGRA).
   - `Lookahead<J, R>(depth, Work)`: frames decoded ahead on one static pool of `ThreadTool.baseThreads()` daemon
     threads `Codec-Lookahead-N`, lent only while idle (a job never queues for a thread). `depth(frameBytes) =
     min(MAX_DEPTH=4, threads, AHEAD_BYTES=64 MiB / frameBytes)`. `wants()`, `offer(job)`, `take()` (frame order),
     `pending()`, `clear()`, `close()`. ⚠ A `Work` touches only its job (source slice + scratch): locating,
-    budgets, caps, composition and `changed(...)` stay on the reader thread in frame order.
+    budgets, caps, composition and `changed(...)` stay on the decoder's thread in frame order.
   - `Tiff.orientation(byte[])`, `Xmp.read(metadata, bytes)`.
 - Exceptions: `CodecException extends IOException` (sealed, malformed or over budget) permits
   `UnsupportedFormatException` (valid but unsupported). Hostile input ends as `CodecException` or decodes harmlessly
   (§15 "Hardening").
 
-### 6.2 Readers (`api/codecs/readers`, all `public final ... extends ImageReader`, one caller thread)
-- Animated readers (GIF, APNG, animated WebP) decode frames ahead through `Lookahead`: a locator on the reader thread
-  walks the stream in order and offers one job per frame, `decode()` takes them in order and composes. Delays go
-  through `Limits.delay`, a pass holds at most `Limits.MAX_FRAMES`, and the canvas is allocated on the first frame
-  with data.
+### 6.2 House-made image formats (`api/codecs/<format>`, an `XDemuxer` and an `XDecoder extends CanvasDecoder` each)
+- The demuxer reads the header, the metadata and the frame count in its constructor, then gives one packet per frame
+  without decoding a pixel. The decoder does the pixels, and also takes a whole file as one packet (a cover, a foreign
+  container), of which the PNG one shows only the first picture.
+  - A refused frame travels in its packet with its error, so the decoder throws it after the frames before it. A broken
+    chunk or block walk ends the pass.
+  - `move(ms)` always goes back to the first frame, each one depends on those before it. The base drops up to the target.
+- Animated decoders (GIF, APNG, animated WebP) decode the packets fed ahead through `Lookahead` and compose them in
+  order. Delays go through `Limits.delay`, a pass holds at most `Limits.MAX_FRAMES`, and the canvas is allocated on the
+  first frame with data. An animation of one frame is a still image.
   ↪ Hand off the rectangle the previous disposal changed and the frame rectangle separately (one `Canvas.write`
-  each, never their bounding box). The first frame of a pass and the first after `rewind()` write the whole canvas.
-- `decodedFormat()` is BGRA for PNG, GIF, Netpbm and WebP. JPEG yields GRAY for one-component images unless BGRA is
-  requested, and SVG yields RGBA when RGBA is requested.
-- `PngReader` (PNG 3rd edition + APNG): depths 1..16, every colour type, Adam7, gamma from `gAMA`/`sRGB`/`cICP`,
+  each, never their bounding box). The first frame of a pass writes the whole canvas.
+- Every decoder gives BGRA, except a one-component JPEG, which gives GRAY. Other layouts go through `Resampler`.
+- PNG (3rd edition + APNG): depths 1..16, every colour type, Adam7, gamma from `gAMA`/`sRGB`/`cICP`,
   optional bKGD flatten (`codecs.png.useBKGDChunk`), APNG dispose and blend modes.
   - Refusals: a CRC mismatch when `codecs.png.failOnCorruptedData`, a frame whose rows cannot inflate from its data
-    (`ERR_PNGREADER_FRAME_CORRUPTED`, before any allocation), more data than the frame needs, a misplaced critical
+    (`ERR_PNGDEMUXER_FRAME_CORRUPTED`, before any allocation), more data than the frame needs, a misplaced critical
     chunk. An unknown critical chunk → `UnsupportedFormatException`. Malformed ancillary chunks are skipped.
   - Caps, each charged before its work: `MAX_ANCILLARY_CHUNKS=64`, `MAX_ANCILLARY_BYTES=4 MiB`,
     `MAX_TEXT_ENTRIES=256`, `MAX_TEXT_BYTES=4 MiB`, only the first iCCP.
   - Metadata: ancillary chunks map to `PNG_METAKEY_*` keys (unknown ones under `PNG_METAKEY_ANCILLARY_CHUNK`),
     while iCCP, eXIf and the XMP iTXt go to the shared `METAKEY_ICC_PROFILE`, `METAKEY_EXIF` and `METAKEY_XMP`.
-  - ⚠ `fcTL`/`fdAT` sequence numbers are not enforced. The default image of an animated stream is skipped. A frame
-    that fails drops the frames located behind it and ends the pass.
-- `GifReader` (GIF87a/89a): NETSCAPE/ANIMEXTS loop → repeat `n+1` (0 = forever), comments and application
+  - ⚠ `fcTL`/`fdAT` sequence numbers are not enforced. The default image of an animated stream is skipped. After a
+    frame that fails to decode, `PngDecoder` drops what it is fed until `flush()`.
+- GIF (87a/89a): NETSCAPE/ANIMEXTS loop → repeat `n+1` (0 = forever), comments and application
   extensions → metadata (`MAX_METADATA_RECORDS=1_024`, `MAX_METADATA_BYTES=8 MiB`). LZW minimum code size 2..8. A
   stream that ends early paints only what it decoded, like browsers. Every error is a `CodecException`.
-  - ⚠ Per-pass decode budget: LZW indices ≤ `MAX_PIXELS + 2 × frames × canvas` (`ERR_GIFREADER_DECODE_BUDGET`),
-    because a frame far larger than a tiny canvas would hide its work from the `readAll()` budget.
-- `NetpbmReader`: P1..P6 (maxval ≤ 65535 scaled to 8 bits) and P7 PAM tuple types `BLACKANDWHITE[_ALPHA]`,
+  - ⚠ Per-pass decode budget: LZW indices ≤ `MAX_PIXELS + 2 × frames × canvas` (`ERR_GIF_DECODER_BUDGET`),
+    because a frame far larger than a tiny canvas would hide its work from the budget of `CodecsAPI.decode`.
+- Netpbm: P1..P6 (maxval ≤ 65535 scaled to 8 bits) and P7 PAM tuple types `BLACKANDWHITE[_ALPHA]`,
   `GRAYSCALE[_ALPHA]`, `RGB[_ALPHA]`. Header caps 4 KiB plain / 64 KiB PAM. One image, no metadata.
-- `JpegReader`: baseline, extended sequential (8-bit) and progressive Huffman, 1 or 3 components, decoded whole in
-  the constructor. Lossless, hierarchical, arithmetic, 12-bit, CMYK and DNL heights → `UnsupportedFormatException`.
+- JPEG: baseline, extended sequential (8-bit) and progressive Huffman, 1 or 3 components. The demuxer walks every
+  marker and checks each scan, the decoder reads the entropy data. Lossless, hierarchical, arithmetic, 12-bit, CMYK and
+  DNL heights → `UnsupportedFormatException`.
   - Limits: `Limits.fits`, `MAX_FRAME_BYTES=512 MiB` working set, `MAX_SCANS=100`, `MAX_COMMENTS=64`,
     `MAX_ICC_BYTES=8 MiB`.
   - Metadata: EXIF, XMP, ICC (not applied), comments. ⚠ The EXIF orientation is applied to the pixels and
     `METAKEY_ORIENTATION` keeps the original value: do not rotate again.
-- `WebPReader`: `VP8 ` (key frames only), `VP8L`, `VP8X` (+`ANIM`/`ANMF`, `ALPH`, `ICCP`, `EXIF`, `XMP`).
+- WebP: `VP8 ` (key frames only), `VP8L`, `VP8X` (+`ANIM`/`ANMF`, `ALPH`, `ICCP`, `EXIF`, `XMP`).
   - Limits: `Limits.fits`, `MAX_METADATA_BYTES=8 MiB`, zero-bit fill per pass `MAX_PASS_FILL_PIXELS`
-    (`ERR_WEBPREADER_FILL_BUDGET`). The EXIF orientation (VP8X only) is applied at the hand-off.
-  - ⚠ The `ANIM` background colour is never applied and `rewind()` starts transparent.
+    (`ERR_WEBP_DECODER_FILL_BUDGET`). The EXIF orientation (VP8X only) is applied at the hand-off, and the track states
+    the size already turned (JPEG too).
+  - ⚠ The `ANIM` background colour is never applied and every pass starts transparent. The first frame names the codec
+    of the track, later ones may use the other.
   - Decoders, reusable instances: `webp/lossless/VP8LosslessDecoder` (public `MAX_FILL_PIXELS=1<<24`),
     `webp/lossy/VP8LossyDecoder` (RFC 6386 key frames, bit-exact with FFmpeg's VP8 decoder,
     `codecs.vp8.brokenTokens` tolerates bad partition sizes), `webp/AlphaDecoder`. ⚠ A returned array may be longer
     than the frame: consume `width * height`.
-- `svg/SvgReader`: `SvgParser` (StAX) → `SvgDocument` → `SvgRasterizer` (scanline, round joins and caps only). Output
-  capped by `codecs.svg.maxSize` (default 512, never upscaled).
+- SVG: `SvgParser` (StAX) → `SvgDocument` in the demuxer, `SvgRasterizer` (scanline, round joins and caps only) in the
+  decoder. Output capped by `codecs.svg.maxSize` (default 512, never upscaled), settled when the demuxer opens.
   - Supported: `rect`/`circle`/`ellipse`/`line`/`polygon`/`polyline`/`path` (full `d` grammar), inherited fill,
     stroke, opacity, fill-rule, visibility and `currentColor`, inline `style`, linear gradients (a radial one becomes
     its average colour), viewBox and `preserveAspectRatio` meet or none.
@@ -914,40 +937,23 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   `ColorType` enum (ordinal = PNG colour type), `Zlib.inflate(input, maxBytes, what, tolerateTruncated)` bounded
   inflater.
 - GIF: records `ScreenDescriptor`, `ImageDescriptor`, `GraphicExtension`, `ColorTable`, each with a static `read`
-  and `gif.IChunk` `toBytes()`. Readers use `read`, encoders use `toBytes`.
+  and `gif.IChunk` `toBytes()`. Demuxers use `read`, encoders and muxers use `toBytes`.
 
-### 6.4 FFmpeg decoding (`api/codecs/decoders`)
-- `FFDecoder(String group, URI uri, HttpHeaders headers, boolean video, AudioChoice audio, Host host)` (null `audio` =
-  no audio): one run per instance, used only by `FFMediaPlayer`, which drives it (no clock inside).
-  - Nested `Host` (implemented by `FFMediaPlayer.Callbacks`): `cached(URI)`, `vulkan(codecId)` → `Device(ref,
-    filters)`, `audio(type, channels, rate)` → `Pcm`, `duration(ms)`, `opened(decoder)`, `failed(cause)`. Records
-    `AudioChoice(tracks, track, stream, language)` (`MAIN=-1`, `AUTO=-2`) and `AudioStream(track, stream, name,
-    lang)`.
-  - Public: `start`, `seek`, `floor`, `hold`, `abort`, `stop`, `close`, `owns(Thread)`, `generation()`, frame queues
-    (`videoFrames()`, `audioFrames()`), buffer state (`videoBuffered()`, `audioBuffered()`, `videoHolds(ms)`,
-    `audioHolds(ms)`, `buffered()`, `covers(targetMs)`, `videoComing()`, `audioComing()`, `ended()`,
-    `videoDecoded()`, `demuxDied()`), stream facts (`video()`, `audio()`, `fps()`, `hls()`, `hardware()`,
-    `vulkan()`, `filters()`, `videoContext()`, `uri()`, `audioStreams()`, `audioStream()`). Statics `INTERRUPT`,
-    `inputOptions(...)`, `softwareVideoDecoder(codecId, fallback)`.
-- Threads (owned workers of `ThreadTool.workerFactory`, named `<group>-demux|track|video|audio`): one reader per input
-  (the main input and a separate audio `Track`) and one decode thread per stream, all alive until `stop()`. Queues:
-  `PacketQueue` per stream (no cap, the reader asks first), `FrameQueue` video 3 / audio 9 slots.
-  - ⚠ Each input has its own reader so a slow or blocked one never starves the other (waterframes#313).
-  - ⚠ One public static `INTERRUPT` callback (JavaCPP caps live callback instances at 10), shared with
-    `FFTranscoder`.
-- Audio pick (at open): the picked origin, else (`AUTO`) the separate track whose `lang` best matches the language,
-  else track 0 (the platform's original), else the main input. A track that fails to open falls back to the main
-  input. `match(preference, tag)` compares BCP 47 and ISO 639-2 (2 same tag, 1 same primary language).
-  Video pick (`videoIndex`): the first stream that is no attached picture, the largest one of an HLS master without
-  resolutions, and the cover only when there is nothing else (a song shows its cover on purpose).
-  ⚠ Every stream nobody decodes gets `AVDISCARD_ALL`, so an HLS master stops fetching the other renditions.
-- Input options (`inputOptions(options, input, headers)`, shared by the main input, the separate audio track and
-  `FFTranscoder`):
+### 6.4 FFmpeg reading (`api/codecs/ffmpeg`, `Placebo` and `VkPool` package-private)
+- `FFSource.open(URI|Path|ByteBuffer|InputStream, ...)`: an input FFmpeg opened, the owner of its native parts and of
+  the stream. `context()` changes with every `reopen()`. `streamed()` = an `InputStream`, which only goes forward.
+  `fixed()` = a connection without ranges.
+  - Buffers and streams go through Java callbacks that find their `Input` by a serial number, never by address. What
+    they throw stays in `failure()`: ⚠ nothing thrown may cross the C of FFmpeg. They open only `crypto` and `data`, so
+    a playlist in memory reaches neither disk nor network.
+  - `FFAbort` is its switch, from any thread: `abort()` for good (it also closes the stream and wakes `waiter`),
+    `interrupt()` for one read or seek, cleared by the next seek. ⚠ One static `INTERRUPT` callback reads the flag
+    behind `opaque`: JavaCPP caps live callback instances at 10.
+- `FFSource.options(options, input, headers)` sets how every address opens (player inputs, transmux, probe):
   - ⚠ Unpatched natives (`!FFTool.patched()`, a custom build) send every header to any server a redirect or a segment
     points at, so a source carrying one of `CREDENTIAL_HEADERS` (`Authorization`, `Proxy-Authorization`, `Cookie`,
-    `Cookie2`, `X-WaterMedia-Token`, `Host`, the list of the header patch) throws `ERR_FFDECODER_CREDENTIALS` (TikTok
-    and a BiliBili with `biliBiliCookie` stop playing there). `FFTranscoder.open` asks for the options before it
-    allocates its context.
+    `Cookie2`, `X-WaterMedia-Token`, `Host`, the list of the header patch) throws `ERR_FFSOURCE_CREDENTIALS` (TikTok
+    and a BiliBili with `biliBiliCookie` stop playing there).
   - `FFTool.configureTLS`, `analyzeduration`/`probesize` from config, `reconnect`, `reconnect_streamed`,
     `reconnect_delay_max=5`, `rtsp_transport=tcp`, `buffer_size` (32 MiB, only `udp` and `rtp` read it), `headers`
     only when the source has any (an empty value makes FFmpeg end the request head early).
@@ -958,9 +964,9 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   - `protocol_opts` gets `:reconnect=1:reconnect_discard=1:reconnect_delay_max=5` appended to the TLS policy, because the top-level
     `reconnect` never reaches the segment connections of HLS/DASH (watermedia#275). ⚠ No `reconnect_streamed` there:
     it would restart a segment served without ranges at byte 0. `reconnect_discard` (`ffmpeg-http-resume.patch`) resumes
-    those: it asks for the segment again and drops what was read (`FFDecoderTest$Segments`). ⚠ This `reconnect` needs natives with the fix of
-    watermedia#280 (n9.0.3), pinned by `FFDecoderTest$SegmentRetries`.
-  - HLS requests share kept connections. `FFDecoderTest$KeptConnections` pins what `ffmpeg-http-keepalive.patch` resets
+    those: it asks for the segment again and drops what was read (`FFStreamingTest$Segments`). ⚠ This `reconnect` needs natives with the fix of
+    watermedia#280 (n9.0.3), pinned by the same tests.
+  - HLS requests share kept connections. `FFStreamingTest$Playlists` pins what `ffmpeg-http-keepalive.patch` resets
     between two of them: the end of a byte range and the rest of a playlist that failed.
   - `http_multiple=0`: `hls.c` waits for the reply of the next segment before it reads the current one, so a slow server
     stopped the demux with data at hand. Asking ahead saves no wait, the requests queue either way.
@@ -969,74 +975,132 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
     (`googlevideo.com`): YouTube paces a longer or open-ended range to about twice the bitrate (waterframes#313).
     Every other host keeps one open request, because each bounded range is a new request, which a file server out
     of slots answers with 503.
-- Control (`control` monitor): `seek(targetMs, precise)` (any thread) opens generation + 1 (floor = target when
-  precise) and raises the `interrupt` flag of every live reader, so a read blocked on the network is cut short.
-  `floor(generation, ms)` (any thread) raises the floor. `hold(boolean)` (the frame consumer thread only) parks the
-  readers of a paused player.
-- Readers: a new generation is served first (flush, seek), then a park while held, at EOF or when fed
-  (`READ_AHEAD_MS=20 s`, or the byte cap of 16 MiB video / 8 MiB audio), else `av_read_frame`.
-  - The main input lands where its demuxer says (an HLS video on its segment start) and the floor drops what plays
-    before the target. The separate track seeks `BACKWARD | ANY`, so it lands on the target.
-  - ⚠ `sparse`: a stream of a shared input whose queue stays empty while its sibling has enough (cover art, a late
-    track) is not coming, so nobody waits for it.
-  - EOF queues an in-band end mark and the reader parks until a seek (repeat is driven by the player). ⚠ A read an
-    abort or a newer seek cut short is never EOF.
-  - Timestamps are clamped to `TIME_LIMIT_MS`, so no crafted pts wraps the sums the player takes. A jump over
-    `PTS_DISCONTINUITY_SEC` (10 s) offsets its stream and sets `shifted` until the next seek.
-- Decoding: an entry of an older generation is dropped and a generation change flushes the codec. Frames that end
-  before the floor are dropped before the GPU transfer. No `sws_scale` here. Audio converts with `swr` to the
-  engine's `Pcm` (quad order for 4 channels, as OpenAL expects) and passes through when it already matches.
+- `FFDemuxer(FFSource)` (owns the source, also when it fails): `info()` lists the main picture and sound first. The
+  picture is FFmpeg's choice, or the largest variant of an HLS master, whose bitrates it does not know, and never a
+  cover. `decoder(track, Target)`, `cut()`, `live()` (no length), `hls()`, `reopen()`. Its threads and queues are the
+  ones of `Pipeline` (§7.5).
+  - ⚠ Every stream nobody selected gets `AVDISCARD_ALL`, so an HLS master stops fetching the other renditions.
+  - Times count from the start of the source. A jump of its clock (`JUMP_BACK_US`, `JUMP_AHEAD_US`) goes on where the
+    track was, for the formats that restart it (HLS, MPEG-TS) and for a live one. In any other file a hole ahead is
+    time that passed. `FFPacket.corrected()` tells the packets it moved.
+  - ⚠ A read that an abort or a broken stream cut short throws, only the real end gives null.
+  - `seek` lands on the keyframe before the target, sound alone on the target itself (`AVSEEK_FLAG_ANY`). MPEG-TS seeks
+    by position, so `land` reads up to a keyframe and tries from further back while it is late.
+  - ⚠ `seek(0)` goes through the stream whose index starts earliest (`first`) and a second before the start: through
+    the picture, MP4 and Matroska leave out the sound that primes AAC and Opus. MPEG-TS and HLS do not take this route.
+    HLS on MPEG-TS still loses the sound before its first picture (reopening on every repeat was turned down, 2026-12-30).
+  - A `fixed()` source answers false to any target but 0, without moving, and `seek(0)` opens it again.
+  - `reopen()` keeps the tracks of `info()` and finds them again by codec, language, size and place (`match`), since a
+    playlist may list its streams in another order.
+- `FFTrack` (a `MediaInfo.Track` with a copy of its `AVCodecParameters`, freed by a `Cleaner`, so it outlives the
+  demuxer) turns ticks into time (`us`, `ms`), clamped so no crafted timestamp wraps a sum. VP8/VP9 alpha comes from
+  the `alpha_mode` tag. `FFPacket` keeps FFmpeg's packet and exact timestamps. ↪ `FFPacket.retain()` to decode one
+  twice.
+- `FFDecoder` (one track, no clock and no thread of its own). `open(track)` = software into RAM. A `Target(virtual,
+  hardware, threads, vulkan)` adds the GPU and leaves the pictures where they were decoded, `Device(ref, filters)` being
+  the engine's. `floor(ms)`, from any thread, drops what ends before it, ahead of the GPU transfer.
 - Codec selection: hardware order Vulkan on the engine's device or twin (only when `Device.filters()` or the format
   is YUV420P/YUVJ420P/YUV420P10LE), then CUDA, QSV, AMF, OHCODEC, D3D11VA, D3D12VA, VIDEOTOOLBOX, VAAPI, VDPAU, DRM,
   MEDIACODEC, VULKAN (own device, downloads), then software (`libdav1d` > `libaom-av1` for AV1, the bundled natives carry only dav1d). A hwaccel that
   fails its GPU→RAM transfers or runs too slow falls back to software (`codecs.ffmpeg.hardwareAccel` turns it off).
-  A device error on a packet does it too: at once, resending that packet, when the device never gave a frame, or after
-  `HW_DECODE_FAIL_LIMIT` in a row. `AVERROR_INVALIDDATA` never counts, a live stream joined between keyframes returns it.
+  A device error on a packet does it too: at once, resending what it took, when the device never gave a frame, or after
+  `DEVICE_FAIL_LIMIT` in a row. `AVERROR_INVALIDDATA` never counts, a live stream joined between keyframes returns it.
   Seen on an Intel Arc 140V, whose driver refuses the frames of FFmpeg's Vulkan ProRes decoder.
-  ⚠ Covers (`videoCover`) and MJPEG streams whose profile is not baseline always decode in software: NVDEC and
-  VA-API take baseline JPEG only, yet FFmpeg hands them progressive frames, which fail with AVERROR_EXTERNAL. The
-  `mjpegdec` patch of the NOTEPAD is the real fix.
-- `FrameQueue(capacity)`: pre-allocated ring of `Slot`s, single writer (`peekWritable()` blocks while full, `push()`),
-  single reader (`peek()`, `peekNext()`, `next()`). ⚠ A slot is invalid after `next()`.
-- `PacketQueue` (package-private): `put` takes the packet's reference and never waits, `get()` blocks while empty,
-  `finish(generation)` queues an end mark. ⚠ `byteSize()` charges `ENTRY_BYTES` = 256 per packet, which is what
-  bounds a flood of empty packets (several GB of native memory from a small file without it).
-- `Placebo`: `buffer → libplacebo → buffersink` graph on the decoder pool (`OPTIONS`: HDR tone-mapped to SDR RGBA).
+  ⚠ Covers (`MediaInfo.Track.cover()`) and MJPEG streams whose profile is not baseline always decode in software: NVDEC
+  and VA-API take baseline JPEG only, yet an FFmpeg without `ffmpeg-mjpeg-hwaccel.patch` hands them progressive frames,
+  which fail with AVERROR_EXTERNAL.
+- Pictures: `FFFrame` (FFmpeg's memory, read by plane `address`/`stride`, ⚠ a negative stride is stored upside down) and
+  `VkFrame` (images on the Vulkan device they were decoded on). Both outlive the decoder and hold native or pool memory
+  until `close()`.
+  - `VkFrame`: between `lock()` and `unlock()` a reader waits each semaphore and states what it left with `update(...)`.
+    `retain()` keeps the images out of the pool until the GPU read them, `fetch()` brings them to RAM.
+  - `VkPool` numbers the pools behind `VkFrame.poolId()`, one per `FFDecoder` and per `Placebo`. ⚠ FFmpeg often gives a
+    new pool the address of the freed one (measured 2026-12-30), and its Vulkan decoder owns `user_opaque` and `free` of
+    the frames context, so never mark a pool there. The current pool is held until the next one, or the comparison by
+    address would fail too.
+- `Placebo`: `buffer → libplacebo → buffersink` graph on one decoder pool, rebuilt when the pool changes and after a
+  seek (`OPTIONS`: HDR tone-mapped to SDR RGBA). A graph that fails gives back its frames as they were decoded.
   ⚠ Deinterlace is off on purpose: it makes `av_buffersink_get_frame` hang on interlaced input.
+- `FFResampler`: `frame(...)` (any layout into an 8-bit one, ⚠ HDR is not tone mapped) and `samples(...)` (null gives
+  what it still holds). Four channels are quad, as OpenAL expects.
+- `FFProbe.probe(URI, headers, abort)` → `MediaInfo` with the bitrates of the main tracks. ⚠ What neither the stream nor
+  the file size gives (HLS) is measured by reading some seconds of media over the network.
+- `FFCodecs`: codec name ↔ FFmpeg id, what the natives decode, and the software encoders in order of preference (§6.5).
 
-### 6.5 Encoders (`api/codecs/encoders`)
-- `AnimationEncoder` (package-private base of PNG/GIF): holds one frame until the next pts gives its duration.
-- `PngEncoder(OutputStream, Video)`: RGBA/BGRA/RGB/GRAY 8-bit, APNG when > 1 picture, frames cropped to the changed
-  bounding box. ⚠ The whole file is buffered in memory until `close()`.
-- `GifEncoder(OutputStream, Video)`: GIF89a, a local palette per frame (exact ≤ 256 colours or median-cut,
-  Floyd-Steinberg dithering when `quality >= 50`), changed-region frames, NETSCAPE loop when animated and
-  `repeat != 1`.
-- `FFEncoder(Container, Path file, OutputStream out, Video, Audio)`: MP4/MOV/MKV/WEBM/OGG/MP3/M4A, needs
-  `CodecsAPI.ffmpegLoaded()`. Writes `<file>.part` (or a temp file for streams) and moves on `finish()`.
-  - Video encoders by preference: H264 `libx264`→`libopenh264`, HEVC `libx265`→`libkvazaar`, AV1
-    `libsvtav1`→`libaom-av1`, VP8 `libvpx`, VP9 `libvpx-vp9`, PRORES `prores_ks`. `quality` 0..100 maps to each
-    encoder's CRF/QP/preset. Audio: `pcm_s16le`, `libopus`, `aac`, `libmp3lame`, `flac`.
-  - ↪ Package-private statics shared with `FFTranscoder`: `muxer(Container)` (M4A is `ipod`), `faststart`,
-    `software(VideoCodec|AudioCodec)`, `encoder(codec, names)`, `rate(rates, wanted)`, `supported(...)`.
-- `FFTranscoder(Job, Runnable progressed)` (internal, used by the app's `MediaDownloader`): one media into one file,
-  each track copied as it comes or decoded and encoded again at a target bitrate. One job per instance, on the
-  calling thread.
-  - Records `Job(input, track, headers, container, file, video, audio, title, author)` (`track` = separate audio
-    input), `Video(codec, bitrate, fps, effort, hardware)` and `Audio(codec, bitrate)` (null codec = copy),
-    `Effort {FAST, BALANCED, BEST}`, probe results `Info`, `VideoInfo`, `AudioInfo`.
-  - `static probe(URI, HttpHeaders)`: length (0 = unknown or live), picked streams and bitrates. ⚠ A bitrate the
-    stream and the file size do not give is measured by reading some seconds of media over the network.
-  - `run()` → true when written, false after `cancel()`. ⚠ A read error other than EOF fails the run, so a cut
-    connection never leaves a short file that looks whole. A failed or cancelled run deletes its `.part`.
-    `progress()` is 0..1.
-  - Timestamps count from the start of each input, and a clock that restarts mid-way (HLS, MPEG-TS) continues its
-    track, as the `ffmpeg` tool does.
-  - Video encode: with `hardware`, the GPU encoders that take system memory frames are tried first (`<codec>_nvenc`,
-    `_qsv`, `_amf`, `_videotoolbox`, `_mf`), then `FFEncoder.software`. The first that opens wins. ⚠ No peak
-    bitrate for `libsvtav1`, which refuses to open with one next to a bitrate. The rotation and HDR side data of
-    the input stream are copied onto the output.
-  - Audio encode: a hole of more than two encoder frames is written as silence, so the sound after it stays in
-    sync.
+### 6.5 Writing (`Muxer`, `Encoder`, `Encoding`, `Transmuxer`)
+- `Encoding` (public record, every setter returns another one, from `DEFAULT`): `quality`, `bitrate`, `audioBitrate`, `fps`, `effort`,
+  `hardware`, `lossless`, `alpha`, `repeat`, `metadata`. Unset is -1 for `quality` (`DEFAULT_QUALITY=50`) and `repeat`,
+  0 for the rest. `quality` and `bitrate` exclude each other. `Effort` = the x264 preset names, `VERYFAST` by default.
+  - ⚠ An unset `repeat` keeps the plays of the source (`CodecsAPI.encode(ImageData)`, transmuxers). `Muxer` and
+    `Encoder` turn it into 0 (forever) in their constructors, so a subclass never sees -1.
+- `Muxer` (public abstract, synchronized, one calling thread plus `close()`/`abort()` from any): declare with
+  `video(...)`, `audio(...)` or `track(source)` (a copy, when `carries` allows), at most one track of each kind, then
+  feed `frame`/`samples` (encoded here) or `packet` (never both on one track). Hooks `begin`, `write`, `finish`,
+  `discard`, `carries`.
+  - With several codecs the first one available that keeps the `alpha`/`lossless` asked for wins. What the file cannot
+    honor (depth, HDR, odd sides) goes to `warnings()`.
+  - ⚠ An `IllegalArgumentException` of the encoder leaves the muxer usable. Any other failure marks it `failed`:
+    `close()` then only drops the file, without throwing again. `close()` without data drops it and throws ISE.
+  - ⚠ The encoder of `encoder(track)` belongs to whoever asked for it: it is never closed here.
+- `Encoder` (public abstract): `frame`/`samples`, then `packet()` until null, and a null input drains. `timeUs(frame)`
+  stamps in microseconds, one frame after the last for `NO_TIME`. ⚠ Negative or non-increasing times are refused. PNG,
+  GIF and BCn hold one picture until the next time tells how long it lasts.
+- `PartFile` (`common`, the target of every house-made or registered muxer on a `Path`): writes `<file>.part`, opened by
+  the first byte. ⚠ `close()` names nothing, only `Muxer.close()` calls `commit()`, so `discard()` closing its stream
+  never replaces a good file.
+- `PngEncoder` + `PngMuxer` (`png`): RGBA/BGRA/RGB/GRAY 8-bit in, APNG when > 1 picture, frames cropped to the changed
+  bounding box, adaptive filters. `effort` = the `Deflater` level (1, 3, 6 at `VERYFAST`, up to 9).
+  - ⚠ The first picture settles the layout (one IHDR): RGBA with `alpha(true)`, else color after GRAY or alpha after RGB
+    is lost with one WARN, or refused with `lossless`.
+  - ⚠ The compressed pictures stay in memory until `finish()` (acTL needs the count), at most `MAX_BYTES` = 512 MiB.
+- `GifEncoder` + `GifMuxer` (`gif`): GIF89a written as it comes, a local palette per frame (exact ≤ 256 colours or
+  median-cut, Floyd-Steinberg dithering when `quality >= 50`), changed-region frames, 1-bit alpha, delays of 20 ms at
+  least with the rounding carried over, NETSCAPE loop when animated and `repeat != 1`. Refuses `lossless` and more than
+  65536 plays.
+- `BcEncoder` + `DdsMuxer` (`dds`): BC1, BC3 or BC7 through `ISPC`, needs `Ispc.available()`. `effort` picks the BC7
+  profile, an opaque picture takes the ones without alpha. Refuses `lossless`, and BC1 with `alpha`.
+  - BC7 slices go to the idle shared codec threads. ⚠ Not from a `MIN_PRIORITY` thread, whose work stays on it.
+  - The DDS is a DX10 array plus the `WMTC` footer with the delays (ms) when > 1 picture. `DdsMuxer(FileChannel, ...)`
+    writes each picture as it comes and the header last, `DdsMuxer(OutputStream, ...)` holds them (≤ 512 MiB).
+  - ⚠ `Ispc.available()` is false until `WaterMedia.loaded()`: JavaCPP reads its properties once, and an earlier call
+    would leave FFmpeg without its folder.
+- ↪ Caps of the three: `Limits.fits` in the encoder (what their own demuxers read back) and `Limits.MAX_FRAMES=4_096` in
+  the muxer. Their packets only fit their own muxer, except BCn blocks.
+- `FrameTransmuxer` (package-private `Transmuxer`, one side house-made or registered): every track goes through pictures
+  and sound, the one behind in time first. Metadata and `repeat` of the source stay unless the caller set them.
+  - `run()` once, false when aborted. ⚠ Nothing of the source is read before it. An abort during `muxer.close()` still
+    drops the file (`Muxer.cancelled`, asked before the commit).
+  - ⚠ Source times below 0 or repeated are moved 1 ms after the last. With an `fps` limit the duration of the source is
+    dropped, or the last picture would be too short.
+- `FFMuxer(Muldex, Path|OutputStream, Encoding)`: MP4/MOV/MKV/WEBM/OGG/MP3/M4A (`format`, M4A is `ipod`), needs
+  `CodecsAPI.ffmpegLoaded()`. Writes `<file>.part` (or a temp file for streams) and moves it on `finish()`, with the
+  index of the MP4 family in front. HEVC is tagged `hvc1` there, or Apple players do not open it.
+  - `carries` lets MKV copy any codec its muxer names. ⚠ Packets of a house-made format and covers are never copied.
+  - A packet made by hand that only states when it shows is held (`REORDER=16`) until the ones around it tell its decode
+    time. The decode order always grows, whatever the source says.
+- `FFEncoder(Track, Encoding, Muldex)`: one track. `track()` states what it really writes (size, depth, color, config).
+  - Video encoders by preference (`FFCodecs.names`): H264 `libx264`→`libopenh264`, HEVC `libx265`→`libkvazaar`, AV1
+    `libsvtav1`→`libaom-av1`, VP8 `libvpx`, VP9 `libvpx-vp9`, PRORES `prores_ks`. Audio: `pcm_s16le`, `libopus`, `aac`,
+    `libmp3lame`, `flac`. `tune` maps `quality` and `effort` to the scale of each.
+  - With `hardware`, the GPU encoders that take system memory frames are tried first (`<codec>_nvenc`, `_qsv`, `_amf`,
+    `_videotoolbox`, `_mf`), but not for `lossless` or `alpha`. The first that opens wins. ⚠ No peak bitrate for
+    `libsvtav1`, which refuses to open with one next to a bitrate.
+  - 4:2:0, 10 bits for a deep or HDR track except in H264 and VP8. Odd sides grow by a pixel, `libkvazaar` ones to a
+    multiple of 8. `alpha` lives in ProRes and, outside MP4, in VP8/VP9 (`transparent`).
+  - The newest picture packet waits for the next one, which tells how long it lasts.
+  - A hole of more than two encoder frames in the sound is written as silence, so what comes after stays in sync. ⚠ Past
+    `MAX_SILENCE_SECONDS=600` it is only skipped: a crafted time would fill the disk.
+- `FFTransmuxer(Source main, Source sound, Muldex, Encoding, Path file, OutputStream out)` (internal: the app's
+  `MediaDownloader`, and `NativeTransmuxer` behind `CodecsAPI`): one media into one file, each track copied or decoded
+  and encoded again, `sound` (nullable) from another source. One run per instance, on the calling thread.
+  - `video(codecs...)`/`audio(codecs...)`: a source in one of them is copied, any other goes into the first available.
+    `dropVideo()`, `dropAudio()`, `progressed(Runnable)` (five calls a second at most), `encoder()`, `warnings()`.
+  - A quality, bitrate, `lossless`, lower `fps` or an `alpha` the copy would lose forces an encode. ⚠ Only an `FFTrack`
+    is ever copied.
+  - `run()` → true when written, false after `abort()`. ⚠ A read error other than the end fails the run, so a cut
+    connection never leaves a short file that looks whole. A failed or aborted run leaves no file.
+  - The rotation, HDR levels and pixel shape of the source reach an encode too, and its tags when the caller gives none.
+    ⚠ A re-encoded VP9 loses its transparency, which FFmpeg's own decoder ignores. Copying keeps it.
 
 ## 7. Player API (`api/player`)
 
@@ -1056,8 +1120,11 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   from any status, restarts ENDED/STOPPED/ERROR), `pause()`, `resume()`, `pause(boolean)` (latched while LOADING),
   `stop()` (lands STOPPED at time 0, false on a never-started player), `togglePlay()`, `seek(ms)` (clamped, from
   ENDED/STOPPED restarts PAUSED at the target), `seekQuick(ms)`, `skipTime(delta)`, `forward()`/`rewind()` (±5 s, Tx
-  1 s), `previousFrame()`/`nextFrame()` (refused while following), `speed(float)` in (0, 4] (needs `canSpeed()`),
-  `repeat(boolean)`, `spatialAudio(SpatialAudio)`.
+  1 s), `previousFrame()`/`nextFrame()` (refused while following), `speed(float)` in [-4, 4] but 0 (needs `canSpeed()`,
+  a negative one also a source that seeks), `clock(MasterClock)` (§7.4), `repeat(boolean)`, `spatialAudio(SpatialAudio)`.
+- Backwards (negative speed): `start()` goes from the end, the playback ENDS at 0 or jumps to the end with `repeat()`.
+  Next and previous frame keep the order of the media. Accepted before the source opens: one that cannot (live, a
+  still, no known end to start from) plays at 1x with `WARN_PLAYER_REVERSE` (`unreverse()`), as a session that turns live does.
 - Setters: `volume(int 0..100)`, `mute(boolean)`, `quality(MediaQuality)` (FF switches hot, Tx on the next start),
   `scale(w, h)` (upload cap per axis, 0 = none), `lod(LodLevel)` (`MAX 100, CLOSE 75, NEAR 50, FAR 25, FAR_AWAY 10`
   %), `displayTime(ms)` (timed still), `tolerance(ms)`, `sync(...)`.
@@ -1066,7 +1133,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   `duration()`, `fps()`, `live()`, `canSeek()`, `canPlay()`, `canSpeed()`, `buffered()`, `width()/height()`
   (uploaded), `sourceWidth()/sourceHeight()` (native), `scaleWidth()/scaleHeight()`, `video()`, `audio()`,
   `audioSource()`, `spatial()`, `spatialAudio()`, `mrl()`, `source()`, `sourceIndex()`, `exception()` (first failure
-  of the run), `repeat()`, `speed()`, `volume()`, `mute()`, `quality()`, `lod()`, `displayTime()`. Sentinels
+  of the run), `warnings()` (live list of what did not stop it, emptied by the next run), `clock()`, `repeat()`, `speed()`, `volume()`, `mute()`, `quality()`, `lod()`, `displayTime()`. Sentinels
   `NO_SIZE=0`, `NO_TEXTURE=0L`, `NO_SOURCE=0`, `NO_DURATION=0L`.
   - ⚠ `texture()` (a GL texture name or a `VkImageView` handle, 0 = none) is read fresh on every draw, on the
     render thread.
@@ -1095,14 +1162,18 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   - ⚠ Only bracketed literals and validated dotted quads reach `InetAddress`: the check never asks the DNS.
 - Follower engine (`sync(PlayerState|ByteBuffer)`, `following()`, `authority()`, `authorityTime()`, `drift()`,
   `tolerance(ms)` default 1 s): the latest snapshot wins (no revision compare). The ticker mirrors the status,
-  adopts `repeat` and `speed`, and corrects the time when `|drift| > tolerance`. No rate trimming.
-  - Aim: behind the session, `catchUp(...)` to where it is. Ahead of it, `seekQuick(...)` to where the session will
-    be when the seek lands (the flight of the last timed seek, capped at `LATENCY_MAX_MS` 5 s).
+  adopts `repeat` and `speed` before it starts the player (`adopt(...)`: any finite speed, the sound goes quiet when the
+  engine cannot), and corrects the time when `|drift| > tolerance`. No rate trimming.
+  - `Correction` (also used with a clock of the host, §7.4), measured the way the playback runs: behind, or with a target
+    that stands still, `catchUp(...)` to where it is. Ahead of it, `seekTo(...)` to where the session will be when the seek
+    lands (the flight of the last timed seek, capped at `LATENCY_MAX_MS` 5 s). ⚠ Both are precise on FF: a keyframe of
+    a long group is further than the tolerance and was corrected again every second.
   - Cooldown `SEEK_COOLDOWN_NS` (1 s) counts from the landing of a seek, or from the request until it lands.
   - Hooks (package-private): `catchUp(ms)` and `guide(ms)`, which `FFMediaPlayer` serves without a request when it
     can (§7.5). The third correction in a row (less than `CHAIN_NS` 10 s apart) warns once per player.
   - A BUFFERING session holds the follower like a pause. A dormant follower is started once per dormancy:
-    `queueStatus` clears `startIssued`, not a tick, as a short media can play whole between two of them. Live or
+    `queueStatus` clears `startIssued`, not a tick, as a short media can play whole between two of them.
+    Without repeat it starts only with more left than the tolerance, or than half of a media shorter than it. Live or
     durationless sessions get no time correction. An ERROR player is never restarted.
 - Subclass helpers: `launch(paused, seekMs)` (abstract), `holdStatus()`, `tick()`, `queueStatus(prev, next)` +
   `deliverStatus()`, `exception(Throwable)`, `resolveQuality(w, h)`, static `scaled(native, max, percent)`,
@@ -1115,7 +1186,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   with the file system (that already connects to its server): it becomes the link `file://server/share/x`.
 - `player(MRL, [int sourceIndex,] Supplier<GFXEngine>, Supplier<SFXEngine>)`: null when the source is missing,
   `MediaType.IMAGE` → `TxMediaPlayer` (the sfx supplier is never called), else `FFMediaPlayer` when
-  `CodecsAPI.ffmpegLoaded()`, else null (`ERR_PLAYERAPI_NO_BACKEND`). An `Exception` in construction releases the
+  `CodecsAPI.ffmpegLoaded()` or a mod registered a format (`Registry.registered()`, which then only plays those), else null (`ERR_PLAYERAPI_NO_BACKEND`). An `Exception` in construction releases the
   engines and returns null. `serverPlayer()` → `ServerMediaPlayer` (works on servers).
 - Engine factories (client only): `glEngine(Thread renderThread, Executor renderEx)` (both null = calling-thread GL),
   `vkEngine(VKContext)`, `jfxEngine(Runnable onFrame)` (throws without JavaFX 13+), `awtEngine(Runnable)`,
@@ -1125,7 +1196,7 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 ### 7.3 `MRL`: cached async resolution
 - Statuses `FETCHING, LOADED, EXPIRED, ERROR, BLOCKED, FORGOTTEN` (`loaded()`, `failed()`, `regenerable()`,
   `disposable()`). `status()` flips LOADED → EXPIRED lazily after `Platform.Resolution.expires()`.
-- Session: one MRL per URI, fixed pool `MRL-Loader` (`min(4, cpus)`). A sweep inside `doLoad()` forgets disposable
+- Session: one MRL per URI, fixed pool `MRL-Loader` (`min(4, cpus)`), thumbnails on their own (see below). A sweep inside `doLoad()` forgets disposable
   entries once `player.mrlCleanupInterval` minutes passed (no timer: it runs on the next load). `reload()` returns
   the active handle, `subscribe(Consumer<MRL>)` fires once on completion or failure, `await(timeoutMs)` polls.
 - `doLoad()`: `MediaPlayer.checkSite(uri)`, then `PlatformAPI.fetch(uri)`. A null answer → direct probe with
@@ -1139,47 +1210,115 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 - `MRL.Source(type, thumbnail, metadata, headers (frozen), qualities, audioTracks, subtitleTracks)`:
   `uri(MediaQuality)` (closest bucket), `qualityOf(URI)`. Accessors `uri()`, `status()`, `exception()`, `sources()`,
   `sourceCount()`, `source(int)`, `sourceByType(MediaType)`, `sourcesByType(MediaType)`.
+- Virtual thumbnails (`Thumbnails`, package-private): a VIDEO or AUDIO source without a thumbnail of its platform gets
+  `water://virtual/<sha256 of the MRL link>-<source index>-thumbnail`, when FFmpeg is loaded or its first bytes name a
+  registered format. UNKNOWN sources (the channels of an IPTV list) get none: opening each would spend their provider's connections.
+  - Nothing is taken until somebody asks: the address opens like any link, as an MRL that loads on the `Thumbnails` pool
+    (`THREADS=2`) and waits for its origin through `subscribe`, never on a thread.
+  - `generate(...)`: the cover of a song, else the picture at 10% of the media (its start when live), a keyframe alone
+    first, on one CPU thread. Upright, at most 640x360, kept as PNG. `LIMIT_MS=15 s` in all, cut by `Thumbnails-Timer`.
+  - Kept until the origin expires, else 7 days (10 minutes when live), in `NetworkCache` under `player.tx.cache` or in memory
+    (`MEMORY_LIMIT=64`) when it is off or the server says `no-store`. The size and date of a local file retire it.
+  - ⚠ The site lists judge the site of the origin, which is all that is stored of its link: the rest may carry a token.
+  - ⚠ Without its origin in the session only a kept picture opens (`ERR_THUMBNAIL_ORPHAN`): never save the address, ask the source.
 
 ### 7.4 Clocks and synchronization
-- `MasterClock` (package-private, one per `FFMediaPlayer`): ffplay-style pts drift, `time()`/`timeMs()` lock-free.
+- `MasterClock` (public abstract: `timeMs()`, `speed()`, and `seek`, `pause`, `speed` orders that refuse by default): where a
+  player reads its time from, set with `MediaPlayer.clock(MasterClock)` (null = its own). `DefaultClock` (final) is the one every
+  player starts with, a face over its player that belongs to one at a time. `SimpleClock(LongSupplier, FloatSupplier)` only reads.
+  - Any other clock belongs to the host and governs a source that seeks and has a duration: speed 0 holds, a difference past the tolerance
+    is a seek, `repeat()` wraps its time, and out of the media the picture at that end stays without ENDED. The rest only take the pause.
+  - No speed limit: past ±4x the sound is neither decoded nor heard. While it is held the picture follows to one frame, once
+    per place, so a timeline scrubbed in pause updates.
+  - Controls ask it first, and only for what changes something. ⚠ It is called from any thread, the render one included, with no
+    player lock held. A failure leaves the last answer in charge (`WARN_PLAYER_CLOCK`).
+  - ⚠ A session and a clock of the host exclude each other: `sync` throws `ERR_PLAYER_SYNC_CLOCK`, `clock` returns false.
+- `PlaybackClock` (package-private, one per `FFMediaPlayer`, which moves it to the clock of the host with `follow(sec)`):
+  ffplay-style pts drift, `time()`/`timeMs()` lock-free. A negative speed runs it backwards, and ENDED then rests at 0.
+  - ⚠ Its state is one record (`Beat`) in one volatile field, and so is `ServerMediaPlayer.Segment`: apart, a reader paired a new
+    field with an old one and saw the time jump by seconds.
   - ⚠ It never starts on its own: a start, a seek or a rebuffer leaves it BUFFERING, frozen where it resumes, until
     the player calls `land(ptsSec, epoch)` with the frames every stream has (→ PLAYING, or PAUSED when the pause
     intent is latched). A clock paused before it landed resumes into BUFFERING, never into PLAYING without frames.
   - `requestSeek(ms, precise, ahead)` opens a new epoch and freezes at the target. `consumeSeek()` → `Seek(targetMs,
     precise, ahead, epoch)`. `update(ptsSec, epoch)` only corrects a PLAYING clock with a frame of the current epoch.
-  - `transition`/`exchange` accept only `Status.allows(next)` moves. `start()`, `reload()`, `requestSeek`, `land`,
+  - `transition`/`exchange` accept only `Status.allows(next)` moves. `start(atSec)`, `reload()`, `requestSeek`, `land`,
     `halt()` and `reset()` own the rest.
   - `heldMs()` and `reread()` (a holding clock requests a precise seek to its frozen position, PAUSED → BUFFERING
     without a PLAYING in between).
 - `ServerMediaPlayer` (`PlayerAPI.serverPlayer()`): a pure `System.nanoTime` clock, no engines, allowed on servers.
   - `syncDuration(ms)` (the first non-zero report wins for the lifetime), `syncTime(ms)`, `live(boolean)`,
     `snapshot()` → `PlayerState`, `revision()` (bumped by every clock mutation, never by `volume`/`mute`).
-  - Held while `duration <= 0 && !live`. Non-repeat → ENDED at the duration, repeat wraps. A live session never
-    ends or wraps. Fed snapshots (`sync`), it mirrors them.
+  - Held while `duration <= 0 && !live`. Non-repeat → ENDED at the duration (at 0 backwards), repeat wraps. A live session never
+    ends or wraps, and `live(true)` turns a negative speed to 1x. Without a duration `start()` backwards is refused. Fed
+    snapshots (`sync`), it mirrors them. It takes no `clock(...)`.
 - `MediaPlayer.PlayerState(revision, status, time, duration, speed, repeat, live)` nested record: `BYTES=27`
   big-endian wire form (`VERSION=3`), `toBytes()`, `read(ByteBuffer)` (IAE on malformed, position advanced only
-  after a full parse).
+  after a full parse). `speed` is any finite value but 0. ⚠ A client before 3.0.5 rejects one out of (0, 4].
 - Host contract: the transport is the host's. Poll `revision()` each server tick and send `snapshot()` when it moved
   (and to a joiner), feed `MediaPlayer.sync(...)` on the client, report the duration once from a client that opened
   the source.
 
-### 7.5 `FFMediaPlayer`: audio/video/live through `FFDecoder`
+### 7.5 `FFMediaPlayer`: audio/video/live through `Pipeline`
 - `launch` (under `lifecycleLock`) starts one `FFThread-<n>-lifecycle` run: `clock.reset()`, LOADING, `open()`
-  (`new FFDecoder(...)`, `decoder.start()`), then the consumption loop. The seek pending so far is the decoder's
-  first generation, so a restart or a quality switch never reads from the beginning first.
+  (`new Pipeline(...)` into the field `decoder`, `decoder.start()`, back once the source opened), then the consumption
+  loop. The seek pending so far is its first generation, so a restart or a quality switch never reads from the beginning first.
+- `Pipeline` (package-private, one per run, knows no clock): opens the inputs over the codecs API (§6) and decodes them. `FFMediaPlayer`
+  drives it and implements its `Host` as `Callbacks`. An input is an `FFDemuxer`, or a registered format whole in memory
+  (`codecs.maxRegisteredSourceSize`), found by its first `HEAD_BYTES` (64 KiB, one ranged request) and only while a mod registered one.
+  - Threads: a reader per input (the main one and a separate audio `Track`) and a decoder per track, alive until `stop()`.
+    ⚠ Each input has its own reader so a slow or blocked one never starves the other (waterframes#313).
+  - Picks at the open: audio is the picked origin, else (`AUTO`) the separate track whose `lang` best matches the language, else track 0
+    (the platform's original), else the main input, which also covers a track that fails to open. `match(preference, tag)` compares BCP 47
+    and ISO 639-2 (2 same tag, 1 same language). The cover is the picture only when there is nothing else (a song shows it on purpose).
+    ⚠ `select(...)` leaves out every track nobody decodes, so an HLS master stops fetching the other renditions. Nothing to decode →
+    `ERR_PIPELINE_NOTHING`.
+  - `control` monitor: `seek(targetMs, precise, backward)` (any thread) opens generation + 1 and cuts a blocked read short,
+    `floor(generation, ms)` drops what ends before it, before it leaves the GPU, `hold(boolean)` parks the readers of a paused player.
+    What an older generation left is dropped wherever it is found.
+  - Readers stop at `READ_AHEAD_MS=20 s` in more than 25 packets, or at 16 MiB of video or 8 MiB of audio. ⚠ `sparse`: a track of a shared
+    input that stays empty while its sibling has enough (cover art, a late track) is not coming, so nobody waits for it.
+  - The end of an input is a mark in its queue, and the reader parks until a seek. ⚠ A read an abort or a newer seek cut short is no end.
+  - ⚠ A source that cannot go back answers false to a seek past 0: `restart(input)` opens it again and the floor drops up to the target.
+  - ⚠ A codec that drained takes nothing until a `flush()`, whatever failed in between: without it every later packet throws.
+- `PacketQueue`: `put` owns what it takes and never waits (the reader asks first), `take()` blocks. ⚠ `byteSize()` charges `ENTRY_BYTES` = 256
+  per packet, which is what bounds a flood of empty ones (several GB of native memory from a small file without it).
+- `FrameQueue<T>`: 3 pictures or 9 blocks of sound, `put` blocks while full. ⚠ It owns its frames: `next()` closes the head, so nothing of a slot
+  is read after it.
 - Seeks: `consumeSeek()` → `decoder.seek` (floor at the target when precise). An `ahead` seek (a follower `catchUp`,
   `nextFrame()`) within `CATCH_UP_MS=3 s` that `decoder.covers(target)` only raises `decoder.floor(target)` with no
-  request. Either way `sfx.flush()` and the run is unsettled.
+  request, unless the engine already took sound past the target, which the flush loses. Either way `sfx.flush()` and the
+  run is unsettled.
 - Landing (while unsettled): it waits until every stream still coming has a frame and its cushion. Start = the later
   of the first picture and the first audible sound, what a stream has before it goes through the floor. Then
   `clock.land(start, epoch)` and the sfx plays.
   - ⚠ From the beginning (a run opened at 0, a seek to 0, a repeat) the start is the earlier one and nothing is
-    dropped, so a stream that starts late joins when it starts.
+    dropped, so a stream that starts late joins when it starts. So is it when they start over `JOIN_MS=500` apart.
   - A follower `guide` past the seek target, within `GUIDE_RANGE_MS=10 s` of it, raises the floor to where the
     session is, so the seek lands on the session.
 - Playing: `drainAudio` (`sfx.upload`, clock = audible position `pts + duration - sfx.pendingMs()`), one video frame
   per iteration (a frame later than `skipThresholdMs` raises the floor to the clock). Video drives the clock only
-  without audio.
+  without audio. A picture shows up to `EARLY_MS=40` early. Sound the engine cannot play at this speed (`silent`) is not
+  decoded (`decoder.mute(ms)`) and never reaches it.
+- Backwards: a codec only goes forward, so a reader takes the span of packets before the last one (`PacketQueue.Span`, at least
+  `SPAN_MS=2 s`, from a keyframe) and its decoder gives the frames from the last to the first while the ones after them show.
+  - ⚠ The frames carry their time negated (`a..b` plays from `1-b` to `1-a`), and so does every time compared with them (`at(ms)`,
+    `reversed`, floors included). `clock` and the public API always hold media time.
+  - Pictures: in parts of `KEPT_BYTES=128 MiB`, the last one first, each from its keyframe, so a long group decodes its first pictures
+    several times. One part shows while the next decodes. ⚠ They are copied to RAM already scaled (`Callbacks.keep` into `FramePool`,
+    native memory), never kept as decoder frames: its pool would run out. A group over `SPAN_BYTES=64 MiB` only plays its start (kept on purpose).
+  - ⚠ The clock reaches the decoder on every pass (`decoder.floor`): a part aimed at where the clock was arrives late whole. After a late one
+    `aim(...)` starts where the clock will be, and two in a row keep one picture of every two (up to `MAX_STEP=8`).
+  - Sound: parts of 2 s decoded from `SOUND_MARGIN_MS=250` before, reversed by sample frame. ⚠ Parts join on the exact sample of a block, and spans
+    start on whole seconds, or raw sound clicks. The engine plays at the absolute speed.
+  - ⚠ A track with nothing near is told by how far its reader got (`videoReadMs`, `audioReadMs`), reset by the seek itself: waiting for a sound
+    that ended earlier filled the picture queue and locked both.
+  - A change of direction is a seek to where the clock is, or to the other end when the run has not landed yet (`starting`).
+- Clock of the host (§7.4), read once per pass in `followHost(...)`: what is heard over `SOUND_DRIFT_MS=80` from it starts over, never the clock.
+  - Past ±4x a decoder too slow for a group only gives its keyframe (`decoder.rush(ms)`), and `unrush` reads again once it slows down (`leapt()`).
+  - Past the end a running one plays out the last second. ⚠ A held one gets the last picture by a seek backwards from the end
+    (`resting`), because the picture may end before the duration.
+  - ⚠ There the clock stands, so sound later than the end is dropped (`over()`): left in the queue the media was never over.
 - Video upload: Vulkan frames are sampled in place when `VKEngine.samples(frame)`, native planes go through
   `gfx.upload(planes, strides)`, or `sws_scale` converts (native output if supported, else BGRA). `gfx.format(...)`
   is issued again only on a format, bits, size or colour change, a refusal latches `uploadRefused`.
@@ -1188,36 +1327,63 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   the last 30 s). A picture with packets but no frame for `BEHIND_MS=3 s` rebuffers with no cushion. ⚠ The sound never
   runs on over a frozen picture.
 - End: a video stream that drained with zero decoded frames → ERROR (`ERR_FFPLAYER_NO_FRAMES`), stills honour
-  `displayTime`, `repeat()` seeks to 0, else ENDED. ⚠ `decoder.ended()` is read before the frame heads, because a
+  `displayTime` (at 1x, never backwards), `repeat()` seeks to 0, or to the duration backwards when it is known, else ENDED. ⚠ `decoder.ended()` is read before the frame heads, because a
   decoder pushes its last frames before it says it is done.
-- `quality(q)` or `audioTrack(AudioTrack)` on a live run → `switchSource()` (rebuilds the decoder, VOD seeks back,
-  LIVE restarts at the edge). `audioPick` survives quality switches and restarts.
+- `quality(q)` or `audioTrack(AudioTrack)` on a live run → `switchSource()` (rebuilds the pipeline, VOD seeks back,
+  LIVE restarts at the edge, as does a source that played backwards until its probe said it was live). `audioPick` survives quality switches and restarts.
 - `pause(false)` after a hold of `REREAD_HOLD_MS` (10 s) or more on an HLS decoder that can seek resumes through
   `clock.reread()`, which reopens the segment and lands on the paused frame. ⚠ Without it a segment served 200
   chunked without ranges (as YouTube's) and cut while paused loses its rest plus the next segment (watermedia#275).
   An RTSP input held that long goes through `switchSource()` instead: nobody answered its server, which closed the session.
-- `Callbacks` (`FFDecoder.Host`): `cached(uri)` → `NetworkCache.readFile` (under `codecs.ffmpeg.cache` and
+- `Callbacks` (`Pipeline.Host`): `cached(uri)` → `NetworkCache.readFile` (under `codecs.ffmpeg.cache` and
   `cacheMaxResponse`), `vulkan(codecId)` → the `VKEngine` decode device, `audio(...)` negotiates channels and type
   with the `SFXEngine` (exact → closest, type kept if supported, else S16), `opened`, `failed` → ERROR.
 - `release()`: throws `IllegalStateException` from the lifecycle or decoder threads, delivers STOPPED last.
   `hwAccel()` is its only public extra. `live()` = the HLS probe result, else "opened with unknown duration".
 
 ### 7.6 `TxMediaPlayer`: still and animated images (no audio)
-- `prepare(serial)` on the shared `TxPlayer-SingleFrame` pool: `openSource()` (`NetworkCache.read`, the whole file
-  in RAM, cap `codecs.maxImageSourceSize` MB, `player.watertx.cache`, `CodecsAPI.reader(bytes[, BGRA when the engine
-  rejects GRAY])`), `applyTarget()` (`scaled(source, scale, lod)`), `gfx.format(...)`, then one of three modes:
+- `prepare(serial)` on the shared `TxPlayer-SingleFrame` pool: `TextureCache.open` (at `LodLevel.MAX`), else `fetch()`
+  (`NetworkCache.read`, the whole file in RAM, cap `codecs.maxImageSourceSize` MB, `player.watertx.cache`) and
+  `open(source)` (`CodecsAPI.demuxer`, resampled to BGRA when the engine declines the layout). A DDS goes to the GPU as
+  its blocks (`CodecsAPI.decode`), and one without delays is a still. Then `applyTarget()` (`scaled(source, scale, lod)`),
+  `gfx.format(...)` and one of three modes:
   1. Still → one upload. `displayTime(ms)` arms a passive clock that ends in ENDED, never loops.
-  2. Frame textures when `1 < frameCount ≤ MAX_FRAME_TEXTURES=256`, `gfx.preload()` and
-     `frames × outW × outH × 4 ≤ player.watertx.texturesBudget` MB → `readAll()` (+`DownscaleFilter`),
+  2. Frame textures when `1 < frameCount ≤ MAX_FRAME_TEXTURES=256`, `gfx.preload()` and the frames at the target size
+     (4 bytes per pixel, or what blocks weigh) fit in `player.watertx.texturesBudget` MB → decoded at that size,
      `gfx.preload(frames)`, a passive clock read from the monotonic `nowMs()`. `texture()` picks the frame, ⚠ so the
-     engine's frame and `fps()` follow only drawn frames.
+     engine's frame and `fps()` follow only drawn frames, and `within()` folds the laps nobody looked at when the clock
+     is paused or turned.
   3. Streaming (`TxPlayer-Stream` thread): a prefetch queue (at most `PREFETCH_MAX=6` frames within
-     `PREFETCH_BUDGET_BYTES=64 MiB`, pooled direct buffers filled through `ImageReader.copyTo`), decode permits
-     shared across players (`DECODE_PERMITS`), hot `scale`/`lod`, seek by decoding forward from frame 0, frame
-     stepping while paused, repeat by reopening.
+     `PREFETCH_BUDGET_BYTES=64 MiB`, frames recycled through `Demuxer.frame(Frame)`), decode permits shared across
+     players (`DECODE_PERMITS`), hot `scale`/`lod`, frame stepping while paused. Seek and repeat go through
+     `Demuxer.seek`, or `reopen` when the source cannot. A frame count nobody states is found by decoding two frames.
+- Backwards (`speed < 0`): mode 2 walks its clock the other way. Mode 3 hands the demuxer to `Rewind`, a second
+  `TxPlayer-Stream` thread that decodes spans forward and queues them from the last frame to the first, with negated
+  times as `Pipeline` does (`REWIND_BUDGET_BYTES=64 MiB`, `REWIND_MAX=256` frames).
+  - ⚠ While `rewind != null` it owns `full`, `scaler` and the target size: `turnForward` takes them back, and only a
+    seek may follow. `Rewind.close()` interrupts its thread, so whatever it reads has to survive an interrupt.
+  - A still or an animation of unknown length calls `unreverse()` once loaded (1x with a warning).
+- Host clock (`Host`, §7.4): modes 1 and 2 read it in `poll()` on whoever asks, mode 3 in `followHost()`. ⚠ A still only
+  takes the pause from it: its display time runs at `ownSpeed()` and ends.
+  - `governed` (length known, can seek) lets it decide the time, and it never ends the animation. `Correction` seeks past
+    the tolerance, or at any distance when `lost` (nothing left to show there). A held clock pins the very frame.
+- `TextureCache` (package-private): images kept in `NetworkCache` as the BCn blocks of the GPU (owner: BC7, else BC1
+  opaque or BC3 transparent, `player.watertx.cacheCodec`). The first open shows the original and `make(...)` encodes on
+  the one `TextureCache` thread (`MIN_PRIORITY`), the next one plays `Textures`, a `Demuxer` that reads its file frame by
+  frame.
+  - Kept: from 4 MiB of BGRA over all the frames, up to 128 MiB (owner) and `player.cacheBudget`, a known frame count, a
+    local file or a stored HTTP body (never `no-store` nor `virtual`), an engine that supports the codec, and ISPC.
+  - Key = the body (`NetworkCache.stamp`, or the date and size of a file), the `scale` limits, the codecs and the decoder
+    settings. ⚠ Bump `VERSION` when what is written changes.
+  - One job per key, stopped when the last player that wants it closes its handle (`making`). It decodes the file again, as
+    the frames of a player come skipped or scaled, and at most 64 MiB of files wait.
+  - ⚠ Blocks do not scale: another `scale` or LOD while streaming leaves them (`leave`). A file that stops reading is
+    dropped and the original goes on from the same place, once per run (`original`).
+  - ⚠ `Textures` reads through a `FileChannel`, never a mapping (Windows could not evict it), and reopens it after an
+    interrupt, which closes the channel.
 - Locks: `signals` (status writes, triggers), `clock` (passive clock pair, order `clock` → `signals`), `releaseLock`.
   `lifecycleSerial` makes stale passes unable to publish status.
-  ⚠ `currentFrameIndex` is written before `time`, so whoever sees the new time steps from the new frame.
+  ⚠ `currentDelayMs` is written before `time`, so whoever sees the new time steps by the new delay.
 - `canSeek()` = `playable && animated`. `duration()` = the known duration (a timed still reports its `displayTime`).
   `stop()` keeps the texture. `release()` throws from its own threads and after a 5 s wait for the image preparation.
 
@@ -1229,7 +1395,13 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   a disabled cache. A bounded fetch fails (the caller then streams directly) without `Content-Length`, over
   `maxBytes`, on ICY streams or on a body shorter than its length. The first two and ICY are remembered (`refused`, the
   last 256) and answer null without another request until the limit grows.
-- Key = SHA-256 of the URI + header lines. Expiry from `Cache-Control`/`Pragma`/`Expires`, else `DEFAULT_TTL_MS=7
+- What WaterMedia makes itself (thumbnails, `TextureCache`) lives in the same store under a `water://` key: `make(key,
+  bytes, expiresAt)` / `made(key)`, or `part()` → `make(key, part, expiresAt)` / `madeFile(key)` for a large body, and
+  `drop(key)`. ⚠ A `part` that `make` refuses is the caller's to delete.
+  - `stamp(uri, headers, accept)` → `Stamp(name, size, expiresAt)` names the stored body, null without one. ⚠ The name
+    holds the date of the file: two bodies of one address may share size and expiry.
+  - ⚠ `commit` always replaces the body of a key in one move, also at the same size.
+- Key = SHA-256 of the URI + header lines + `Accept`. Expiry from `Cache-Control`/`Pragma`/`Expires`, else `DEFAULT_TTL_MS=7
   days`. Access-ordered LRU evicted to `player.cacheBudget` MB after each write. The index is rewritten atomically
   on every mutation. Store failures never fail the download (`writeWarned` once).
 - Transfers run on the cached pool `MediaCache` and callers wait with an interruptible `future.get()`. In-flight
@@ -1242,12 +1414,14 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 ### 8.1 `GFXEngine` (abstract sealed, permits `VKEngine`, `GLEngine`, `HeadlessGFXEngine`, `SWEngine`)
 - State (volatile): `format`, `width`, `height`, `bits`, `color`, `released`, `framed`. `SENTINEL_TEXTURE=-1L` for
   backends without a handle. Public: `width()`, `height()`, `format()`, `bits()`, `released()`, `texture()`,
-  `supports(PixelFormat[, int bits])` (default: raw formats at 8/10/12/16/32 bits, BCn declined by every backend),
+  `supports(PixelFormat[, int bits])` (default: raw formats at 8/10/12/16/32 bits. BC1, BC3 and BC7 only on `GLEngine` and `VKEngine`, whose
+  device decides, and there is no software decoder for them),
   `preload()`, `release()` (final, test-and-set then `destroy()` once).
 - Package-private driver API (single producer thread): final `format(fmt, w, h[, bits[, Colorimetry]])` → hook
   `apply(...)`, final `upload(ByteBuffer[] planes, int[] strides)` (direct buffers, strides in bytes, 0 = tight,
   planes stay valid until the second later upload returns) → hook `push`, `preload(ByteBuffer[])`, `frame(int)`,
-  `alignment()`, `release(ByteBuffer)`. Statics `minBytes(stride, rowBytes, rows)`, `bitScale(bits)`.
+  `alignment()`, `release(ByteBuffer)`. Statics `minBytes(stride, rowBytes, rows)`, `bitScale(bits)`,
+  `constants(Colorimetry, ...)` (§8.4).
 - ⚠ Order: `format` before the first `upload` and on every layout change, `preload(frames)` after `format`. `format`
   resets the layout, so issue it only on a layout change: SW engines show nothing until the next upload, GL and VK
   keep showing the last frame (GL drops its preloaded frame textures). Always handle a `format()` that returns
@@ -1264,19 +1438,23 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   conversion layout: never move an engine between contexts.
 - Upload path with a render thread: the producer `push` copies the planes into a persistent mapped ring
   (`RING_SLOTS=4`, `ARB_buffer_storage`) or snapshots client buffers, stores the latest-wins `pending` and calls
-  `Hub.schedule(this)` (one `Hub` per render thread posts a single `drainAll` task per frame). Render thread:
+  `Hub.schedule(this)` (one `Hub` per render thread posts a single `drainAll` task per frame, on the executor of the
+  engine that asks, so one with a wrong executor only fails itself). Render thread:
   `Env.save` → `renderSubmission` (texture sub-uploads) → `convertToRGBA()` (fullscreen quad into the RGBA8
   `managedTexture` through the per-context `Kit` program) → `Env.restore()` → `sweepOrphans()`.
 - Without a thread contract (both nulls), or with the producer on `renderThread`, `push` renders at once through
   `NUM_PBOS=2` PBOs (no `pending`, no `Hub`, no ring).
-- `Env` saves and restores exactly the GL state the engine touches, so host state caches stay truthful.
+- `Env` saves and restores exactly the GL state the engine touches, so host state caches stay truthful. ⚠ It asks for
+  `GL.getCapabilities()` before any GL call: without a context that throws ISE, where a GL call would abort the JVM.
 - Conversion kinds and shaders (`opengl/`): GRAY → `gray.frag`, NV12/NV21 → `nv.frag`, YUV420P/422P/444P →
   `yuv3.frag`, YUVA* → `yuva.frag`, YUYV/UYVY → `yuyv.frag` (`texelFetch` pairs). BGRA/RGBA/RGB upload directly.
   Uniform scheme `plane0..3`, `bitScale`, `uvSwap`, `outputWidth`, `colorimetry[4]`. A compile failure marks the kind
   in `Kit.failKinds`, `supports()` turns false and the producer converts to BGRA first.
-- `supports`: BGRA/YUYV/UYVY at 8 bits only, RGB/RGBA at 8 or 16, every other raw format at any depth the base
-  accepts.
-- Frame-texture fast path: `preload()` is always true. `preload(ByteBuffer[])` (direct BGRA/RGBA/RGB only) uploads
+- `supports`: BGRA/YUYV/UYVY at 8 bits only, RGB/RGBA at 8 or 16, BC1/BC3 with S3TC, BC7 with BPTC (macOS lacks it), every
+  other raw format at any depth the base accepts.
+  - ⚠ Blocks are declined until `probe()` runs on the render thread: at once when the engine is created there, else on
+    its next tick. It writes `bptc` before `s3tc`, so ask for BC1 first and whoever sees it already knows about BC7.
+- Frame-texture fast path: `preload()` is always true. `preload(ByteBuffer[])` (direct BGRA/RGBA/RGB/BCn only) uploads
   one texture per frame (one render task per frame from an off-thread caller, all at once on the render thread),
   `frame(i)` selects and `texture()` returns it. The VRAM budget check is in `TxMediaPlayer`.
 - Deletion of exposed textures: `orphanTexture` zero-sizes the storage and queues the name in `ORPHANS`,
@@ -1286,9 +1464,9 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 ### 8.3 `VKEngine` + `VKContext` (`PlayerAPI.vkEngine(VKContext)`)
 - `VKContext` (public interface the host implements, `VulkanRenderBackend` is the reference): `vkInstance()`,
   `physicalDevice()`, `vkDevice()`, `queue()` + `queueFamily()`, `queueLock()`, `memoryProperties()`,
-  `hostImportSupported()`, `minImportedHostPointerAlignment()`, `ycbcrSampler()`, `retire(Runnable)`, `deviceInfo()`
-  (default null = no Vulkan Video) → `DeviceInfo(VkPhysicalDeviceFeatures2 features, List<String>
-  instanceExtensions, deviceExtensions, int[] queueCounts)`.
+  `hostImportSupported()`, `minImportedHostPointerAlignment()`, `ycbcrSampler()`, `textureCompressionBC()` (default
+  false = no BCn), `retire(Runnable)`, `deviceInfo()` (default null = no Vulkan Video) →
+  `DeviceInfo(VkPhysicalDeviceFeatures2 features, List<String> instanceExtensions, deviceExtensions, int[] queueCounts)`.
   - ⚠ `queueLock()` is held by the engine around its submits and fence resets on the host queue and the fence poll
     of `texture()`: the host holds it for its own submits and presents.
   - ⚠ `retire(Runnable)`: the host runs the destroys after its in-flight frames and drains them at device teardown.
@@ -1296,37 +1474,47 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
     the `features` chain must stay allocated.
 - Host rules: release every player before destroying the device or instance (twin included), never touch FFmpeg's
   queues, never `vkDeviceWaitIdle` while players exist (use `vkQueueWaitIdle(queue)` under `queueLock`).
-- Engine: `SLOTS=3` round-robin slots, each with a fence, command buffer, descriptor set, 8-bit output image (RGBA, or
-  BGRA for a BGRA passthrough) and view. `texture()` (render thread, under `queueLock`) returns the newest completed
+- Engine: `SLOTS=3` round-robin slots, each with a fence, command buffer, descriptor set, output image (RGBA, or the
+  layout of a passthrough) and view. `texture()` (render thread, under `queueLock`) returns the newest completed
   slot's `VkImageView`, and the old view stays exposed until a new layout completes. `WAIT_TIMEOUT_NS=5 s` guards a
   wedged GPU (`failed` parks the engine and a release then leaks its objects with an ERROR).
 - Upload routes chosen in `apply`:
-  - RGBA passthrough (BGRA/RGBA copy into the output image).
+  - Passthrough: BGRA, RGBA and the blocks of BC1/BC3/BC7 are copied into the output image as they are.
   - Compute conversion (`vulkan/convert.comp`, modes `MODE_GRAY=0, NV12=1, NV21=2, YUV3=3, YUVA=4, YUYV=5, UYVY=6,
     RGBA=7`, push block `PUSH_BYTES=96`).
   - YCbCr sampler conversion (`vulkan/ycbcr.comp`): only 8-bit NV12/YUV420P/422P/444P, SDR, not wide, with the
     right format features and even sizes where the subsampling needs them.
   - Planes arrive by zero-copy host-pointer import (`VK_EXT_external_memory_host`, buffer address and capacity
-    multiples of `minAlign`, cached per base address, `release(ByteBuffer)` must precede freeing) or by per-slot
-    persistent staging buffers.
-- `supports`: `RGB` never, BGRA/RGBA/YUYV/UYVY at 8 bits only, others need SAMPLED+FILTER_LINEAR+TRANSFER_DST on the
-  R/RG plane format. `convertBroken` (a shaderc failure) → only BGRA/RGBA for the whole process.
+    multiples of `minAlign`) or by per-slot persistent staging buffers.
+  - `importCache` keys the imports by base address and holds each buffer, so the garbage collector never frees one in
+    use. ⚠ Native memory (`memAlignedAlloc`) needs `release(ByteBuffer)` before it is freed. Past `MAX_IMPORTS =
+    (SLOTS + 1) * MAX_PLANES` the least recently used import goes. ⚠ That is exactly what `FFMediaPlayer` rotates
+    with four planes: raise `PLANE_POOL_SETS` and every YUVA frame is imported again.
+- `supports`: `RGB`, BC2 and BC5 never, BC1/BC3/BC7 with `textureCompressionBC()`, BGRA/RGBA/YUYV/UYVY at 8 bits only,
+  others need SAMPLED+FILTER_LINEAR+TRANSFER_DST on the R/RG plane format. `convertBroken` (a shaderc failure) → only
+  BGRA/RGBA and the blocks for the whole process.
 - Hardware decode: `hwDevice(codecId)` (H264/HEVC/AV1, needs `CodecsAPI.vulkanDecode()`) builds once per `Kit` an
   FFmpeg Vulkan device context:
   - Route A "this device" when the host lends spare queues (own family minus its last queue, compute + transfer +
     decode operations, Vulkan 1.3, `timelineSemaphore` + `synchronization2`, `VK_KHR_video_decode_queue`).
   - Route B "twin" device on the same GPU (external memory and semaphore extensions). Twin frames are imported per
-    decoder image through opaque handles, and a failed twin step sets `twinBroken`.
+    decoder image through opaque handles. A failed twin step sets `twinBroken`: the engine never samples from the twin
+    again, and the frame it held waits for a fence of the twin.
   - `placebo()`: the decoding device has the filter features (`hostQueryReset`, `runtimeDescriptorArray`,
     `shaderStorageImageArrayNonUniformIndexing`, `maintenance4`), a free graphics queue, and the natives have
     `libplacebo`.
-  - `samples(AVFrame)` / `upload(AVFrame)` follow the `hwcontext_vulkan.h` protocol (`lock_frame`, timeline
-    semaphores, layout write-back, `unlock_frame`). Frames the engine cannot sample are downloaded by the player.
+  - `samples(VkFrame)` / `upload(VkFrame)` follow the `hwcontext_vulkan.h` protocol (`VkFrame.lock`, timeline
+    semaphores, `VkFrame.update`, `unlock`). Frames the engine cannot sample are downloaded by the player.
+  - A slot holds the frame it reads (`Slot.held`) until its fences signal: `recycle` (next use of the slot) and
+    `waitAllIdle` give it back to the decoder's pool.
+  - The engine references one pool at a time (`framesRef`, `framesPool`). A refused one is let go and stays refused by
+    its number (`refusedPool`), checked and logged once. ⚠ Tell pools apart by `VkFrame.poolId()` (§6.4), never by
+    address.
   - ⚠ The FFmpeg Vulkan bindings (`AVVulkanDeviceContext`, `AVVulkanFramesContext`, `AVVkFrame`, `av_vk_*`) live in
     `natives.ffmpeg.avutil` and `global.avutil`: no `avutil_vulkan` class exists.
 - `Kit` (per `VkDevice`, refcounted): sampler, descriptor and pipeline layouts, lazily built compute pipelines,
   `ycbcrs` map, `formatFeatures` cache, `hwDevice`/`decodeOps`/`twin`. SPIR-V is compiled once per process with
-  shaderc from `IOTool.shader(name)`. ⚠ Not implemented: the `preload`/`frame` fast path and BCn.
+  shaderc from `IOTool.shader(name)`. ⚠ Not implemented: the `preload`/`frame` fast path, so every animation streams.
 
 ### 8.4 Software and headless engines
 - `SWEngine` (sealed, permits `AWTEngine`, `JFXEngine`): accepts only BGRA/RGBA 8-bit (the producer converts the
@@ -1338,10 +1526,11 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   `preloadedFrames()`, `lastUpload()` (aliases the producer buffer). The inherited `texture()` returns the sentinel
   after the first upload or an accepted `preload(frames)` (only with `preload` true).
 - `Colorimetry(Matrix matrix, boolean full, boolean cositedX, boolean cositedY, Transfer transfer, boolean wide)`
-  (package-private record): `Matrix {BT601, BT709, BT2020}` with `kr/kb`, `Transfer {SDR, PQ, HLG}`, `guess(format,
-  w, h)` (BT.709 when `w ≥ 1280 || h > 576`), `constants(format, w, h, bits)` → 16 floats (range, matrix, chroma
-  siting, transfer/wide) consumed by `colorimetry.glsl` (`ycbcr()`, `display()`: PQ/HLG → linear with SDR white 203
-  nits, BT.2020→709, a highlight knee from 0.75 to a 1000-nit peak, BT.1886 re-encode).
+  (public record in `api/util`): `Matrix {BT601, BT709, BT2020, RGB}`, `Transfer {SDR, PQ, HLG}`, `SRGB`, `BT709`,
+  `guess(format, w, h)` (`SRGB` for RGB, RGBA, BGRA and BCn, else BT.709 when `w ≥ 1280 || h > 576`, BT.601 below).
+  `GFXEngine.constants(color, format, w, h, bits)` → 16 floats (range, matrix, chroma siting, transfer/wide) consumed
+  by `colorimetry.glsl` (`ycbcr()`, `display()`: PQ/HLG → linear with SDR white 203 nits, BT.2020→709, a highlight
+  knee from 0.75 to a 1000-nit peak, BT.1886 re-encode).
 
 ### 8.5 Audio engines
 - `SFXEngine` (abstract sealed, permits `ALEngine`, `JSEngine`): `MIN/MAX_SAMPLE_RATE_HZ 4_000/384_000`, records
@@ -1665,14 +1854,18 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   - Public picks the dialog writes: `container`, `quality`, `video`/`audio` (null = copy), `fps` (0 = source),
     `videoRate`/`audioRate` (slider 0..1), then `changed()`. `effort` and `hardware` need no `changed()`.
   - Presets (`normalize`): `SOURCE` copies both tracks into WEBM when both codecs were born in it, else MP4, else
-    MKV. `COMPATIBILITY` is MP4 + H264/AAC at the best resolution up to 1080p and at most 60 fps. `AUDIO` is the
-    audio container of the source's codec. A codec the container refuses moves to the copy when it fits, else to
-    `VIDEO_FALLBACK` or the first of `AUDIO_CODECS`.
-  - Probes: one `FFTranscoder.probe` per picked resolution URI and one for the first audio track, cached per URI.
+    MKV. `COMPATIBILITY` is MP4 + H264/AAC at the best resolution up to 1080p and at most 60 fps: an H.264 or AAC track
+    is copied, any other and an H.264 above 60 fps is encoded. `AUDIO` is the audio container of the source's codec. A
+    codec the container refuses moves to the copy when it fits, else to `VIDEO_FALLBACK` or the first of `AUDIO_CODECS`.
+    A copied video always has `fps` 0.
+  - `videoAllowed`/`audioAllowed(codec)`: the container carries it and this install encodes it (`Registry.encodes`). Null
+    asks for a copy (`copies`), which needs no encoder: MKV takes any, the rest no Vorbis and only 16-bit PCM.
+  - The worker runs an `FFTransmuxer` (§6.5). ⚠ A rate in its `Encoding` forces an encode, so a copied track gets none.
+  - Probes: one `FFProbe.probe` (§6.4) per picked resolution URI and one for the first audio track, cached per URI.
     ⚠ A running probe cannot be cancelled: its result is dropped when the source changed.
   - The slider bitrates never go above the source's (guessed when unknown: 0.07 bits per pixel, 64 kbps per
     channel). FLAC ignores its slider.
-  - `start()` only when `ready()`: the file goes to `<user.home>/Downloads`, else `<cwd>/downloads`, under a
+  - `start()` only when `ready()` (probes landed, a known length, every track copyable or encodable): the file goes to `<user.home>/Downloads`, else `<cwd>/downloads`, under a
     sanitized name the worker reserves with an empty file. `shutdown()` cancels and waits up to 3 s so the `.part`
     is deleted before exit.
   - ⚠ Pictures are never offered, a live media (length 0) never becomes `ready()`, and only the first audio track
@@ -1773,12 +1966,14 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 | Owner | Thread / executor | Purpose |
 |---|---|---|
 | `MediaPlayer` | `MediaSync` single daemon (NORM-2), 50 ms | Follower corrections and `ServerMediaPlayer` clocks |
-| `MRL.Session` | `MRL-Loader` fixed `min(4, cpus)` (NORM-1) | Async resolution |
+| `MRL.Session` | `MRL-Loader` fixed `min(4, cpus)`, `Thumbnails` fixed 2 (NORM-1) | Async resolution, virtual thumbnails |
+| `Thumbnails` | `Thumbnails-Timer` scheduled pool of 1 | Cuts a thumbnail past its limit |
 | `NetworkCache` | `MediaCache` cached pool (NORM-1) | Downloads |
-| `TxMediaPlayer` | `TxPlayer-SingleFrame` fixed `max(1, baseThreads)`, `TxPlayer-Stream` per animation | Image prepare, streaming decode |
+| `TxMediaPlayer` | `TxPlayer-SingleFrame` fixed `max(1, baseThreads)`, `TxPlayer-Stream` per animation, one more while it plays backwards | Image prepare, streaming decode |
+| `TextureCache` | `TextureCache` pool of 1 (`MIN_PRIORITY`), gone after an idle minute | Image encode to BCn |
 | `Lookahead` | `Codec-Lookahead` fixed `baseThreads` (NORM-1) | Frames decoded ahead |
 | `FFMediaPlayer` | `FFThread-N-lifecycle`, `FFThread-N-hls-probe` | Consumption loop, HLS live/VOD probe |
-| `FFDecoder` | `FFThread-N-demux`, `-track`, `-video`, `-audio` | Read each input, decode each stream |
+| `Pipeline` | `FFThread-N-demux`, `-track`, `-video`, `-audio` | Read each input, decode each track |
 | `CodecsAPI.NativeLog` | `FFmpeg-Log` daemon, `FFmpeg-Log-Quiet` shutdown hook | FFmpeg log lines |
 | `NetworkAPI` | `NetworkAPI-Upload` fixed 4 | Uploads, server probes |
 | `NetworkServer` | `NetworkServer` elastic pool, `NetworkServer-Deadline` scheduler | Requests, idle watchdogs |
@@ -1787,8 +1982,8 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 | App | `WaterMediaApp-Init`, `WaterMedia-GlowPulse`, `WaterMedia-PlayerRelease` (chained), `LogUploader-*`, `CacheCleaner-*`, `MediaDownloader-*`, `WaterMedia-CacheSize`, `*-LoadTimeout`, `WaterMedia-ConfigSave` | Boot, repaint, teardown, dialogs, saves |
 
 - Key locks: `MediaPlayer.tickLock` (armed/heard/TICKING) and the `statusEvents` monitor (ordered delivery),
-  `MasterClock` `ReentrantLock` + `Condition` (mutations, reads are volatile), `FFMediaPlayer.lifecycleLock` and
-  `releaseLock`, `FFDecoder.control` (generation, floor, hold, reader flags), `FrameQueue.lock`/`PacketQueue.lock`,
+  `PlaybackClock` `ReentrantLock` + `Condition` (mutations, reads are volatile), `FFMediaPlayer.lifecycleLock` and
+  `releaseLock`, `Pipeline.control` (generation, direction, floor, hold), the `FrameQueue`, `PacketQueue` and `FramePool` monitors,
   `MRL` Session monitor + `loadLock`, `NetworkCache` store monitor, `GLEngine` `HUBS`, `KITS`, `ringLock` and the hub
   monitor, `VKEngine` engine monitor, `ctx.queueLock()` (shared with `VulkanRenderBackend`), `KITS`, `Kit.hwLock`
   and `VKEngine.class` (SPIR-V), `TxMediaPlayer` `clock` → `signals` (`signals` is taken inside `clock`, never the
@@ -1807,19 +2002,21 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 
 | Key | Default (range) | Read by |
 |---|---|---|
-| `codecs.maxImageSourceSize` | 128 MB (≥ 1) | `TxMediaPlayer.openSource` (download cap) |
-| `codecs.png.failOnCorruptedData` / `useBKGDChunk` | true / false | `PngReader` |
-| `codecs.svg.maxSize` | 512 px (1..8192) | `SvgReader` |
+| `codecs.maxImageSourceSize` | 128 MB (≥ 1) | `TxMediaPlayer.fetch` (download cap) |
+| `codecs.maxRegisteredSourceSize` | 256 MB (1..2047) | `Pipeline`, `Thumbnails` (videos and songs of a registered format, read whole into memory) |
+| `codecs.png.failOnCorruptedData` / `useBKGDChunk` | true / false | `PngDemuxer` |
+| `codecs.svg.maxSize` | 512 px (1..8192) | `SvgDemuxer` |
 | `codecs.vp8.brokenTokens` | false | `VP8LossyDecoder` |
 | `codecs.ffmpeg.disable` / `customPath` (folder of a user FFmpeg 9, bare libraries or a complete native set, §6.1) | false / "" | `CodecsAPI.start` / `startFFmpeg` (startup only) |
-| `codecs.ffmpeg.hardwareAccel` | true | `FFDecoder.initVideo` |
+| `codecs.ffmpeg.hardwareAccel` | true | `FFDecoder.start` |
 | `codecs.ffmpeg.trackPacketReads` | 3 (1..12) | Nothing, kept so config files load |
 | `codecs.ffmpeg.cache` / `cacheMaxResponse` | true / 10 MB | `FFMediaPlayer.Callbacks.cached` |
-| `codecs.ffmpeg.analyzeDuration` / `probeSize` | 7000 ms (0..60000) / 10 MB | `FFDecoder.inputOptions` |
+| `codecs.ffmpeg.analyzeDuration` / `probeSize` | 7000 ms (0..60000) / 10 MB | `FFSource.probing` |
 | `player.defaultQuality` | `HIGHER` | `MediaPlayer` field init |
 | `player.mrlCleanupInterval` | 60.0 min (≥ 1) | `MRL` sweep |
 | `player.cacheBudget` | 8192 MB | `NetworkCache` eviction |
-| `player.watertx.cache` / `texturesBudget` | true / 32 MB (0..512, 0 = streaming) | `TxMediaPlayer` |
+| `player.watertx.cache` / `texturesBudget` | true / 32 MB (0..512, 0 = streaming) | `TxMediaPlayer`, and `cache` also `Thumbnails` and `TextureCache` |
+| `player.watertx.cacheCodec` | `BC7` (`BC3`, `BC1`) | `TextureCache` |
 | `player.whitelist.enable` / `sites` / `trustLocal` | false / `youtube.com`, `youtu.be`, `twitch.tv`, `imgur.com`, `kick.com` / true | `MediaPlayer.checkSite` (per MRL load and per player) |
 | `player.blacklist.enable` / `sites` | false / empty | `MediaPlayer.checkSite` (per MRL load and per player) |
 | `platforms.allowMatureContent` | false | mature checks in the web handlers |
@@ -1852,14 +2049,18 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   writes the prefix and the app's log upload lists the codes it finds (§12.1).
   - Registry: the constants live in `WaterMedia.java` after the default paths: `ERR_UNKNOWN = 0` (reserved, no
     site), then one `// <PACKAGE> <first>-<last>` comment per range holding one `// Class first-last` comment per
-    block over its constants. Each source file owns one block of its package range (nested types share it).
-    Binaries declares its own in `WaterMediaBinaries.java` with the prefix `ERR_BIN_`.
+    block over its constants. Each source file owns one block of its package range (nested types share it, and so do
+    the demuxer and decoder, or the muxer and encoder, of a house-made format). Binaries declares its own in
+    `WaterMediaBinaries.java` with the prefix `ERR_BIN_`.
   - Ranges and the next free block: root 1-99 (30), `tools` 100-399 (180), `api/util` 400-699 (490), `api/network`
-    700-999 (770), `api/player` 1000-1999 (1300), `api/platform` 2000-3999 (2460), `api/codecs` 4000-7999 (5300),
+    700-999 (770), `api/player` 1000-1999 (1340), `api/platform` 2000-3999 (2460), `api/codecs` 4000-7999 (6460),
     `bootstrap` and app 8000-8999 (8220), Binaries and extensions 9000-9999 (9130).
   - ↪ Read the block of a class from its `// Class first-last` comment in the registry file. A class added later
-    sits after the last block of its range (`FFTranscoder` 5230-5289, `Lookahead` 5290-5299, `MediaDownloader`
-    8210-8219). `ThreadTool` owns no block (`safeCall` forwards its caller's code) and 4630-4639 is unused.
+    sits after the last block of its range (`Pipeline` 1320-1339, `FFTransmuxer` 6370-6409, `MediaDownloader`
+    8210-8219). `ThreadTool` owns no block (`safeCall` forwards its caller's code), and 4630-4639 and 5970-5999 are
+    unused.
+  - ⚠ A code whose site is gone stays in its block as `@Deprecated` and its number is never used again (public API). The
+    blocks of the codec classes removed in the rework (`ImageReader`, `PngReader`, `FFTranscoder`...) hold only those.
   - New codes: a new site declares a new constant with the next unused value of its class block and the class
     prefix. A new class adds a `// Class first-last` comment with the next free block of its package (blocks hold
     about twice their sites, rounded up to a ten) and moves that package's "next" above. A folder outside these
@@ -1867,16 +2068,18 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   - `ErrorCodeInventoryTest` enforces it over the main sources of the core and Binaries: every site (`new
     ...Exception(`, `new ...Error(`, `LOGGER.error(`, `ThreadTool.safeCall(`) carries an `errCode(` of a declared
     constant, used by that site only, inside the range of its package and followed by `+ "Failed to`. No value or
-    name repeats and every constant but `ERR_UNKNOWN` has its site. ⚠ A numeric literal or a declaration with
-    digit underscores (`4_750`) fails it.
+    name repeats and every constant has its site, but `ERR_UNKNOWN` and the `@Deprecated` ones, which have none. ⚠ A
+    numeric literal or a declaration with digit underscores (`4_750`) fails it.
   - ⚠ Tests that match an error message match its code too, so renumbering a site breaks them. `BootstrapProbe`
     needs the double-load message of a module to end with `is already loaded`.
-- Hardening: decoder budgets (`ImageReader.MAX_DECODED_BYTES`, `Limits`, per-reader caps), allocation after
+- Warning codes (`wm_warn`): `WARN_*` in `WaterMedia.java`, by the same ranges but numbered apart. They are what did not
+  stop the work: `Warnings.add(IT, code, message)` lists each in a `warnings()`, and `DataTool.warnCode` prints them.
+- Hardening: decoder budgets (`CodecsAPI.MAX_IMAGE_BYTES`, `Limits`, per-format caps), allocation after
   validation, bounded inflate, XXE closed, hostile corpus `src/test/resources/pentest/*` (`PentestTest`, generator
   `MaliciousImages`), bounded downloads with mandatory SHA-256 (`NetRequest.download`, provisioning), HTTPS-only
   provisioning, cross-origin header stripping (Java and the FFmpeg patch), file-server token, size and storage
   limits, symlink refusal (`NOFOLLOW_LINKS`), TLauncher refusal, `DEFAULT_NETWORK_TOKEN` refused off loopback.
-  ⚠ The test JVM needs heap and direct memory above `MAX_DECODED_BYTES` (`test_max_heap`,
+  ⚠ The test JVM needs heap and direct memory above `MAX_IMAGE_BYTES` (`test_max_heap`,
   `test_max_direct_memory`), else a bomb ends as OOM instead of proving the cap.
 
 ## 16. Tests (`src/test`)
@@ -1909,12 +2112,15 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
   - `AppConfigProbe`: `defaults`, `shared`, `malformed`, `override` (launched by `AppConfigTest`).
   - `FFAudioTracksTest.main` (`cdn`: the parent answers for `googlevideo.com` as the `http_proxy` FFmpeg reads).
   - `NetworkServerTest.main` (`storage-lock`), `NetworkAPITest.main` (`host`), `FFmpegLogRoutingTest.main` (`exit`).
+  - `RegisteredFormatProbe` (`registered-no-ffmpeg`) and `ThumbnailsTest.main` (FFmpeg off): registered formats without
+    FFmpeg. `IspcProbe`: `no-ffmpeg`, `early`, `missing`, `corrupt`, `failed-install`, `no-binaries` (one load of the
+    ISPC natives per process). `WaterMediaConfigProbe`: `default`, `chosen`.
   - `PlatformSmokeTest` is a manual network harness with a `main`, not a JUnit test.
 - Test seams in main code (`// TEST SEAM:` package-private constructors): `OdyseePlatform`, `YouTubePlatform`,
   `MediaDownloader(Executor, Path)`, `TextArea(Metrics, ScrollState)`.
 - ⚠ Reflection by name: many tests read or reset private state through `getDeclaredField`/`getDeclaredMethod`
-  (`NetworkAPI`, `NetworkServer`, `PlatformAPI`, `MRL`, `FFDecoder`, `FFMediaPlayer`, `TxMediaPlayer`, `ALEngine`,
-  `GLEngine`, `VKEngine`, `RenderSystem`, `AppBootstrap`, `WaterMediaBinaries`), so a rename compiles and fails at
+  (`NetworkAPI`, `NetworkServer`, `PlatformAPI`, `MRL`, `FFSource`, `FFEncoder`, `FFMuxer`, `FFMediaPlayer`, `TxMediaPlayer`,
+  `ALEngine`, `GLEngine`, `VKEngine`, `RenderSystem`, `AppBootstrap`, `WaterMediaBinaries`), so a rename compiles and fails at
   run time. Grep the tests for the member before renaming it.
 - Tests that touch shared state: `NetworkServerTest`, `NetworkAPITest` and `SiteListsTest` snapshot and restore the
   config fields they change. `LogUploaderTest` expects a test JVM that loads classes from a directory
@@ -1924,13 +2130,16 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 - Byte-exact checks: `PentestTest` (every refusal must start with the `(wm_err:NNNN)` of the check its fixture
   targets, an accepted file must decode or lose only the chunk under attack), `MaliciousImages` (the corpus
   generator, its `main` must reproduce every committed file byte for byte), `VP8LossyDecoderTest` (SHA-256 pins
-  verified against FFmpeg's VP8 decoder), `FFDecoderTest$SegmentRetries` (pins the fix of watermedia#280),
-  `FFDecoderTest$KeptConnections` (pins two fixes of FFmpeg PR 26456, fails on natives without them).
+  verified against FFmpeg's VP8 decoder), `FFStreamingTest$Segments` (pins the fix of watermedia#280),
+  `FFStreamingTest$Playlists` (pins two fixes of FFmpeg PR 26456, fails on natives without them), `XCodecTest` and
+  `XWriterTest` (what the codecs of 3.0 delivered before their rewrite, kept in `recorded/`: a wanted change of output
+  edits its case there).
 - ↪ Support helpers (`org.watermedia.test.support`), reuse them instead of hand-rolled latches, byte builders or
   contexts:
   - `Fixtures`: resource paths and constants (`MP4_H264`, `PNG_STATIC`, `GIF_ANIMATED`, `JPEG_GRAY`, `M3U_IPTV`...),
     `readAll`, `fileUri`, media generators (`wav`, `tone`, `level`, `dubbed`, `segment`, `transportSegments`, `webm`,
-    `clip`, `holed`, `rotated`).
+    `clip`, `covered`, `holed`, `rotated`, `sine`). `CountedMedia` writes media whose pictures and samples tell their own
+    number, to know exactly what plays.
   - `MediaBootstrap` (above), `MediaProbe` (reads a written file back with libavformat), `PlayerWait`
     (`awaitStatus`, `awaitCondition`), `LogCapture` (TRACE capture of a named logger), `OpenALContext` (skips
     without OpenAL).
@@ -1938,10 +2147,14 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
     (keep-alive HTTP/1.1 that resets or goes silent on an idle connection, counts `requests`, `cuts` and
     `connections`), `RtspOrigin` (RTSP camera that closes a silent session), `Origin` (one body under every path: ranges, an endless feed, `hold`/`release` to park requests).
   - Pixels and bytes: `YuvFrames`, `ImageBytes` (PNG/RIFF builders, bit writer), `PamImage`, `PixelDiff`,
-    `FrameReplay`, `DdsFixture`, `Vp8BoolEncoder`, `RecordingBackend` (GPU-less `RenderBackend` that records calls).
+    `DdsFixture`, `BcBlocks` (decodes BCn), `Vp8BoolEncoder`, `RecordingBackend` (GPU-less `RenderBackend` that records calls).
+  - Codecs: `PictureReader` (walks an image through its `Demuxer`), `CodecRoute`/`CodecRoutes` + `Recorded` (compare a
+    demuxer and its decoder with `recorded/*.txt`), `ToyFormat` (formats a mod would register, counting what stays open).
+    `Timeline` is a host clock for the players.
 - Fixtures (`src/test/resources`): `gif/`, `jpeg/` (`1.jpg` to `4.jpg` and `6.jpg` progressive, `7.jpg` baseline 4:2:0,
   `raw/*.pam` references), `png/` (+`raw/`), `webp/{lossless,lossy,animated}`, `netpbm/`, `svg/` (+`png/` renders),
-  `mp4/fibonaccisongh264.mp4`, `m3u/iptv_sample.m3u8`, `pentest/{dds,gif,jpeg,netpbm,png,svg,webp}`, `log4j2.xml`.
+  `mp4/fibonaccisongh264.mp4`, `m3u/iptv_sample.m3u8`, `pentest/{dds,gif,jpeg,netpbm,png,svg,webp}`, `recorded/`
+  (results of the old codecs as text, plus the short clips they were taken from), `log4j2.xml`.
   `src/test/tools/GeneratePngReference.java` and `GenerateJpegReference.java` write the references (Java source
   launcher). ⚠ `.gitattributes` marks `pentest/**` and every `*.pam` `-text`: a byte-exact fixture without a zero
   byte in its first 8000 bytes is sniffed as text and rewritten to CRLF by a checkout with `core.autocrlf=true`.
@@ -2014,12 +2227,12 @@ queries `ffmpegLoaded`, `ffmpegError` and `vulkanDecode` stay supported. Players
 ## 19. Known gaps and disabled code
 - Disabled: libplacebo deinterlace (`Placebo.OPTIONS`), `@SuppressWarnings("deprecation")` on `VKEngine.twinStep`
   (`lock_queue`).
-- Not implemented (by design, tracked in `TODO.md`): BC texture sampling in any engine and DDS dispatch in
-  `CodecsAPI.reader`, the VK `preload`/`frame` fast path, HDR tone mapping on software engines, AV2 downloads.
+- Not implemented (by design, tracked in `TODO.md`): the VK `preload`/`frame` fast path, HDR tone mapping on
+  software engines, AV2 downloads. Only `GLEngine` and `VKEngine` take BCn blocks, the software engines refuse them.
 - Codec limits (§6.2): JPEG 12-bit/CMYK/arithmetic/lossless, SVG text/use/clip/mask/filter/radial, WebP ANIM
   background and VP8 scaling bits, PNG 16-bit output and ICC application, GIF LZW min code 1.
 - Platform notes: the site lists judge only the link of an MRL, so `PlatformAPI.fetch`/`search` called directly,
-  thumbnails and resolved sources are never checked. Mature checks exist only where the service exposes a flag.
+  platform thumbnails that are not opened as an MRL and resolved sources are never checked. Mature checks exist only where the service exposes a flag.
   Sendvid and yt-dlp resolves can hold a loader thread for 60/120 s. Twitch persisted-query hashes rotate.
   The FFmpeg natives of macOS declare macOS 15.0 as their minimum (`LC_BUILD_VERSION`) because their rebuild sets no
   `MACOSX_DEPLOYMENT_TARGET`, and whether an older macOS loads them is untested. The ISPC ones declare 11.0.
