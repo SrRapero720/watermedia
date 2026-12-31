@@ -167,6 +167,38 @@ public class NetworkCacheTest {
         }
 
         @Test
+        @DisplayName("Another body of the same key and size takes the place of the old one, counts once and leaves no unfinished file")
+        void replaces(@TempDir final Path cache) throws Exception {
+            final int budget = WaterMediaConfig.player.cacheBudget;
+            WaterMediaConfig.player.cacheBudget = 1;
+            try {
+                NetworkCache.start(cache);
+                final URI key = URI.create("water://textures/made");
+                final long end = System.currentTimeMillis() + 60_000L;
+                final byte[] bytes = new byte[400_000];
+                assertTrue(NetworkCache.make(key, bytes, end));
+                for (int i = 1; i <= 3; i++) {
+                    bytes[0] = (byte) i;
+                    if (i < 3) assertTrue(NetworkCache.make(key, bytes, end + i));
+                    else {
+                        final Path part = NetworkCache.part();
+                        Files.write(part, bytes);
+                        assertTrue(NetworkCache.make(key, part, end + i));
+                        assertTrue(Files.notExists(part), "it moved");
+                    }
+                    assertEquals(i, NetworkCache.made(key).bytes()[0], "the new body");
+                    assertEquals(end + i, NetworkCache.made(key).expiresAt(), "and its own end");
+                }
+                assertTrue(NetworkCache.make(URI.create("water://textures/other"), new byte[400_000], end));
+                assertNotNull(NetworkCache.made(key), "it counts once, so both fit");
+                NetworkCache.start(cache);
+                assertEquals(3, NetworkCache.made(key).bytes()[0], "the index knows it");
+            } finally {
+                WaterMediaConfig.player.cacheBudget = budget;
+            }
+        }
+
+        @Test
         @DisplayName("The stamp of a source names the body stored now, and there is none without one")
         void stamps(@TempDir final Path cache) throws Exception {
             NetworkCache.start(cache);

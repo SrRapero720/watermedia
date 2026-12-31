@@ -365,21 +365,17 @@ final class NetworkCache {
         final Path file = file(store, hex);
         synchronized (store) {
             if (active != store) return null;
-            final Entry existing = stored(store, hex);
-            if (existing != null) {
-                if (existing.size == size) return file;
-                delete(store, hex);
-            }
+            // IT TAKES THE PLACE OF THE ONE BEFORE IN ONE MOVE: AN EQUAL SIZE DOES NOT MAKE THEM THE SAME BODY
             IOTool.move(partial, file);
-            store.index.put(hex, new Entry(hash, expiresAt, size, contentType));
-            store.totalBytes += size;
+            final Entry old = store.index.put(hex, new Entry(hash, expiresAt, size, contentType));
+            store.totalBytes += old == null ? size : size - old.size;
             // EVICTS FROM THE LEAST RECENTLY USED END UNTIL THE STORE FITS; THE FRESH ENTRY IS THE TAIL AND FITS ALONE
             final Iterator<Map.Entry<String, Entry>> eldest = store.index.entrySet().iterator();
             while (store.totalBytes > budget) {
-                final Map.Entry<String, Entry> old = eldest.next();
-                if (old.getKey().equals(hex)) break;
-                Files.deleteIfExists(file(store, old.getKey()));
-                store.totalBytes -= old.getValue().size;
+                final Map.Entry<String, Entry> least = eldest.next();
+                if (least.getKey().equals(hex)) break;
+                Files.deleteIfExists(file(store, least.getKey()));
+                store.totalBytes -= least.getValue().size;
                 eldest.remove();
             }
             flushIndex(store);

@@ -20,12 +20,14 @@ import org.watermedia.api.codecs.ffmpeg.FFPacket;
 import org.watermedia.api.codecs.ffmpeg.FFSource;
 import org.watermedia.api.codecs.ffmpeg.VkFrame;
 import org.watermedia.api.util.HttpHeaders;
+import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.SampleType;
 import org.watermedia.natives.ffmpeg.avutil.AVBufferRef;
 import org.watermedia.natives.ffmpeg.global.avutil;
 import org.watermedia.test.support.CountedMedia;
 import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.MediaBootstrap;
+import org.watermedia.test.support.ToyFormat;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -96,6 +98,37 @@ public class PipelineReverseTest {
             pool = run.pool;
         }
         assertEquals(0, pool.used(), "every picture kept was given back");
+    }
+
+    @Test
+    @DisplayName("Pictures an engine takes in a larger layout keep to the same limit from the first part")
+    void largerLayout() throws Exception {
+        final int frames = 120, width = 1_280, height = 720;
+        final Path file = CountedMedia.video(media.resolve("larger.mp4"), width, height, FPS, frames, 600, 2, false);
+        final int room = 128 * 1_024 * 1_024 / (width * height * 4);
+        try (final Run run = new Run(file, true, false)) {
+            run.expanded = true;
+            run.back(Pipeline.END);
+            assertEquals(IntStream.range(0, frames).map(i -> frames - 1 - i).boxed().toList(), run.pictures(width, height));
+            assertTrue(run.most <= room * 2 + 1, () -> run.most + " pictures were kept at once, " + room * 2 + " fit");
+        }
+    }
+
+    @Test
+    @DisplayName("Pictures without a time come in their order in every part")
+    void untimed() throws Exception {
+        ToyFormat.register();
+        ToyFormat.timeless = true;
+        final Path file = ToyFormat.write(media.resolve("untimed.toy"), MediaType.VIDEO, 60, 40);
+        try (final Run run = new Run(file, true, false)) {
+            run.heavy = 32 * 1_024 * 1_024; // FOUR FIT, OF GROUPS OF TEN
+            run.back(Pipeline.END);
+            final List<Integer> shown = new ArrayList<>();
+            for (int number; (number = run.gray()) >= 0;) shown.add(number);
+            assertEquals(IntStream.range(0, 60).map(i -> 59 - i).boxed().toList(), shown);
+        } finally {
+            ToyFormat.reset();
+        }
     }
 
     @Test
@@ -245,6 +278,19 @@ public class PipelineReverseTest {
     }
 
     @Test
+    @DisplayName("From the first instant until it is read the sound of a video counts as coming, and past where it ends it does not")
+    void soundToCome() throws Exception {
+        final Path file = CountedMedia.video(media.resolve("come.mkv"), WIDTH, HEIGHT, FPS, 230, 40, 0, true);
+        try (final Run run = new Run(file, true, true)) {
+            run.back(Pipeline.END);
+            while (run.pipeline.audioFrames().empty()) {
+                assertTrue(!run.pipeline.audio() || run.pipeline.audioComing() || !run.pipeline.audioFrames().empty(), "nobody waits for a sound that comes");
+                assertEquals(null, run.failure);
+            }
+        }
+    }
+
+    @Test
     @DisplayName("Muted sound is not decoded and comes back in the place of the clock")
     void mutedSound() throws Exception {
         final Path file = media.resolve("muted.wav");
@@ -303,6 +349,8 @@ public class PipelineReverseTest {
         private int most;
         private FramePool pool;
         private int gaps;
+        private boolean expanded; // THE ENGINE TAKES BGRA
+        private int heavy;        // BYTES EACH PICTURE TAKES, WHATEVER IT HOLDS
         private AVBufferRef device;
         private volatile boolean virtual;
         private long endMs = Pipeline.NONE;
@@ -347,6 +395,23 @@ public class PipelineReverseTest {
             }
         }
 
+        // THE LEVEL OF THE NEXT PICTURE OF THE TOY FORMAT, OR -1 AT THE END
+        private int gray() throws IOException {
+            while (true) {
+                assertEquals(null, this.failure);
+                final boolean ended = this.pipeline.ended();
+                final FrameQueue.Slot<IFrame> slot = this.pipeline.videoFrames().peek();
+                if (slot == null && ended) return -1;
+                if (slot == null) {
+                    Thread.onSpinWait();
+                    continue;
+                }
+                final int gray = slot.frame().download().pixels().get(0) & 0xFF;
+                this.pipeline.videoFrames().next();
+                return gray;
+            }
+        }
+
         private List<Integer> pictures(final int width, final int height) {
             final List<Integer> numbers = new ArrayList<>();
             for (int number; (number = this.next(width, height)) >= 0;) numbers.add(number);
@@ -358,7 +423,7 @@ public class PipelineReverseTest {
             long end = Pipeline.NONE;
             while (true) {
                 assertEquals(null, this.failure);
-                final boolean ended = this.pipeline.ended() || this.pipeline.audio() && !this.pipeline.audioComing();
+                final boolean ended = this.pipeline.ended();
                 final FrameQueue.Slot<Samples> slot = this.pipeline.audioFrames().peek();
                 if (slot == null) {
                     if (ended) break;
@@ -387,8 +452,8 @@ public class PipelineReverseTest {
         public FramePool.Kept keep(final IFrame frame, final FramePool pool) throws IOException {
             this.virtual |= frame instanceof VkFrame;
             final Frame plain = frame.download();
-            final ByteBuffer pixels = pool.take(plain.pixels().remaining());
-            pixels.put(0, plain.pixels(), 0, pixels.capacity());
+            final ByteBuffer pixels = pool.take(this.expanded ? plain.width() * plain.height() * 4 : Math.max(this.heavy, plain.pixels().remaining()));
+            pixels.put(0, plain.pixels(), 0, plain.pixels().remaining());
             this.pool = pool;
             this.most = Math.max(this.most, pool.used());
             return new FramePool.Kept(pool, new Frame(pixels, plain.width(), plain.height(), plain.format(), plain.bits(), plain.color(), plain.timeMs(), plain.durationMs()));

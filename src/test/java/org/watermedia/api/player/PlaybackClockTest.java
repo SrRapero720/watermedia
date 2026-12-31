@@ -8,6 +8,8 @@ import org.watermedia.api.player.MediaPlayer.Status;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -391,5 +393,41 @@ public class PlaybackClockTest {
             assertEquals(Status.WAITING, clock.status());
             assertEquals(2.0, clock.speed(), 0.0, "speed is a player setting, not pipeline state");
         }
+    }
+
+    @Test
+    @DisplayName("Read while its speed changes, the clock never leaves its line")
+    void readsWhole() throws Exception {
+        final PlaybackClock clock = new PlaybackClock();
+        clock.transition(MediaPlayer.Status.LOADING);
+        clock.start(0.0);
+        assertTrue(clock.land(0.0, clock.epoch()));
+        final AtomicBoolean done = new AtomicBoolean();
+        final AtomicLong worst = new AtomicLong();
+        final Thread[] readers = new Thread[3];
+        for (int i = 0; i < readers.length; i++) {
+            readers[i] = new Thread(() -> {
+                long at = System.nanoTime();
+                double last = clock.time();
+                while (!done.get()) {
+                    final long asked = System.nanoTime();
+                    final double time = clock.time();
+                    // AT MOST 4x, SO IT GOES NO FURTHER THAN FOUR TIMES WHAT PASSED SINCE BEFORE THE LAST READ
+                    final double off = Math.abs(time - last) - 4.0 * (System.nanoTime() - at) / 1_000_000_000.0;
+                    worst.accumulateAndGet((long) (off * 1_000.0), Math::max);
+                    last = time;
+                    at = asked;
+                }
+            });
+            readers[i].start();
+        }
+        // THE LONGER A SPEED RAN THE FURTHER A MIX OF TWO IS
+        for (int round = 0; round < 40; round++) {
+            Thread.sleep(60L);
+            clock.speed(round % 2 == 0 ? 4.0 : 1.0);
+        }
+        done.set(true);
+        for (final Thread reader: readers) reader.join();
+        assertTrue(worst.get() <= 20L, () -> "it jumped " + worst.get() + " ms");
     }
 }

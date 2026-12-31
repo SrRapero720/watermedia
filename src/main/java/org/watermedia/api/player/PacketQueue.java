@@ -18,6 +18,7 @@ final class PacketQueue {
     private final ArrayDeque<Entry> packets = new ArrayDeque<>();
     // GUARDED BY this
     private boolean aborted;
+    private boolean working; // THE ENTRY TAKEN LAST IS A SPAN, WHICH GIVES ITS FRAMES UNTIL THE NEXT take
     private long totalBytes;
     private long totalMs;
     private int count; // PACKETS AND SPANS, WITHOUT THE END MARKS
@@ -60,6 +61,7 @@ final class PacketQueue {
     // THE NEXT ENTRY, WAITING WHILE THERE IS NONE. ITS PACKET BELONGS TO THE CALLER, AND ONE WITHOUT IT IS THE END OF THE INPUT. null ONCE THE
     // QUEUE IS ABORTED OR THE WAIT INTERRUPTED
     synchronized Entry take() {
+        this.working = false;
         while (this.packets.isEmpty() && !this.aborted) {
             try {
                 this.wait();
@@ -68,7 +70,10 @@ final class PacketQueue {
                 return null;
             }
         }
-        return this.aborted ? null : this.poll();
+        if (this.aborted) return null;
+        final Entry entry = this.poll();
+        this.working = entry.span() != null;
+        return entry;
     }
 
     // CLOSES EVERYTHING BEFORE THE LAST KEYFRAME AT OR BEFORE A TIME, WHERE A DECODER THAT CANNOT KEEP UP GOES ON, OR RETURNS false WITHOUT ONE
@@ -99,6 +104,9 @@ final class PacketQueue {
     }
 
     synchronized boolean empty() { return this.count == 0; }
+
+    // WHETHER A SPAN WAITS HERE OR IS STILL DECODING
+    synchronized boolean working() { return this.count > 0 || this.working; }
 
     // WHETHER THE END OF THE INPUT CLOSES IT: NOTHING MORE COMES BEHIND WHAT IS QUEUED UNTIL A SEEK
     synchronized boolean closed() { return !this.packets.isEmpty() && this.packets.peekLast().end(); }

@@ -266,13 +266,14 @@ public class FollowerClockTest {
         @DisplayName("A follower whose whole playback fit between two ticks is still replayed by a rewind")
         void playbackBetweenTicksReplays() {
             final ServerMediaPlayer follower = FollowerClockTest.this.follower();
-            follower.syncDuration(100L);
+            follower.syncDuration(400L);
             // THE TICKER STARTS THE FOLLOWER, SO THE LISTENER HOLDS IT UNTIL THE MEDIA IS OVER AND NO TICK SEES IT PLAYING
-            follower.onStatus((player, previous, current) -> { if (current == Status.PLAYING) ThreadTool.sleep(200L); });
+            follower.onStatus((player, previous, current) -> { if (current == Status.PLAYING) ThreadTool.sleep(600L); });
             follower.sync(new PlayerState(1, Status.PLAYING, 5_000L, 60_000L, 1f, false, false));
             assertTrue(PlayerWait.awaitCondition(follower::ended, TIMEOUT_MS), "the follower must reach its own end");
 
-            follower.sync(new PlayerState(2, Status.PLAYING, 100L, 60_000L, 1f, false, false));
+            // TO THE START: AT ITS VERY END THERE IS NOTHING TO REPLAY
+            follower.sync(new PlayerState(2, Status.PLAYING, 0L, 60_000L, 1f, false, false));
             assertTrue(PlayerWait.awaitCondition(follower::playing, TIMEOUT_MS), "a rewound session must replay the ended media");
         }
     }

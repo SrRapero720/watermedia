@@ -6,15 +6,19 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.watermedia.api.codecs.Codec;
+import org.watermedia.api.codecs.CodecsAPI;
+import org.watermedia.api.codecs.Encoding;
 import org.watermedia.api.codecs.IFrame;
 import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.Muldex;
+import org.watermedia.api.codecs.Muxer;
 import org.watermedia.api.codecs.Packet;
 import org.watermedia.api.codecs.Samples;
 import org.watermedia.api.codecs.ffmpeg.FFDecoder;
 import org.watermedia.api.player.Pipeline.AudioChoice;
 import org.watermedia.api.player.Pipeline.AudioStream;
 import org.watermedia.api.util.HttpHeaders;
+import org.watermedia.api.util.MediaType;
 import org.watermedia.api.util.SampleType;
 import org.watermedia.api.util.Track;
 import org.watermedia.test.support.Fixtures;
@@ -22,12 +26,15 @@ import org.watermedia.test.support.IdleOrigin;
 import org.watermedia.test.support.LocalHttp;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.PlayerWait;
+import org.watermedia.test.support.ToyFormat;
 
+import java.io.OutputStream;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -83,6 +90,7 @@ public class PipelineInputTest {
         private final CountDownLatch opened = new CountDownLatch(1);
         private final Pipeline pipeline;
         private volatile Throwable failure;
+        private boolean deaf; // THE ENGINE TAKES NO SOUND
 
         private Run(final URI uri, final boolean video, final AudioChoice audio) { this.pipeline = new Pipeline("FFThread-Inputs", uri, new HttpHeaders(), video, audio, this); }
 
@@ -113,7 +121,7 @@ public class PipelineInputTest {
 
         @Override public Path cached(final URI uri) { return null; }
         @Override public FFDecoder.Device vulkan(final int codecId) { return null; }
-        @Override public Pipeline.Pcm audio(final SampleType type, final int channels, final int rate) { return new Pipeline.Pcm(SampleType.S16, channels); }
+        @Override public Pipeline.Pcm audio(final SampleType type, final int channels, final int rate) { return this.deaf ? null : new Pipeline.Pcm(SampleType.S16, channels); }
         @Override public FramePool.Kept keep(final IFrame frame, final FramePool pool) { return null; }
         @Override public void opened(final Pipeline pipeline) { this.opened.countDown(); }
 
@@ -457,5 +465,47 @@ public class PipelineInputTest {
             assertEquals(4L * PacketQueue.ENTRY_BYTES, queue.byteSize());
             queue.flush();
         }
+    }
+
+    @Nested
+    @DisplayName("Registered formats")
+    class Registered {
+        @Test
+        @DisplayName("A separate track whose sound the engine refuses is closed, and nothing reads it")
+        void refusedTrack(@TempDir final Path directory) throws Exception {
+            ToyFormat.register();
+            final URI video = ToyFormat.write(directory.resolve("video.toy"), MediaType.VIDEO, 100, 40).toUri();
+            final URI sound = ToyFormat.write(directory.resolve("sound.toy"), MediaType.AUDIO, 100, 40).toUri();
+            try (final Run run = new Run(video, true, new AudioChoice(List.of(new Track("Apart", null, sound)), AudioChoice.AUTO, -1, null))) {
+                run.deaf = true;
+                run.open();
+                assertEquals(5, run.pictures(5, TIMEOUT_MS), "the picture goes on");
+                assertTrue(Thread.getAllStackTraces().keySet().stream().noneMatch(thread -> thread.getName().equals("FFThread-Inputs-track")), "a thread reads what nobody hears");
+                assertTrue(PlayerWait.awaitCondition(() -> ToyFormat.OPEN.get() <= 3, TIMEOUT_MS), "its demuxer stays open: " + ToyFormat.OPEN.get());
+            }
+            assertEquals(0, ToyFormat.OPEN.get());
+        }
+
+        @Test
+        @DisplayName("A format a mod only writes is still read by FFmpeg")
+        void writeOnly(@TempDir final Path directory) throws Exception {
+            assumeTrue(MediaBootstrap.ffmpegAvailable(), "FFmpeg natives unavailable");
+            // THE WHOLE HEAD OF THIS VERY FILE, SO NO OTHER ONE IS TAKEN FOR IT
+            final Path file = directory.resolve("own.wav");
+            Fixtures.wav(file, 11_025, 1, Fixtures.tone((short) 1_234, 11_025 + 77));
+            CodecsAPI.register(new Muldex("WMWRITEONLY", Codec.PCM), MediaType.AUDIO, Arrays.copyOf(Files.readAllBytes(file), 44), null, WriteOnly.class);
+            try (final Run run = new Run(file.toUri(), false, auto(null)).open()) {
+                assertEquals((short) 1_234, run.sample());
+            }
+        }
+    }
+
+    /** A muxer nobody opens. */
+    public static final class WriteOnly extends Muxer {
+        /** Takes the stream it would write to. */
+        public WriteOnly(final OutputStream out, final Encoding encoding) { super(new Muldex("WMWRITEONLY", Codec.PCM), encoding); }
+        @Override protected void write(final int index, final Packet packet) {}
+        @Override protected void finish() {}
+        @Override protected void discard() {}
     }
 }

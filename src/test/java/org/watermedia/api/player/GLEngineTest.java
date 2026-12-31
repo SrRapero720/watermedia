@@ -28,15 +28,18 @@ import java.util.Arrays;
 import java.util.Queue;
 import java.util.Random;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.lwjgl.glfw.GLFW.*;
@@ -498,8 +501,12 @@ public class GLEngineTest {
         void renderThread() throws Exception {
             assumeBlocks(PixelFormat.BC7);
             final Queue<Runnable> tasks = new ConcurrentLinkedQueue<>();
-            final GLEngine engine = PlayerAPI.glEngine(Thread.currentThread(), tasks::add);
+            final GLEngine here = PlayerAPI.glEngine(Thread.currentThread(), tasks::add);
+            assertTrue(here.supports(PixelFormat.BC7), "one created on the render thread knows at once");
+            here.release();
             final ExecutorService producer = Executors.newSingleThreadExecutor();
+            final Thread render = Thread.currentThread();
+            final GLEngine engine = producer.submit(() -> PlayerAPI.glEngine(render, tasks::add)).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
             try {
                 assertFalse(engine.supports(PixelFormat.BC7), "nothing is known before the render thread answers");
                 assertFalse(producer.submit(() -> engine.format(PixelFormat.BC7, 37, 22)).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS), "so the layout is refused");
@@ -578,21 +585,50 @@ public class GLEngineTest {
         @DisplayName("A release that overtakes the queued question, or an executor on another thread, leaves the blocks declined")
         void unanswered() throws Exception {
             final Queue<Runnable> tasks = new ConcurrentLinkedQueue<>();
-            final GLEngine released = PlayerAPI.glEngine(Thread.currentThread(), tasks::add);
-            released.release();
-            pump(tasks);
-            assertFalse(released.supports(PixelFormat.BC1), "a released engine asks nothing");
-            assertFalse(released.format(PixelFormat.BC1, 4, 4), "and takes nothing");
-
+            final Thread render = Thread.currentThread();
             final ExecutorService stranger = Executors.newSingleThreadExecutor();
             try {
-                final GLEngine misled = PlayerAPI.glEngine(Thread.currentThread(), task -> { try { stranger.submit(task).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS); } catch (final Exception e) { throw new AssertionError(e); } });
+                final GLEngine released = stranger.submit(() -> PlayerAPI.glEngine(render, tasks::add)).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                released.release();
+                pump(tasks);
+                assertFalse(released.supports(PixelFormat.BC1), "a released engine asks nothing");
+                assertFalse(released.format(PixelFormat.BC1, 4, 4), "and takes nothing");
+
+                final GLEngine misled = stranger.submit(() -> PlayerAPI.glEngine(render, Runnable::run)).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
                 assertFalse(misled.supports(PixelFormat.BC7), "the answer never came from the context");
                 // A THREAD WITHOUT A CONTEXT GETS NO ANSWER, AND THE OWNER OF THE CONTEXT STILL DOES
                 final GLEngine lone = PlayerAPI.glEngine(null, null);
                 assertFalse(stranger.submit(() -> lone.supports(PixelFormat.BC1)).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS), "no context on that thread");
                 assertEquals(GL.getCapabilities().GL_EXT_texture_compression_s3tc, lone.supports(PixelFormat.BC1), "the thread of the context asks again");
                 lone.release();
+                misled.release();
+            } finally {
+                stranger.shutdownNow();
+            }
+        }
+
+        @Test
+        @DisplayName("Without the context an engine throws or drops its frames, never ends the JVM, and the others of its render thread go on")
+        void withoutContext() throws Exception {
+            final Queue<Runnable> tasks = new ConcurrentLinkedQueue<>();
+            final Thread render = Thread.currentThread();
+            final ExecutorService stranger = Executors.newSingleThreadExecutor();
+            final ByteBuffer shade = bgra(90);
+            try {
+                // THE FIRST ENGINE OF THE THREAD, WHOSE EXECUTOR NEVER GETS THERE
+                final GLEngine misled = stranger.submit(() -> PlayerAPI.glEngine(render, Runnable::run)).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                final GLEngine good = PlayerAPI.glEngine(render, tasks::add);
+                for (final GLEngine engine: new GLEngine[] { misled, PlayerAPI.glEngine(null, null) }) {
+                    final ExecutionException refused = assertThrows(ExecutionException.class, () -> stranger.submit(() -> engine.format(PixelFormat.BGRA, 2, 2)).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+                    assertInstanceOf(IllegalStateException.class, refused.getCause());
+                    stranger.submit(() -> engine.upload(new ByteBuffer[] { shade }, new int[] { 0 })).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                }
+                assertTrue(stranger.submit(() -> good.format(PixelFormat.BGRA, 2, 2)).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+                stranger.submit(() -> good.upload(new ByteBuffer[] { shade }, new int[] { 0 })).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                pump(tasks);
+                assertEquals(90, pixels(good, 2, 2).get(0) & 0xFF, "its frame arrives");
+                stranger.submit(() -> misled.release()).get(PRODUCER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                good.release();
             } finally {
                 stranger.shutdownNow();
             }

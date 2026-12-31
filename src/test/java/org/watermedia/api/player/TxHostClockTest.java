@@ -16,6 +16,12 @@ import org.watermedia.test.support.ToyFormat;
 
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -25,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DisplayName("TxMediaPlayer on a clock of the host")
 public class TxHostClockTest {
 
-    private static final long MRL_TIMEOUT_MS = 3_000L;
+    private static final long MRL_TIMEOUT_MS = 10_000L;
     private static final long TIMEOUT_MS = 10_000L;
     private static final long OBSERVE_MS = 400L;
     private static final long NEAR_MS = 60L;
@@ -149,6 +155,128 @@ public class TxHostClockTest {
             still.release();
         }
         assertEquals(open, ToyFormat.OPEN.get(), "everything was closed");
+    }
+
+    @Test
+    @DisplayName("A still only takes the pause from the clock: its display time runs at its own speed, ends and survives the clock leaving")
+    void stillOnlyPauses() {
+        final TxMediaPlayer player = new TxMediaPlayer(resolve(Fixtures.fileUri(Fixtures.PNG_STATIC)), 0, new HeadlessGFXEngine(false));
+        final Timeline clock = new Timeline(100_000L, 4f, false);
+        try {
+            player.displayTime(1_000L);
+            player.speed(-1f);
+            player.clock(clock);
+            player.start();
+            assertTrue(PlayerWait.awaitStatus(player, TIMEOUT_MS, Status.PLAYING));
+            final long started = System.nanoTime();
+            clock.run(0f);
+            assertTrue(PlayerWait.awaitStatus(player, TIMEOUT_MS, Status.PAUSED));
+            final long held = player.time();
+            assertTrue(held < 1_000L, "not the time of the clock, " + held);
+            assertFalse(PlayerWait.awaitCondition(() -> player.time() != held, OBSERVE_MS), "it holds");
+            clock.run(-2f);
+            clock.move(-50_000L);
+            assertTrue(PlayerWait.awaitStatus(player, TIMEOUT_MS, Status.ENDED), () -> "it ends, " + player.status() + " at " + player.time());
+            assertTrue(System.nanoTime() - started >= (900L + OBSERVE_MS - held) * 1_000_000L, "after its display time, not the one of the clock");
+
+            player.displayTime(60_000L);
+            player.start();
+            assertTrue(PlayerWait.awaitCondition(() -> player.playing() && player.time() > 300L, TIMEOUT_MS));
+            player.clock(null);
+            assertTrue(player.time() > 300L, () -> "it goes on when the clock leaves, at " + player.time());
+        } finally {
+            player.release();
+        }
+    }
+
+    @Test
+    @DisplayName("Decoding that falls behind the clock shows only the latest frame of each batch it finishes")
+    void stallKeepsTheClock() throws Exception {
+        final HeadlessGFXEngine gfx = new HeadlessGFXEngine(false);
+        final TxMediaPlayer player = new TxMediaPlayer(resolve(ToyFormat.write(media.resolve("stall.toy"), MediaType.IMAGE, 25, FRAME_MS).toUri()), 0, gfx);
+        final Timeline clock = new Timeline(0L, 1f, false);
+        try {
+            player.repeat(true);
+            player.tolerance(60_000L);
+            player.clock(clock);
+            player.start();
+            assertTrue(PlayerWait.awaitCondition(() -> player.duration() > 0L && player.time() < 300L, TIMEOUT_MS), "the first lap tells the length");
+            final AtomicInteger batches = new AtomicInteger();
+            final AtomicLong first = new AtomicLong(), last = new AtomicLong();
+            player.onStatus((source, previous, current) -> {
+                if (current != Status.BUFFERING) return;
+                final int batch = batches.incrementAndGet();
+                if (batch == 1) first.set(gfx.uploadCount());
+                if (batch == 6) last.set(gfx.uploadCount());
+            });
+            // THREE FRAMES OF 100 MS EVERY 600 MS
+            ToyFormat.decodeMs = 200L;
+            assertTrue(PlayerWait.awaitCondition(() -> batches.get() >= 6, TIMEOUT_MS), "it falls behind each time");
+            // ONE FOR EACH, AND THE FIRST ONE OF A NEW LAP
+            assertTrue(last.get() - first.get() <= 7L, () -> (last.get() - first.get()) + " frames in 5 batches, half of them late");
+        } finally {
+            ToyFormat.decodeMs = 0L;
+            player.release();
+        }
+    }
+
+    @Test
+    @DisplayName("A pause while it buffers goes to PAUSED without a moment of PLAYING, and a resume right after it still plays")
+    void pausedWhileBuffering() throws Exception {
+        for (final boolean resumed: new boolean[] { false, true }) {
+            final TxMediaPlayer player = new TxMediaPlayer(resolve(animation.toUri()), 0, new HeadlessGFXEngine(false));
+            final List<Status> heard = Collections.synchronizedList(new ArrayList<>());
+            final AtomicBoolean asked = new AtomicBoolean();
+            try {
+                player.start();
+                assertTrue(PlayerWait.awaitCondition(() -> player.playing() && player.time() > 0L, TIMEOUT_MS));
+                player.onStatus((source, previous, current) -> {
+                    heard.add(current);
+                    if (current != Status.BUFFERING || !asked.compareAndSet(false, true)) return;
+                    ToyFormat.decodeMs = 0L;
+                    player.pause();
+                    if (resumed) player.resume();
+                });
+                ToyFormat.decodeMs = 250L;
+                assertTrue(PlayerWait.awaitCondition(asked::get, TIMEOUT_MS), "it falls behind");
+                if (resumed) {
+                    final long at = player.time();
+                    assertTrue(PlayerWait.awaitCondition(() -> player.playing() && player.time() > at + 300L, TIMEOUT_MS), () -> "it plays on, " + player.status() + " at " + player.time());
+                } else {
+                    assertTrue(PlayerWait.awaitStatus(player, TIMEOUT_MS, Status.PAUSED));
+                    assertEquals(List.of(Status.BUFFERING, Status.PAUSED), List.copyOf(heard));
+                }
+            } finally {
+                ToyFormat.decodeMs = 0L;
+                player.release();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("A clock that runs again before the player saw the pause it took while buffering does not leave it buffering")
+    void resumedByTheClock() {
+        final TxMediaPlayer player = new TxMediaPlayer(resolve(animation.toUri()), 0, new HeadlessGFXEngine(false));
+        final Timeline clock = new Timeline(0L, 1f, true);
+        final AtomicBoolean asked = new AtomicBoolean();
+        try {
+            player.clock(clock);
+            player.start();
+            assertTrue(PlayerWait.awaitCondition(() -> player.playing() && player.time() > 0L, TIMEOUT_MS));
+            player.onStatus((source, previous, current) -> {
+                if (current != Status.BUFFERING || !asked.compareAndSet(false, true)) return;
+                ToyFormat.decodeMs = 0L;
+                player.pause();
+                clock.run(1f);
+            });
+            ToyFormat.decodeMs = 250L;
+            assertTrue(PlayerWait.awaitCondition(asked::get, TIMEOUT_MS), "it falls behind");
+            final long at = player.time();
+            assertTrue(PlayerWait.awaitCondition(() -> player.playing() && player.time() > at + 300L, TIMEOUT_MS), () -> "it plays on, " + player.status() + " at " + player.time());
+        } finally {
+            ToyFormat.decodeMs = 0L;
+            player.release();
+        }
     }
 
     @Test

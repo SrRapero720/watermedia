@@ -191,11 +191,11 @@ public final class GLEngine extends GFXEngine {
         this.renderThread = renderThread;
         this.renderThreadEx = renderThreadEx;
 
-        // ENGINES SHARING A RENDER THREAD SHARE ITS HUB (FIRST EXECUTOR WINS), EVICTED WITH ITS LAST
+        // ENGINES SHARING A RENDER THREAD SHARE ITS HUB, EVICTED WITH ITS LAST
         // ENGINE SO A HOT-SWAP NEVER LEAKS; THE HUBS MONITOR KEEPS ACQUIRE AND EVICT FROM RACING.
         if (renderThread != null) {
             synchronized (HUBS) {
-                this.hub = HUBS.computeIfAbsent(renderThread, t -> new Hub(renderThreadEx));
+                this.hub = HUBS.computeIfAbsent(renderThread, t -> new Hub());
                 this.hub.engines++;
             }
             // VALIDATE THE THREAD PAIR ASYNCHRONOUSLY. A MISMATCH IS LOGGED, NOT THROWN: THROWING RUNS ON
@@ -203,8 +203,10 @@ public final class GLEngine extends GFXEngine {
             renderThreadEx.execute(() -> {
                 if (Thread.currentThread() != renderThread)
                     LOGGER.error(IT, DataTool.errCode(WaterMedia.ERR_GL_RENDER_EX_DISPATCH) + "Failed to validate renderThreadEx, it does not dispatch to renderThread and uploads will corrupt the GL context");
-                else if (!this.released) this.probe();
+                else if (!this.released && !this.probed) this.probe();
             });
+            // A PLAYER ASKS FOR THE BLOCKS AS SOON AS IT STARTS, BEFORE THE NEXT RENDER TICK
+            if (Thread.currentThread() == renderThread) this.probe();
         } else {
             this.hub = null;
         }
@@ -696,7 +698,12 @@ public final class GLEngine extends GFXEngine {
 
     // RELEASE
     private void destroyGL() {
-        final Env env = Env.save(false);
+        final Env env;
+        try { env = Env.save(false); }
+        catch (final IllegalStateException e) {
+            LOGGER.warn(IT, "No context is current, what the engine holds there is not freed", e);
+            return;
+        }
         try {
             this.destroyRing();
             if (this.fbo != 0) { GL30.glDeleteFramebuffers(this.fbo); this.fbo = 0; }
@@ -1122,14 +1129,10 @@ public final class GLEngine extends GFXEngine {
     // BATCHES EVERY ENGINE'S PENDING DRAIN ON ONE RENDER THREAD INTO A SINGLE TASK PER FRAME,
     // WRAPPED IN ONE STATE ENVELOPE: THE glGet CAPTURE COST IS PER FRAME, NOT PER PLAYER.
     private static final class Hub {
-        private final Executor ex;
         private final ArrayList<GLEngine> waiting = new ArrayList<>(); // GUARDED BY this
         private boolean queued;                                        // GUARDED BY this
         int engines;                                                   // LIVE ENGINE REFCOUNT, GUARDED BY THE HUBS MONITOR
 
-        Hub(final Executor ex) {
-            this.ex = ex;
-        }
 
         void schedule(final GLEngine engine) {
             final boolean fire;
@@ -1143,7 +1146,8 @@ public final class GLEngine extends GFXEngine {
             }
             if (fire) {
                 try {
-                    this.ex.execute(this::drainAll);
+                    // ON ITS OWN EXECUTOR, SO ONE THAT DISPATCHES TO ANOTHER THREAD ONLY FAILS ITS ENGINE
+                    engine.renderThreadEx.execute(this::drainAll);
                 } catch (final RuntimeException e) {
                     synchronized (this) { this.queued = false; } // KEEP THE PIPELINE RECOVERABLE
                     throw e;
@@ -1152,9 +1156,11 @@ public final class GLEngine extends GFXEngine {
         }
 
         private void drainAll() {
+            synchronized (this) { this.queued = false; }
+            // THROWS ON A THREAD WITHOUT THE CONTEXT, AND THE FRAMES OF THE REST WAIT FOR A DRAIN THAT HAS IT
+            GL.getCapabilities();
             final GLEngine[] batch;
             synchronized (this) {
-                this.queued = false;
                 batch = this.waiting.toArray(new GLEngine[0]);
                 this.waiting.clear();
                 for (final GLEngine e: batch) e.hubQueued = false;
@@ -1260,7 +1266,8 @@ public final class GLEngine extends GFXEngine {
         private boolean rasterDiscard;
 
         private Env(final boolean convert) {
-            final GLCapabilities caps = convert ? GL.getCapabilities() : null;
+            // IT THROWS WITHOUT A CONTEXT, WHERE ANY GL CALL ABORTS THE JVM
+            final GLCapabilities caps = GL.getCapabilities();
             this.convert = convert;
             this.samplers = convert && (caps.OpenGL33 || caps.GL_ARB_sampler_objects);
             this.active = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);

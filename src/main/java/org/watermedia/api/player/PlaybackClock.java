@@ -21,10 +21,7 @@ final class PlaybackClock {
     private final Condition condition = this.lock.newCondition();
 
     // CLOCK STATE: VOLATILE FOR LOCK-FREE READS
-    private volatile double pts;
-    private volatile double ptsDrift;
-    private volatile double lastUpdated;
-    private volatile double speed = 1.0;
+    private volatile Beat beat = new Beat(0.0, 0.0, 0.0, 1.0); // PUBLISHED WHOLE, SO NO READER PAIRS A NEW FIELD WITH AN OLD ONE
     private volatile Status status = Status.WAITING;
 
     // SEEK STATE, WRITTEN UNDER THE LOCK: epoch COUNTS THE SEEKS REQUESTED, SO A FRAME OF THE POSITION A NEWER ONE LEFT NEVER
@@ -50,11 +47,10 @@ final class PlaybackClock {
 
     /** Returns the clock time in seconds, lock-free: speed-corrected {@code ptsDrift + now} while playing, else the frozen last PTS. */
     public double time() {
-        final Status s = this.status;
-        if (s != Status.PLAYING) return this.pts; // FROZEN IN ALL NON-PLAYING STATES
+        final Beat beat = this.beat;
+        if (this.status != Status.PLAYING) return beat.pts(); // FROZEN IN ALL NON-PLAYING STATES
         final double now = wallclock();
-        final double elapsed = now - this.lastUpdated;
-        return this.ptsDrift + now - elapsed * (1.0 - this.speed);
+        return beat.drift() + now - (now - beat.updated()) * (1.0 - beat.speed());
     }
 
     /** Returns the clock time in milliseconds. */
@@ -68,15 +64,9 @@ final class PlaybackClock {
         try {
             // NO BACKWARD GUARD: THE EPOCH REJECTS STALE FRAMES
             if (epoch != this.epoch || this.status != Status.PLAYING) return;
-            this.pts = ptsSec;
-
             // RECALIBRATE ONLY ON REAL DESYNC (AN AUDIO GAP): AUDIO CONSUMED LATE BEHIND SLOW VIDEO WORK WOULD OTHERWISE DRAG THE
             // CLOCK BELOW WALL-CLOCK RATE. time() IS SPEED-CORRECTED, SO THE CHECK HOLDS AT ANY SPEED
-            if (Math.abs(ptsSec - this.time()) > DRIFT_RECALIBRATION_SEC) {
-                final double now = wallclock();
-                this.ptsDrift = ptsSec - now;
-                this.lastUpdated = now;
-            }
+            if (Math.abs(ptsSec - this.time()) > DRIFT_RECALIBRATION_SEC) this.set(ptsSec, this.beat.speed());
         } finally {
             this.lock.unlock();
         }
@@ -87,10 +77,7 @@ final class PlaybackClock {
         this.lock.lock();
         try {
             if (this.status != Status.PLAYING) return;
-            final double now = wallclock();
-            this.pts = ptsSec;
-            this.ptsDrift = ptsSec - now;
-            this.lastUpdated = now;
+            this.set(ptsSec, this.beat.speed());
         } finally {
             this.lock.unlock();
         }
@@ -106,10 +93,7 @@ final class PlaybackClock {
         try {
             final Status current = this.status;
             if (epoch != this.epoch || current != Status.BUFFERING && current != Status.PAUSED) return false;
-            final double now = wallclock();
-            this.pts = ptsSec;
-            this.ptsDrift = ptsSec - now;
-            this.lastUpdated = now;
+            this.set(ptsSec, this.beat.speed());
             this.unsettled = false;
             if (current == Status.BUFFERING) {
                 this.status = this.pauseIntent ? Status.PAUSED : Status.PLAYING;
@@ -128,19 +112,14 @@ final class PlaybackClock {
     public void speed(final double speed) {
         this.lock.lock();
         try {
-            final double current = this.time();
-            this.speed = speed;
-            final double now = wallclock();
-            this.pts = current;
-            this.ptsDrift = current - now;
-            this.lastUpdated = now;
+            this.set(this.time(), speed);
         } finally {
             this.lock.unlock();
         }
     }
 
     /** Returns the playback speed multiplier (1.0 = normal). */
-    public double speed() { return this.speed; }
+    public double speed() { return this.beat.speed(); }
 
     // PUBLIC API: STATUS
 
@@ -169,16 +148,12 @@ final class PlaybackClock {
             if (!current.allows(newStatus)) return null; // ALSO THE NO-OP: NO STATUS ALLOWS ITSELF
 
             // ADJUST CLOCK WHEN LEAVING PLAYING: FREEZE PTS
-            if (current == Status.PLAYING) this.pts = this.time();
+            if (current == Status.PLAYING) this.set(this.time(), this.beat.speed());
 
             // ADJUST CLOCK WHEN ENTERING PLAYING: RECALIBRATE DRIFT
-            if (newStatus == Status.PLAYING) {
-                final double now = wallclock();
-                this.ptsDrift = this.pts - now;
-                this.lastUpdated = now;
-            }
+            if (newStatus == Status.PLAYING) this.set(this.beat.pts(), this.beat.speed());
             // STOPPED MEANS "BACK AT THE BEGINNING" FOR EVERY PLAYER
-            if (newStatus == Status.STOPPED || newStatus == Status.ENDED && this.speed < 0.0) this.pts = 0; // SO DOES A PLAYBACK THAT RAN BACKWARDS TO ITS END
+            if (newStatus == Status.STOPPED || newStatus == Status.ENDED && this.beat.speed() < 0.0) this.set(0.0, this.beat.speed()); // SO DOES A PLAYBACK THAT RAN BACKWARDS TO ITS END
             if (newStatus == Status.PAUSED) this.heldSinceNs = System.nanoTime();
             // A REBUFFER LEAVES ONLY THROUGH land()
             if (newStatus == Status.BUFFERING) this.unsettled = true;
@@ -201,7 +176,7 @@ final class PlaybackClock {
         try {
             current = this.status;
             if (current == Status.STOPPED) return null;
-            this.pts = 0;
+            this.set(0.0, this.beat.speed());
             this.pendingSeek = null;
             this.status = Status.STOPPED;
             this.events.addLast(new Status[] { current, Status.STOPPED });
@@ -219,7 +194,7 @@ final class PlaybackClock {
         try {
             current = this.status;
             if (current != Status.PLAYING && current != Status.PAUSED && current != Status.BUFFERING) return false;
-            if (current == Status.PLAYING) this.pts = this.time();
+            if (current == Status.PLAYING) this.set(this.time(), this.beat.speed());
             this.status = Status.LOADING;
             this.events.addLast(new Status[] { current, Status.LOADING });
             this.condition.signalAll();
@@ -237,10 +212,7 @@ final class PlaybackClock {
             final Status prev = this.status;
             // A RUN THAT WAS STOPPED OR FAILED WHILE OPENING MUST NOT COME BACK TO LIFE
             if (prev != Status.LOADING && prev != Status.WAITING) return;
-            if (this.epoch == 0) this.pts = atSec;
-            final double now = wallclock();
-            this.ptsDrift = this.pts - now;
-            this.lastUpdated = now;
+            this.set(this.epoch == 0 ? atSec : this.beat.pts(), this.beat.speed());
             this.unsettled = true;
             this.status = Status.BUFFERING;
             this.events.addLast(new Status[] { prev, Status.BUFFERING });
@@ -268,7 +240,7 @@ final class PlaybackClock {
             final int epoch = this.epoch + 1;
             this.epoch = epoch;
             this.pendingSeek = new Seek(targetMs, precise, ahead, epoch);
-            this.pts = targetMs / 1_000.0; // FREEZE CLOCK AT TARGET
+            this.set(targetMs / 1_000.0, this.beat.speed()); // FREEZE CLOCK AT TARGET
             this.unsettled = true;
             if (current != Status.LOADING && current != Status.BUFFERING) {
                 this.status = Status.BUFFERING;
@@ -413,11 +385,8 @@ final class PlaybackClock {
     public void reset() {
         this.lock.lock();
         try {
-            final double now = wallclock();
             final Status prev = this.status;
-            this.pts = 0;
-            this.ptsDrift = -now;
-            this.lastUpdated = now;
+            this.set(0.0, this.beat.speed());
             this.status = Status.WAITING;
             this.epoch = 0;
             this.pendingSeek = null;
@@ -478,6 +447,12 @@ final class PlaybackClock {
         }
     }
 
+    // PUTS THE CLOCK AT ptsSec, RUNNING FROM NOW ON AT speed ONCE IT PLAYS. CALL IT UNDER THE LOCK
+    private void set(final double ptsSec, final double speed) {
+        final double now = wallclock();
+        this.beat = new Beat(ptsSec, ptsSec - now, now, speed);
+    }
+
     // UTILITY
 
     // WALLCLOCK IN SECONDS WITH NANOSECOND PRECISION
@@ -486,6 +461,9 @@ final class PlaybackClock {
     }
 
     // NESTED TYPES
+
+    // WHERE THE CLOCK WAS WHEN IT WAS LAST SET, HOW FAR THAT IS FROM THE WALL CLOCK, WHEN IT WAS AND HOW FAST IT RUNS FROM THERE
+    private record Beat(double pts, double drift, double updated, double speed) {}
 
     // A SEEK TO targetMs REQUESTED AS epoch: FRAME-EXACT WHEN precise, AND SERVED FROM WHAT THE PLAYER ALREADY READ WHEN ahead AND IT REACHES
     record Seek(long targetMs, boolean precise, boolean ahead, int epoch) {}

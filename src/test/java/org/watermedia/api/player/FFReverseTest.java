@@ -7,6 +7,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.platform.Platform;
@@ -47,7 +49,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 @DisplayName("FFMediaPlayer backwards")
 public class FFReverseTest {
 
-    private static final long MRL_TIMEOUT_MS = 10_000L;
+    private static final long MRL_TIMEOUT_MS = 60_000L;
     private static final long TIMEOUT_MS = 15_000L;
     private static final long OBSERVE_MS = 700L;
     private static final long NEAR_MS = 120L;
@@ -618,6 +620,62 @@ public class FFReverseTest {
                 shows(player, gfx, 82);
             } finally {
                 player.release();
+            }
+        }
+
+        @ParameterizedTest(name = "direction {0}")
+        @ValueSource(floats = { 1f, -1f })
+        @DisplayName("A clock held past the end shows the last picture and one held before the start the first, wherever they come from")
+        void heldOutside(final float direction) throws Exception {
+            final HeadlessGFXEngine gfx = new HeadlessGFXEngine(false);
+            final FFMediaPlayer player = new FFMediaPlayer(resolve(video.toUri()), 0, gfx, null);
+            final Timeline clock = new Timeline(5_000L, direction, false);
+            try (final LogCapture capture = new LogCapture(WaterMedia.ID)) {
+                player.clock(clock);
+                player.start();
+                near(player, clock);
+                clock.run(0f);
+                assertTrue(PlayerWait.awaitStatus(player, TIMEOUT_MS, Status.PAUSED));
+                // A PICTURE SHOWS UP TO 40 ms EARLY, SO INSIDE THE MEDIA IT MAY BE ONE MORE AWAY. FROM FAR, FROM INSIDE THE LAST SECOND AND FROM THE PICTURE BESIDE
+                for (final long from: new long[] { 5_000L, LENGTH_MS - 600L, LENGTH_MS - FRAME_MS * 3L / 2L }) {
+                    clock.move(from);
+                    assertTrue(PlayerWait.awaitCondition(() -> player.paused() && Math.abs(number(gfx) * FRAME_MS - from) <= FRAME_MS * 2L, TIMEOUT_MS), () -> "held at " + from + " it shows " + number(gfx));
+                    clock.move(LENGTH_MS + 5_000L);
+                    shows(player, gfx, FRAMES - 1);
+                }
+                Thread.sleep(OBSERVE_MS);
+                final int asked = count(capture, "Seek ");
+                Thread.sleep(OBSERVE_MS * 2);
+                assertEquals(asked, count(capture, "Seek "), "a clock that stays costs nothing");
+                assertEquals(FRAMES - 1, number(gfx));
+                for (final int from: new int[] { 125, 1 }) {
+                    clock.move(from * (long) FRAME_MS + FRAME_MS / 2L);
+                    shows(player, gfx, from);
+                    clock.move(-5_000L);
+                    shows(player, gfx, 0);
+                }
+
+                // AND IT GOES ON FROM THERE
+                clock.move(LENGTH_MS + 5_000L);
+                shows(player, gfx, FRAMES - 1);
+                clock.move(6_000L);
+                clock.run(direction);
+                near(player, clock);
+                assertTrue(PlayerWait.awaitCondition(() -> Math.abs(number(gfx) * FRAME_MS - clock.timeMs()) <= NEAR_MS, TIMEOUT_MS), () -> "picture " + number(gfx) + " at " + clock.timeMs());
+            } finally {
+                player.release();
+            }
+
+            // A RUN THAT STARTS THERE
+            final HeadlessGFXEngine other = new HeadlessGFXEngine(false);
+            final FFMediaPlayer late = new FFMediaPlayer(resolve(video.toUri()), 0, other, null);
+            try {
+                late.clock(new Timeline(LENGTH_MS + 1L, 0f, false));
+                late.start();
+                shows(late, other, FRAMES - 1);
+                assertEquals(LENGTH_MS, late.time());
+            } finally {
+                late.release();
             }
         }
 

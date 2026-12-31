@@ -37,6 +37,7 @@ import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
+import java.nio.channels.ClosedByInterruptException;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -67,6 +68,7 @@ final class TextureCache {
     private static final long MIN_PICTURE_BYTES = 4L << 20;
     private static final long LOCAL_TTL_MS = TimeUnit.DAYS.toMillis(7);
     private static final int FAILED_LIMIT = 64;             // SOURCES THAT COULD NOT BE ENCODED, NOT TRIED AGAIN
+    private static final long MAX_WAITING_BYTES = 64L << 20; // FILES HELD BY THE WORK THAT WAITS. WHAT PASSES IT IS LEFT FOR ANOTHER TIME
     private static final long SHUTDOWN_WAIT_MS = 1_000L;
     private static final int TRAILER_MAGIC = 0x58544D57;    // "WMTX"
     private static final int TRAILER_BYTES = 16;
@@ -94,7 +96,7 @@ final class TextureCache {
             if (key == null) return null;
             address = key.address();
             final Path file = NetworkCache.madeFile(address);
-            return file == null ? null : new Textures(file);
+            return file == null ? null : new Textures(file, key);
         } catch (final NoSuchFileException evicted) {
             return null;
         } catch (final IOException | RuntimeException broken) {
@@ -120,6 +122,7 @@ final class TextureCache {
                 if (FAILED.contains(key.address())) return null;
                 final Job running = JOBS.get(key.address());
                 if (running == null && (NetworkCache.madeFile(key.address()) != null || !Ispc.available())) return null;
+                if (running == null && !JOBS.isEmpty() && source.remaining() + JOBS.values().stream().mapToLong(waiting -> waiting.key.stamp().size()).sum() > MAX_WAITING_BYTES) return null;
                 job = running != null ? running : new Job(uri, key, source.slice(), track, width, height);
                 job.wanted++;
                 if (running == null) {
@@ -190,7 +193,7 @@ final class TextureCache {
     private static final class Job implements Runnable {
         private final URI uri;
         private final Key key;
-        private final ByteBuffer source;
+        private ByteBuffer source; // null ONCE IT ENDED, AS THE PLAYERS HOLD THE JOB FOR LONGER
         private final MediaInfo.Track track;
         private final int width, height;
         private int wanted; // GUARDED BY JOBS
@@ -218,6 +221,7 @@ final class TextureCache {
             } catch (final IOException | RuntimeException | LinkageError failure) {
                 LOGGER.warn(IT, "The textures of {} could not be kept", this.uri, failure);
             }
+            this.source = null;
             synchronized (JOBS) {
                 JOBS.remove(this.key.address(), this);
                 if (kept || this.cancelled) return;
@@ -270,6 +274,7 @@ final class TextureCache {
                 if (--this.job.wanted > 0) return;
                 this.job.cancelled = true;
                 JOBS.remove(this.job.key.address(), this.job);
+                ENCODER.remove(this.job);
             }
         }
     }
@@ -277,14 +282,19 @@ final class TextureCache {
     // THE KEPT TEXTURES AS A SOURCE: ITS FRAMES ARE BLOCKS, READ ONE BY ONE INTO DIRECT MEMORY, AND IT SEEKS TO ANY OF THEM. IT READS THROUGH A CHANNEL, NOT A
     // MAPPING, SO WINDOWS STILL LETS THE CACHE EVICT THE FILE
     static final class Textures extends Demuxer {
-        private final FileChannel file;
+        private final Path path;
+        private final URI address;
+        private FileChannel file;
+        private boolean broken; // A FRAME DID NOT READ, SO THE FILE GOES
         private final MediaInfo info;
         private final int sourceWidth, sourceHeight;
         private final int frameBytes;
         private final long[] times, delays;
         private int next;
 
-        private Textures(final Path path) throws IOException {
+        private Textures(final Path path, final Key key) throws IOException {
+            this.path = path;
+            this.address = key.address();
             this.file = FileChannel.open(path, StandardOpenOption.READ);
             try {
                 final long size = this.file.size();
@@ -295,7 +305,8 @@ final class TextureCache {
                 final int footer = count > 1 ? FOOTER_HEAD_BYTES + count * Long.BYTES : 0;
                 if (size != end + footer + TRAILER_BYTES) throw new CodecException(DataTool.errCode(WaterMedia.ERR_TEXTURECACHE_SIZE) + "Failed to read the textures due to truncated data: " + size + " of " + (end + footer + TRAILER_BYTES) + " bytes");
                 final ByteBuffer trailer = this.bytes(end + footer, TRAILER_BYTES);
-                if (trailer.getInt() != TRAILER_MAGIC || trailer.getInt() != VERSION) throw new CodecException(DataTool.errCode(WaterMedia.ERR_TEXTURECACHE_TRAILER) + "Failed to read the textures due to a broken trailer");
+                if (trailer.getInt() != TRAILER_MAGIC || trailer.getInt() != VERSION || !List.of(key.codecs()).contains(header.format().name()))
+                    throw new CodecException(DataTool.errCode(WaterMedia.ERR_TEXTURECACHE_TRAILER) + "Failed to read the textures due to a broken trailer or another codec: " + header.format());
                 this.sourceWidth = trailer.getInt();
                 this.sourceHeight = trailer.getInt();
 
@@ -343,15 +354,28 @@ final class TextureCache {
         protected Decoder open(final MediaInfo.Track track) { return new Blocks(track); }
 
         @Override
-        protected void free() { IOTool.closeQuietly(this.file); }
+        protected void free() {
+            IOTool.closeQuietly(this.file);
+            if (this.broken) NetworkCache.drop(this.address);
+        }
 
         // PRIVATE HELPERS
         private ByteBuffer bytes(final long at, final int length) throws IOException { return this.fill(ByteBuffer.allocate(length).order(ByteOrder.LITTLE_ENDIAN), at); }
 
         private ByteBuffer fill(final ByteBuffer into, final long at) throws IOException {
-            while (into.hasRemaining())
-                if (this.file.read(into, at + into.position()) < 0) throw new EOFException(DataTool.errCode(WaterMedia.ERR_TEXTURECACHE_READ) + "Failed to read the textures due to a file shorter than before");
-            return into.flip();
+            // AN INTERRUPT CLOSES THE CHANNEL OF WHOEVER READS, AND A PLAYER INTERRUPTS THE THREAD THAT DECODES EACH TIME IT TURNS
+            boolean interrupted = Thread.interrupted();
+            try {
+                while (into.hasRemaining()) try {
+                    if (this.file.read(into, at + into.position()) < 0) throw new EOFException(DataTool.errCode(WaterMedia.ERR_TEXTURECACHE_READ) + "Failed to read the textures due to a file shorter than before");
+                } catch (final ClosedByInterruptException e) {
+                    this.file = FileChannel.open(this.path, StandardOpenOption.READ);
+                    interrupted |= Thread.interrupted();
+                }
+                return into.flip();
+            } finally {
+                if (interrupted) Thread.currentThread().interrupt();
+            }
         }
 
         // NESTED TYPES
@@ -375,7 +399,10 @@ final class TextureCache {
                 this.pending = null;
                 if (this.blocks == null) this.blocks = ByteBuffer.allocateDirect(Textures.this.frameBytes).order(ByteOrder.LITTLE_ENDIAN);
                 this.shown(packet.timeMs(), packet.durationMs());
-                return Textures.this.fill(this.blocks.clear(), DdsHeader.BYTES + (long) ((Place) packet).index * Textures.this.frameBytes);
+                Textures.this.broken = true;
+                final ByteBuffer read = Textures.this.fill(this.blocks.clear(), DdsHeader.BYTES + (long) ((Place) packet).index * Textures.this.frameBytes);
+                Textures.this.broken = false;
+                return read;
             }
         }
 

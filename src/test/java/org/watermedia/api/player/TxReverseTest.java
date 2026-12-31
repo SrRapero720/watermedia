@@ -9,6 +9,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.watermedia.WaterMedia;
 import org.watermedia.api.codecs.CodecsAPI;
+import org.watermedia.api.codecs.Demuxer;
 import org.watermedia.api.codecs.Frame;
 import org.watermedia.api.codecs.ImageData;
 import org.watermedia.api.codecs.gif.GifMuxer;
@@ -22,6 +23,10 @@ import org.watermedia.test.support.PlayerWait;
 import org.watermedia.test.support.Timeline;
 import org.watermedia.test.support.ToyFormat;
 
+import java.io.IOException;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
@@ -32,6 +37,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Verifies a {@link TxMediaPlayer} that plays backwards, with its frames as textures and streaming them: where it starts, ends, repeats, seeks, steps and turns. */
@@ -182,6 +188,43 @@ public class TxReverseTest {
         }
     }
 
+    @ParameterizedTest(name = "frame textures: {0}")
+    @ValueSource(booleans = { false, true })
+    @DisplayName("A clock held past the end shows the last frame and one held before the start the first, wherever they come from")
+    void heldOutside(final boolean textures) throws Exception {
+        for (final float direction: new float[] { 1f, -1f }) {
+            final HeadlessGFXEngine gfx = new HeadlessGFXEngine(textures);
+            final TxMediaPlayer player = new TxMediaPlayer(resolve(animation.toUri()), 0, gfx);
+            final Timeline clock = new Timeline(1_200L, direction, false);
+            try {
+                player.clock(clock);
+                player.start();
+                assertTrue(PlayerWait.awaitCondition(() -> player.playing() && near(player, gfx, clock), TIMEOUT_MS));
+                clock.run(0f);
+                assertTrue(PlayerWait.awaitStatus(player, TIMEOUT_MS, Status.PAUSED));
+                // FROM FAR AND FROM THE FRAME BESIDE, WHOSE FIRST INSTANT IS ONE FRAME AWAY FROM THE START
+                for (final long from: new long[] { 1_200L, LENGTH_MS - FRAME_MS * 3L / 2L }) {
+                    clock.move(600L);
+                    shows(player, gfx, 10);
+                    clock.move(from);
+                    shows(player, gfx, (int) (from / FRAME_MS));
+                    clock.move(LENGTH_MS + 5_000L);
+                    shows(player, gfx, FRAMES - 1);
+                }
+                for (final long from: new long[] { 1_200L, FRAME_MS * 3L / 2L, FRAME_MS }) {
+                    clock.move(600L);
+                    shows(player, gfx, 10);
+                    clock.move(from);
+                    shows(player, gfx, (int) (from / FRAME_MS));
+                    clock.move(-5_000L);
+                    shows(player, gfx, 0);
+                }
+            } finally {
+                player.release();
+            }
+        }
+    }
+
     @Test
     @DisplayName("Backwards every streamed frame of a real animation is the one the decoder gives, in parts that fit in memory too")
     void exactFrames() throws Exception {
@@ -203,6 +246,186 @@ public class TxReverseTest {
         } finally {
             player.release();
         }
+    }
+
+    @Test
+    @DisplayName("A clock of the host that stands exactly at 0 when it wraps goes on from the last frame")
+    void wrapsOnZero() throws Exception {
+        final HeadlessGFXEngine gfx = new HeadlessGFXEngine(false);
+        final TxMediaPlayer player = new TxMediaPlayer(resolve(animation.toUri()), 0, gfx);
+        // IN STEPS OF 100 MS, AS A GAME COUNTS TICKS
+        final Timeline real = new Timeline(600L, -1f, false);
+        try {
+            player.repeat(true);
+            player.clock(new MasterClock() {
+                @Override public long timeMs() { return Math.floorDiv(real.timeMs(), 100L) * 100L; }
+                @Override public float speed() { return -1f; }
+                @Override public boolean seek(final long timeMs) { return false; }
+                @Override public boolean pause(final boolean paused) { return false; }
+                @Override public boolean speed(final float speed) { return false; }
+            });
+            player.start();
+            for (int lap = 0; lap < 4; lap++) {
+                // THE STEPS MAY SKIP THE FIRST FRAME
+                assertTrue(PlayerWait.awaitCondition(() -> { final int number = number(player, gfx); return number == 0 || number == 1; }, TIMEOUT_MS));
+                assertTrue(PlayerWait.awaitCondition(() -> number(player, gfx) > FRAMES * 3 / 4, 900L), () -> "it stays on " + number(player, gfx) + " at " + real.timeMs());
+                real.move(400L);
+            }
+        } finally {
+            player.release();
+        }
+    }
+
+    @Test
+    @DisplayName("After its first frame a clock of the host that jumps inside the tolerance shows the frames there again")
+    void backFromZero() throws Exception {
+        final HeadlessGFXEngine gfx = new HeadlessGFXEngine(false);
+        final TxMediaPlayer player = new TxMediaPlayer(resolve(animation.toUri()), 0, gfx);
+        final Timeline clock = new Timeline(400L, -1f, false);
+        try {
+            player.tolerance(2_000L);
+            player.clock(clock);
+            player.start();
+            assertTrue(PlayerWait.awaitCondition(() -> clock.timeMs() < -200L && number(player, gfx) == 0, TIMEOUT_MS));
+            // LET THE COOLDOWN OF A SEEK PASS
+            Thread.sleep(2_500L);
+            clock.move(1_500L);
+            assertTrue(PlayerWait.awaitCondition(() -> number(player, gfx) > 10 && near(player, gfx, clock), 1_000L), () -> "it shows " + number(player, gfx) + " at " + clock.timeMs());
+        } finally {
+            player.release();
+        }
+    }
+
+    @Test
+    @DisplayName("Laps nobody looked at do not count when it turns or pauses")
+    void unseenLaps() throws Exception {
+        final TxMediaPlayer player = new TxMediaPlayer(resolve(animation.toUri()), 0, new HeadlessGFXEngine(true));
+        try {
+            player.repeat(true);
+            player.start();
+            assertTrue(PlayerWait.awaitCondition(() -> player.playing() && player.time() > 50L, TIMEOUT_MS));
+            for (final float next: new float[] { -1f, 1f }) {
+                final long at = player.time();
+                this.skipWall(player, 3L * LENGTH_MS + 600L);
+                assertTrue(player.speed(next));
+                this.isAt(player, at - (long) (next * 600L));
+            }
+            for (final float next: new float[] { -1f, 1f }) {
+                final long at = player.time();
+                this.skipWall(player, 3L * LENGTH_MS + 600L);
+                assertTrue(player.pause());
+                assertTrue(player.speed(next));
+                this.isAt(player, at - (long) (next * 600L));
+                assertTrue(player.resume());
+            }
+        } finally {
+            player.release();
+        }
+    }
+
+    // AS IF ms HAD GONE BY WITHOUT ANYONE ASKING
+    private void skipWall(final TxMediaPlayer player, final long ms) throws Exception {
+        final Field wall = TxMediaPlayer.class.getDeclaredField("wallBase");
+        wall.setAccessible(true);
+        wall.setLong(player, wall.getLong(player) - ms);
+    }
+
+    private void isAt(final TxMediaPlayer player, final long timeMs) {
+        final long time = player.time(), away = Math.floorMod(time - timeMs + LENGTH_MS / 2L, LENGTH_MS) - LENGTH_MS / 2L;
+        assertTrue(time >= 0L && time <= LENGTH_MS && Math.abs(away) < 200L, "at " + time + " instead of " + Math.floorMod(timeMs, LENGTH_MS));
+    }
+
+    @ParameterizedTest(name = "to {0}")
+    @ValueSource(floats = { 1f, -1f })
+    @DisplayName("Turned while it loads, a stream starts from the end its direction starts from")
+    void turnedWhileLoading(final float speed) throws Exception {
+        final HeadlessGFXEngine gfx = new HeadlessGFXEngine(false);
+        final TxMediaPlayer player = new TxMediaPlayer(resolve(animation.toUri()), 0, gfx);
+        try {
+            player.speed(-speed);
+            player.onStatus((source, previous, current) -> { if (current == Status.BUFFERING && previous == Status.LOADING) player.speed(speed); });
+            player.start();
+            assertTrue(PlayerWait.awaitCondition(() -> player.playing() && (speed > 0f ? number(player, gfx) > 0 && number(player, gfx) < 10 : number(player, gfx) > FRAMES - 10 && number(player, gfx) < FRAMES - 1), TIMEOUT_MS),
+                    () -> player.status() + " on " + number(player, gfx));
+            assertTrue(PlayerWait.awaitCondition(() -> speed > 0f ? number(player, gfx) > 12 : number(player, gfx) < FRAMES - 12, TIMEOUT_MS), () -> player.status() + " on " + number(player, gfx));
+        } finally {
+            player.release();
+        }
+    }
+
+    @Test
+    @DisplayName("A failure of the thread that decodes backwards ends in ERROR, not at the start as if it had played")
+    void failsBackwards() throws Exception {
+        final TxMediaPlayer player = new TxMediaPlayer(resolve(animation.toUri()), 0, new HeadlessGFXEngine(false));
+        try {
+            player.speed(-4f);
+            player.start();
+            assertTrue(PlayerWait.awaitStatus(player, TIMEOUT_MS, Status.PLAYING));
+            final Object rewind = field(player, "rewind");
+            final Field failure = rewind.getClass().getDeclaredField("failure");
+            failure.setAccessible(true);
+            final IOException cause = new IOException("broken");
+            failure.set(rewind, cause);
+            assertTrue(PlayerWait.awaitStatus(player, TIMEOUT_MS, Status.ENDED, Status.ERROR));
+            assertEquals(Status.ERROR, player.status());
+            assertEquals(cause, player.exception());
+        } finally {
+            player.release();
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(longs = { Long.MAX_VALUE, Long.MAX_VALUE - 10L })
+    @DisplayName("A seek past any end shows the last frame and goes back from there when nobody knows the length")
+    void seekPastUnknownEnd(final long target) throws Exception {
+        final HeadlessGFXEngine gfx = new HeadlessGFXEngine(false);
+        final TxMediaPlayer player = new TxMediaPlayer(resolve(animation.toUri()), 0, gfx);
+        try {
+            player.speed(-1f);
+            player.start();
+            assertTrue(PlayerWait.awaitCondition(() -> player.playing() && number(player, gfx) < FRAMES - 3, TIMEOUT_MS));
+            final Field length = TxMediaPlayer.class.getDeclaredField("knownDuration");
+            length.setAccessible(true);
+            length.setLong(player, 0L);
+            // A POWER OF TWO, WHICH QUADRUPLED WRAPS TO 0
+            final Object rewind = field(player, "rewind");
+            final Field average = rewind.getClass().getDeclaredField("averageMs");
+            average.setAccessible(true);
+            average.setLong(rewind, 64L);
+            assertTrue(player.seek(target));
+            assertTrue(PlayerWait.awaitCondition(() -> number(player, gfx) == FRAMES - 1, TIMEOUT_MS), () -> "it shows " + number(player, gfx));
+            assertTrue(PlayerWait.awaitCondition(() -> number(player, gfx) == FRAMES - 5, TIMEOUT_MS), () -> "it goes on back, at " + player.time());
+        } finally {
+            player.release();
+        }
+    }
+
+    @Test
+    @DisplayName("The thread that decodes backwards does nothing before it is told where from")
+    void waitsForItsFirstPlace() throws Exception {
+        final TxMediaPlayer player = new TxMediaPlayer(resolve(animation.toUri()), 0, new HeadlessGFXEngine(false));
+        final Class<?> type = Class.forName(TxMediaPlayer.class.getName() + "$Rewind");
+        final Constructor<?> create = type.getDeclaredConstructor(TxMediaPlayer.class, Demuxer.class);
+        create.setAccessible(true);
+        // WITHOUT A SOURCE ANY READ FAILS
+        final Object rewind = create.newInstance(player, null);
+        try {
+            final Thread thread = (Thread) field(rewind, "thread");
+            thread.start();
+            assertTrue(PlayerWait.awaitCondition(() -> thread.getState() == Thread.State.WAITING || !thread.isAlive(), TIMEOUT_MS));
+            assertNull(field(rewind, "failure"));
+        } finally {
+            final Method close = type.getDeclaredMethod("close");
+            close.setAccessible(true);
+            close.invoke(rewind);
+            player.release();
+        }
+    }
+
+    private static Object field(final Object owner, final String name) throws Exception {
+        final Field field = owner.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(owner);
     }
 
     @Test

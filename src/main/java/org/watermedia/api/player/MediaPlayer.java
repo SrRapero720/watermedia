@@ -664,8 +664,13 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
         final Host host = this.host;
         if (host != null) {
             if (!Float.isFinite(speed) || speed == 0f || !this.armed) return false;
-            // THE PLAYER ADOPTS THE RATE WHEN IT READS THE CLOCK AGAIN
-            return speed == host.rate || this.canSpeed() && host.asks(() -> host.clock.speed(speed));
+            // ASKED FRESH: THE LAST ANSWER MAY BE OLDER THAN AN ORDER BEFORE THIS ONE. A CLOCK THAT STANDS SAYS NOTHING, SO THE SPEED IT TOOK IS THE ONE IT RUNS AT NEXT
+            host.read();
+            if (speed == host.rate) return true;
+            if (!this.canSpeed() || !host.asks(() -> host.clock.speed(speed))) return false;
+            host.rate = speed;
+            host.read();
+            return true;
         }
         // NaN FAILS BOTH COMPARISONS, WHICH IS THE POINT: IT MUST NEVER REACH THE CLOCKS
         if (!(Math.abs(speed) <= 4.0f) || speed == 0f || !this.armed) return false;
@@ -986,7 +991,7 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
             case PLAYING -> {
                 if (dormant) {
                     // START ONCE PER DORMANCY: FF PIPELINES PUBLISH STATUS ASYNC, SO RE-CALLING start() EVERY TICK WOULD
-                    // RESTART THE LIFECYCLE FOREVER. NON-REPEAT MEDIA WITH LESS THAN THE TOLERANCE LEFT IS SKIPPED: THE
+                    // RESTART THE LIFECYCLE FOREVER. NON-REPEAT MEDIA WITH LESS THAN THE TOLERANCE LEFT, OR THAN HALF OF A SHORTER ONE, IS SKIPPED: THE
                     // SESSION ENDS BEFORE IT FINISHES LOADING
                     final boolean go;
                     final boolean backwards = authority.speed() < 0f;
@@ -995,10 +1000,10 @@ public abstract sealed class MediaPlayer permits ServerMediaPlayer, FFMediaPlaye
                     if (current == Status.ENDED) {
                         final long end = this.duration() > 0 ? this.duration() : authority.duration();
                         final long at = authorityTime(heard, 0L);
-                        go = end > 0 && (backwards ? at : end - at) > Math.min(this.toleranceMs, end - this.toleranceMs);
+                        go = end > 0 && (backwards ? at : end - at) > Math.min(this.toleranceMs, end / 2L);
                     } else {
                         go = authority.repeat() || authority.duration() <= 0
-                                || (backwards ? authorityTime(heard, 0L) : authority.duration() - authorityTime(heard, 0L)) > this.toleranceMs;
+                                || (backwards ? authorityTime(heard, 0L) : authority.duration() - authorityTime(heard, 0L)) > Math.min(this.toleranceMs, authority.duration() / 2L);
                     }
                     if (!this.startIssued && go) {
                         this.startIssued = true; // BEFORE THE START, WHICH MAY WAKE THE PLAYER RIGHT AWAY

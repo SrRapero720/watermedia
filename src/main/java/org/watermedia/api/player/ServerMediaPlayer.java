@@ -30,12 +30,10 @@ public final class ServerMediaPlayer extends MediaPlayer {
     private static final long DURATION_DIVERGENCE_MS = 500;
 
     // TIME TRACKING: MUTATORS ARE synchronized (CALLER THREAD vs SHARED TICKER), READS STAY VOLATILE
-    // LOCK-FREE. time() MAY PAIR accumulatedMs/segmentStartNanos ACROSS A CONCURRENT REBASE: THE GLITCH
-    // IS SUB-TICK (<50ms), TRANSIENT AND ACCEPTED.
+    // LOCK-FREE. THE SEGMENT IS PUBLISHED WHOLE: A NEW BASE WITH THE OLD START WOULD COUNT ALL IT RAN TWICE
     private volatile long duration;
     private volatile boolean live;
-    private volatile long accumulatedMs;      // TIME ACCUMULATED BEFORE THE CURRENT PLAY SEGMENT
-    private volatile long segmentStartNanos;  // System.nanoTime() WHEN THE CURRENT SEGMENT BEGAN
+    private volatile Segment segment = new Segment(0L, 0L);
     private volatile Status status = Status.WAITING;
     private volatile boolean released;
     // MUTATION COUNTER (AtomicInteger: ++ ON volatile ISN'T ATOMIC AND repeat() BUMPS UNLOCKED), SEEDED FROM
@@ -68,15 +66,14 @@ public final class ServerMediaPlayer extends MediaPlayer {
         this.duration = durationMs;
         // THE TIMELINE JUST BECAME KNOWN: A RUNNING SESSION STARTS COUNTING FROM THIS INSTANT,
         // SINCE THE CLOCK WAS HELD WHILE IT HAD NOTHING TO MEASURE AGAINST (SEE computeTime)
-        if (this.status == Status.PLAYING && !this.live) this.segmentStartNanos = System.nanoTime();
+        if (this.status == Status.PLAYING && !this.live) this.segment = new Segment(this.segment.baseMs(), System.nanoTime());
         this.revision.incrementAndGet();
     }
 
     /** Sets the playback position in milliseconds (clamped to 0), say one restored from the host's storage after the start that would reset it; a playing clock keeps advancing from it. */
     public synchronized void syncTime(final long timeMs) {
         if (this.released) return;
-        this.accumulatedMs = Math.max(0, timeMs);
-        if (this.status == Status.PLAYING) this.segmentStartNanos = System.nanoTime();
+        this.segment = new Segment(Math.max(0L, timeMs), System.nanoTime());
         this.revision.incrementAndGet();
     }
 
@@ -86,8 +83,7 @@ public final class ServerMediaPlayer extends MediaPlayer {
         if (this.duration <= 0 && this.status == Status.PLAYING) {
             // SAME TIMELINE-BECAME-KNOWN REBASE AS syncDuration: A HELD CLOCK STARTS COUNTING NOW, AND A CLOCK THAT
             // RAN LIVE KEEPS WHAT IT COUNTED BEFORE IT HOLDS AGAIN
-            if (!live) this.accumulatedMs = this.computeTime(this.speed());
-            this.segmentStartNanos = System.nanoTime();
+            this.segment = new Segment(live ? this.segment.baseMs() : this.computeTime(this.speed()), System.nanoTime());
         }
         // NOTHING LIVE PLAYS BACKWARDS
         if (live && this.speed() < 0f) {
@@ -116,11 +112,11 @@ public final class ServerMediaPlayer extends MediaPlayer {
             final Status prev = this.status;
             if (paused) {
                 if (this.status != Status.PLAYING) return false;
-                this.accumulatedMs = this.time();
+                this.segment = new Segment(this.time(), 0L);
                 this.status = Status.PAUSED;
             } else {
                 if (this.status != Status.PAUSED) return false;
-                this.segmentStartNanos = System.nanoTime();
+                this.segment = new Segment(this.segment.baseMs(), System.nanoTime());
                 this.status = Status.PLAYING;
                 // THE CLOCK DEREGISTERS ON ENDED/STOP; RESUMING AFTER A SEEK MUST TICK AGAIN
                 // OR IT NEVER WRAPS NOR ENDS FOR THE REST OF ITS LIFE
@@ -138,7 +134,7 @@ public final class ServerMediaPlayer extends MediaPlayer {
         synchronized (this) {
             if (this.status == Status.WAITING || this.status == Status.STOPPED) return false;
             final Status prev = this.status;
-            this.accumulatedMs = 0;
+            this.segment = new Segment(0L, 0L);
             this.status = Status.STOPPED;
             this.revision.incrementAndGet();
             this.ticking(false);
@@ -180,7 +176,7 @@ public final class ServerMediaPlayer extends MediaPlayer {
     @Override
     public long time() {
         // A NON-PLAYING CLOCK REPORTS ITS ACCUMULATED POSITION (0 UNTIL FIRST USE)
-        if (this.status != Status.PLAYING) return this.accumulatedMs;
+        if (this.status != Status.PLAYING) return this.segment.baseMs();
         return this.position(this.speed());
     }
 
@@ -264,7 +260,7 @@ public final class ServerMediaPlayer extends MediaPlayer {
             if (this.released) return;
             final Status prev = this.status;
             // THE POSITION FREEZES WHERE THE RELEASE CAUGHT IT, SO A HOST CAN STILL PERSIST IT FROM THE LAST SNAPSHOT
-            if (this.status == Status.PLAYING) this.accumulatedMs = this.time();
+            if (this.status == Status.PLAYING) this.segment = new Segment(this.time(), 0L);
             this.released = true;
             this.status = Status.STOPPED;
             this.revision.incrementAndGet();
@@ -303,8 +299,7 @@ public final class ServerMediaPlayer extends MediaPlayer {
             this.exception = null;
             this.warnings.clear();
             final Status prev = this.status;
-            this.accumulatedMs = fromEnd ? this.duration : Math.max(0L, seekMs);
-            this.segmentStartNanos = System.nanoTime();
+            this.segment = new Segment(fromEnd ? this.duration : Math.max(0L, seekMs), System.nanoTime());
             this.status = paused ? Status.PAUSED : Status.PLAYING;
             this.revision.incrementAndGet();
             this.ticking(true);
@@ -320,8 +315,7 @@ public final class ServerMediaPlayer extends MediaPlayer {
     // RESCALES TIME THAT ALREADY PASSED. CALL IT UNDER THE LOCK
     private void rebase(final float old) {
         if (this.status != Status.PLAYING) return;
-        this.accumulatedMs = this.position(old);
-        this.segmentStartNanos = System.nanoTime();
+        this.segment = new Segment(this.position(old), System.nanoTime());
     }
 
     // WHERE THE RUNNING SEGMENT IS INSIDE THE MEDIA, SO IT NEVER OVERRUNS BETWEEN 50ms TICKS; A LIVE TIMELINE IS OPEN-ENDED AND RUNS FREE
@@ -338,11 +332,12 @@ public final class ServerMediaPlayer extends MediaPlayer {
         // NO TIMELINE, NO PROGRESSION: WITHOUT A DURATION (AND NOT LIVE) THE CLOCK CANNOT WRAP OR
         // END, SO RUNNING IT ACCUMULATES HOURS OF NONSENSE ON SESSIONS PLAYING UNWATCHED AND THE
         // EVENTUAL DURATION LATCH WOULD SNAP EVERY FOLLOWER TO A MEANINGLESS POSITION.
-        if (this.duration <= 0 && !this.live) return this.accumulatedMs;
-        final long elapsedNanos = System.nanoTime() - this.segmentStartNanos;
+        final Segment segment = this.segment;
+        if (this.duration <= 0 && !this.live) return segment.baseMs();
+        final long elapsedNanos = System.nanoTime() - segment.sinceNanos();
         final long run = (long) (TimeUnit.NANOSECONDS.toMillis(elapsedNanos) * rate);
         // SATURATE: A POSITION SEEKED NEAR Long.MAX_VALUE MUST NOT WRAP NEGATIVE AND BREAK THE SNAPSHOT
-        return run > Long.MAX_VALUE - this.accumulatedMs ? Long.MAX_VALUE : this.accumulatedMs + run;
+        return run > Long.MAX_VALUE - segment.baseMs() ? Long.MAX_VALUE : segment.baseMs() + run;
     }
 
     // 50ms CLOCK MAINTENANCE: LOOP WRAP AND THE ENDED TRANSITION, QUEUED UNDER THE MONITOR AND HEARD OUTSIDE IT
@@ -358,7 +353,7 @@ public final class ServerMediaPlayer extends MediaPlayer {
             if (backwards ? now > 0L || now == 0L && this.repeat() : now < d) return;
 
             if (!this.repeat()) {
-                this.accumulatedMs = backwards ? 0L : d;
+                this.segment = new Segment(backwards ? 0L : d, 0L);
                 this.status = Status.ENDED;
                 this.revision.incrementAndGet();
                 this.ticking(false);
@@ -366,12 +361,15 @@ public final class ServerMediaPlayer extends MediaPlayer {
             } else {
                 // CARRY THE OVERSHOOT ACROSS THE LOOP BOUNDARY: DISCARDING IT WOULD SLIP THE AUTHORITATIVE
                 // CLOCK BY UP TO ONE TICK (50ms) PER LOOP, DESYNCING EVERY CLIENT THAT TRUSTS IT
-                this.accumulatedMs = Math.floorMod(now, d);
-                this.segmentStartNanos = System.nanoTime();
+                this.segment = new Segment(Math.floorMod(now, d), System.nanoTime());
                 // THE WRAP REBASES THE TIMELINE: BUMP SO THE HOST RESENDS WHERE CLIENTS DRIFT MOST
                 this.revision.incrementAndGet();
             }
         }
         this.deliverStatus();
     }
+
+    // NESTED TYPES
+    // WHERE THE CURRENT PLAY SEGMENT STARTED AND WHEN, THE POSITION ITSELF WHILE NOTHING PLAYS
+    private record Segment(long baseMs, long sinceNanos) {}
 }

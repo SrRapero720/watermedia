@@ -38,7 +38,10 @@ import java.nio.file.attribute.FileTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -208,6 +211,42 @@ public class TextureCacheTest {
                 }
             }
             assertEquals(0L, TextureCacheTest.this.parts(), "no unfinished file stays");
+        }
+
+        @Test
+        @DisplayName("An interrupt before or during a read loses no frame and stays pending")
+        void interrupted() throws Exception {
+            try (final LocalHttp server = serve(new byte[][] { apng(SIDE, SIDE, FRAMES, FRAMES, 0) }, "max-age=3600");
+                 final TextureCache.Textures textures = makeAndOpen(server.uri("/a.png"), engine(true, true))) {
+                Thread.currentThread().interrupt();
+                final Frame first = textures.frame();
+                assertTrue(Thread.interrupted(), "it is still pending");
+                assertFrame(ramp(SIDE, SIDE, 0, FRAMES, 0), first, 4);
+
+                final Thread reader = Thread.currentThread();
+                final AtomicBoolean done = new AtomicBoolean();
+                final Thread other = new Thread(() -> {
+                    while (!done.get()) {
+                        reader.interrupt();
+                        LockSupport.parkNanos(20_000L);
+                    }
+                });
+                other.start();
+                try {
+                    Frame frame = first;
+                    for (int pass = 0; pass < 100; pass++) {
+                        textures.seek(0L);
+                        for (int f = 0; f < FRAMES; f++) {
+                            frame = textures.frame(frame);
+                            assertEquals(f * (f + 9L) * 5L, frame.timeMs());
+                        }
+                    }
+                } finally {
+                    done.set(true);
+                    while (other.isAlive()) try { other.join(); } catch (final InterruptedException e) { /* THE LAST ONES IT SENT */ }
+                    Thread.interrupted();
+                }
+            }
         }
 
         @Test
@@ -416,6 +455,32 @@ public class TextureCacheTest {
                 assertNotNull(textures, "closing after the end drops nothing");
                 textures.close();
                 assertNull(make(uri, 0, 0, gfx), "what is kept is not made twice");
+            }
+        }
+
+        @Test
+        @DisplayName("The files held by the work that waits stay under 64 MiB, and what nobody wants leaves the queue")
+        void waiting(@TempDir final Path folder) throws Exception {
+            assumeTrue(Ispc.available(), "ISPC has no natives here");
+            final GLEngine gfx = engine(true, true);
+            final ThreadPoolExecutor encoder = (ThreadPoolExecutor) field(null, TextureCache.class, "ENCODER");
+            final CountDownLatch busy = new CountDownLatch(1);
+            encoder.execute(() -> { try { busy.await(); } catch (final InterruptedException e) { Thread.currentThread().interrupt(); } });
+            try {
+                final ByteBuffer body = ByteBuffer.allocate(40 << 20);
+                final MediaInfo info = LeftOut.info(SIDE, SIDE, FRAMES);
+                final URI first = Files.write(folder.resolve("first.png"), body.array()).toUri(), second = Files.write(folder.resolve("second.png"), body.array()).toUri();
+                final Closeable making = TextureCache.make(first, null, ACCEPT, 0, 0, gfx, body, info);
+                assertNotNull(making);
+                assertNull(TextureCache.make(second, null, ACCEPT, 0, 0, gfx, body, info), "80 MiB would wait");
+                assertEquals(1, encoder.getQueue().size());
+                making.close();
+                assertEquals(0, encoder.getQueue().size(), "its file is free at once");
+                final Closeable other = TextureCache.make(second, null, ACCEPT, 0, 0, gfx, body, info);
+                assertNotNull(other, "and there is room");
+                other.close();
+            } finally {
+                busy.countDown();
             }
         }
 

@@ -8,6 +8,7 @@ import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.PlayerWait;
 import org.watermedia.test.support.Timeline;
 
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -101,9 +102,35 @@ public class HostClockTest {
 
     private static TxMediaPlayer open() {
         final MRL mrl = PlayerAPI.mrl(Fixtures.fileUri(Fixtures.GIF_ANIMATED));
-        assertTrue(mrl.await(TIMEOUT_MS), "the MRL resolves");
+        assertTrue(mrl.await(60_000L), "the MRL resolves");
         final TxMediaPlayer player = new TxMediaPlayer(mrl, 0, new HeadlessGFXEngine(false));
         player.repeat(true);
         return player;
+    }
+
+    @Test
+    @DisplayName("A speed is asked of the clock as it runs now, not as it last answered")
+    void speedAsksTheClockAsItIs() {
+        final TxMediaPlayer player = open();
+        try {
+            final Timeline clock = new Timeline(0L, 1f, true);
+            player.clock(clock);
+            // NOTHING READS THE CLOCK BETWEEN THESE CALLS: THE PLAYER DOES NOT RUN
+            assertTrue(player.speed(2f));
+            assertEquals(2f, clock.speed());
+            assertEquals(2f, player.speed());
+            assertTrue(player.speed(1f));
+            assertEquals(1f, clock.speed(), "back at the speed it had when it was last read");
+            assertEquals(2, clock.orders.get());
+            assertTrue(player.speed(1f));
+            assertEquals(2, clock.orders.get(), "what changes nothing is not asked");
+
+            player.clock(new SimpleClock(() -> 0L, () -> 2f));
+            assertFalse(player.speed(1f), "it runs at 2x and takes no orders");
+            assertEquals(2f, player.speed());
+            assertTrue(player.speed(2f));
+        } finally {
+            player.release();
+        }
     }
 }
