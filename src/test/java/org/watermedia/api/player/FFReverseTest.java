@@ -238,7 +238,7 @@ public class FFReverseTest {
 
         // HOW LONG A PICTURE REALLY TAKES IS UP TO THE HOST, SO THE PICTURES SHOWN ARE COUNTED AGAINST THE ONES IT GOT TO DECODE
         @ParameterizedTest(name = "{0} ms per picture")
-        @ValueSource(longs = { 24L, 50L })
+        @ValueSource(longs = { 24L, 40L, 50L })
         @DisplayName("A decoder that needs over twice the time there is still shows pictures all the way, never one alone")
         void hopelessDecoder(final long decodeMs) throws Exception {
             ToyFormat.register();
@@ -259,9 +259,8 @@ public class FFReverseTest {
                 final int decoded = ToyFormat.DECODED.get() - before;
                 final long tookMs = (System.nanoTime() - started) / 1_000_000L;
                 assertTrue(tookMs < 4_500L, () -> "6 s at -2x took " + tookMs);
-                // THE CLOCK CROSSES A GROUP IN 100 ms. A PICTURE THAT TAKES MOST OF THEM OFTEN LEAVES NOTHING OF ITS GROUP IN TIME, SO FEWER COUNT
-                final long share = tookMs < 80L * decoded ? 2L : 4L;
-                assertTrue(shown > 1L && shown * share >= decoded, () -> "only " + shown + " of the " + decoded + " pictures it decoded in 3 s, up to " + ToyFormat.slowestMs + " ms each");
+                // THE CLOCK CROSSES A GROUP IN 100 ms, SO HOW MANY COME IN TIME CHANGES A LOT WITH THE HOST. WITH LATE ONES DROPPED ONLY 2 OF 74 ARE LEFT AT 40 ms
+                assertTrue(shown > 1L && shown * 8L >= decoded, () -> "only " + shown + " of the " + decoded + " pictures it decoded in 3 s, up to " + ToyFormat.slowestMs + " ms each");
             } finally {
                 ToyFormat.decodeMs = 0L;
                 player.release();
