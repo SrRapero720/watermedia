@@ -8,6 +8,7 @@ import org.watermedia.api.codecs.Encoding;
 import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.MediaMetadata;
 import org.watermedia.api.codecs.Muldex;
+import org.watermedia.api.codecs.common.Registry;
 import org.watermedia.api.codecs.ffmpeg.FFCodecs;
 import org.watermedia.api.codecs.ffmpeg.FFProbe;
 import org.watermedia.api.codecs.ffmpeg.FFTrack;
@@ -279,16 +280,16 @@ public final class MediaDownloader {
     /** Returns whether the file gets an audio track. */
     public boolean audioOn() { return this.sound() != null; }
 
-    /** Returns whether the container takes the codec; null asks for the source's track copied as it comes, which Matroska always takes. */
+    /** Returns whether the video can be encoded in the codec for the container; null asks for the source's track copied as it comes, which Matroska always takes. */
     public boolean videoAllowed(final String codec) {
-        if (codec != null) return this.container.codecs().contains(codec);
+        if (codec != null) return encodes(this.container, codec);
         final MediaInfo.Track picture = this.picture();
         return picture == null || copies(this.container, picture);
     }
 
-    /** Returns whether the container takes the codec; null asks for the source's track copied as it comes, which Matroska always takes. */
+    /** Returns whether the sound can be encoded in the codec for the container; null asks for the source's track copied as it comes, which Matroska always takes. */
     public boolean audioAllowed(final String codec) {
-        if (codec != null) return this.container.codecs().contains(codec);
+        if (codec != null) return encodes(this.container, codec);
         final MediaInfo.Track sound = this.sound();
         return sound == null || copies(this.container, sound);
     }
@@ -333,10 +334,11 @@ public final class MediaDownloader {
         return ((this.videoOn() ? this.videoBitrate() : 0) + (this.audioOn() ? this.audioBitrate() : 0)) * this.durationMs() / 8_000L;
     }
 
-    /** Returns whether the download can start: the probes landed, the media has an end and the file gets a track. */
+    /** Returns whether the download can start: the probes landed, the media has an end and the file gets a track, each one copied or encoded. */
     public boolean ready() {
         return !this.working && !this.done && this.source != null && !this.probing() && this.failure() == null
-                && this.durationMs() > 0 && (this.videoOn() || this.audioOn());
+                && this.durationMs() > 0 && (this.videoOn() || this.audioOn())
+                && (!this.videoOn() || this.videoAllowed(this.video)) && (!this.audioOn() || this.audioAllowed(this.audio));
     }
 
     // INTERNAL API
@@ -396,9 +398,9 @@ public final class MediaDownloader {
                     this.container = picture == null && this.info() != null ? soundOnly : natural;
                 }
                 case COMPATIBILITY -> {
-                    // H.264 AND AAC IN MP4: A TRACK ALREADY IN THEM IS COPIED, ANY OTHER IS ENCODED AGAIN
+                    // H.264 UP TO 60 FPS AND AAC IN MP4: A TRACK ALREADY IN THEM IS COPIED, ANY OTHER IS ENCODED AGAIN
                     this.container = Muldex.MP4;
-                    this.video = picture != null && picture.codec().equals(Codec.H264) ? null : Codec.H264;
+                    this.video = picture != null && picture.codec().equals(Codec.H264) && picture.fps() <= 60.5f ? null : Codec.H264;
                     this.audio = sound != null && sound.codec().equals(Codec.AAC) ? null : Codec.AAC;
                     this.fps = picture != null && picture.fps() > 60.5f ? 60 : 0;
                 }
@@ -412,16 +414,16 @@ public final class MediaDownloader {
 
         if (pictures(this.container) && !this.videoAllowed(this.video)) {
             String pick = null;
-            if (!this.videoAllowed(null)) for (final String codec: VIDEO_FALLBACK) if (pick == null && this.container.codecs().contains(codec)) pick = codec;
+            if (!this.videoAllowed(null)) for (final String codec: VIDEO_FALLBACK) if (pick == null && this.videoAllowed(codec)) pick = codec;
             this.video = pick;
         }
         if (!this.audioAllowed(this.audio)) {
             String pick = null;
-            if (!this.audioAllowed(null)) for (final String codec: AUDIO_CODECS) if (pick == null && this.container.codecs().contains(codec)) pick = codec;
+            if (!this.audioAllowed(null)) for (final String codec: AUDIO_CODECS) if (pick == null && this.audioAllowed(codec)) pick = codec;
             this.audio = pick;
         }
-        // A LIMIT AT OR ABOVE THE SOURCE'S RATE LIMITS NOTHING
-        if (this.fps > 0 && picture != null && picture.fps() > 0 && this.fps >= Math.round(picture.fps())) this.fps = 0;
+        // A LIMIT AT OR ABOVE THE SOURCE'S RATE LIMITS NOTHING, AND A COPY KEEPS EVERY PICTURE
+        if (this.video == null || picture != null && picture.fps() > 0 && this.fps >= Math.round(picture.fps())) this.fps = 0;
 
         // THE PICKED RESOLUTION AND THE AUDIO TRACK ARE PROBED ONCE EACH, AND A PROBE THAT LANDS RUNS THE RULES AGAIN ON THE RENDER THREAD
         final MRL.Source source = this.source;
@@ -523,6 +525,9 @@ public final class MediaDownloader {
     public static String codecName(final MediaInfo.Track track) {
         return track instanceof final FFTrack own ? FFTool.string(avcodec.avcodec_get_name(own.parameters().codec_id()), "unknown") : track.codec();
     }
+
+    // WHETHER A CONTAINER CARRIES A CODEC THIS INSTALL ENCODES. IT IS ASKED FOR EVERY CELL OF EVERY FRAME, SO NO LIST IS BUILT
+    private static boolean encodes(final Muldex container, final String codec) { return container.codecs().contains(codec) && Registry.encodes(container, codec); }
 
     // WHETHER A CONTAINER TAKES THE TRACK OF A SOURCE AS IT COMES. MATROSKA TAKES ANY, AND THE REST NO VORBIS AND ONLY 16-BIT PCM
     static boolean copies(final Muldex container, final MediaInfo.Track track) {

@@ -176,18 +176,16 @@ final class Thumbnails {
     static Image generate(final URI origin, final MRL.Source source, final Instant expires) throws IOException {
         final URI media = media(source);
         final String stamp = stamp(media);
-        final FFAbort abort = new FFAbort();
-        final ScheduledFuture<?> limit = TIMER.schedule(abort::abort, LIMIT_MS, TimeUnit.MILLISECONDS);
+        final Limit limit = new Limit();
+        final ScheduledFuture<?> timer = TIMER.schedule(limit, LIMIT_MS, TimeUnit.MILLISECONDS);
         try {
-            // OUTSIDE FFMPEG THE ABORT INTERRUPTS THIS THREAD
-            abort.waiter(Thread.currentThread());
             final Head head = head(media, source);
             final boolean own = Registry.registered() && registered(head.bytes());
             final ByteBuffer whole = own ? ByteBuffer.wrap(NetworkCache.read(media, source.headers(), NetRequest.ACCEPT_MEDIA,
                     DataTool.megabytes(Math.max(1L, WaterMediaConfig.codecs.maxRegisteredSourceSize)), head.storable() && WaterMediaConfig.player.tx.cache).bytes()) : null;
-            abort.waiter(null);
+            limit.free();
 
-            try (final Demuxer demuxer = own ? CodecsAPI.demuxer(whole) : new FFDemuxer(FFSource.open(media, source.headers(), abort))) {
+            try (final Demuxer demuxer = own ? CodecsAPI.demuxer(whole) : new FFDemuxer(FFSource.open(media, source.headers(), limit.abort))) {
                 final MediaInfo info = demuxer.info();
                 MediaInfo.Track cover = null;
                 for (final MediaInfo.Track track: info.tracks()) if (cover == null && track.cover()) cover = track;
@@ -196,7 +194,7 @@ final class Thumbnails {
                 if (track == null) throw new NoPicture("The media has no picture: " + origin);
 
                 final boolean live = demuxer instanceof final FFDemuxer ffmpeg && ffmpeg.live();
-                final Frame picture = picture(demuxer, track, live ? 0L : info.durationMs() / 10L, track.cover() ? 0 : info.metadata().rotation(), abort);
+                final Frame picture = picture(demuxer, track, live ? 0L : info.durationMs() / 10L, live, track.cover() ? 0 : info.metadata().rotation(), limit);
                 final ByteArrayOutputStream png = new ByteArrayOutputStream();
                 try (final PngMuxer muxer = new PngMuxer(png, null)) {
                     muxer.video(picture.width(), picture.height(), 1f);
@@ -207,26 +205,26 @@ final class Thumbnails {
             }
         } catch (final IOException | RuntimeException failure) {
             // THE DEMUXER ABORTS TOO WHEN IT CLOSES, SO ONLY THE TIMER TELLS
-            if (limit.isDone()) throw new IOException(DataTool.errCode(WaterMedia.ERR_THUMBNAIL_LIMIT) + "Failed to take the thumbnail within " + LIMIT_MS + " ms: " + media, failure);
+            if (limit.passed) throw new IOException(DataTool.errCode(WaterMedia.ERR_THUMBNAIL_LIMIT) + "Failed to take the thumbnail within " + LIMIT_MS + " ms: " + media, failure);
             throw failure;
         } finally {
-            abort.waiter(null);
-            if (!limit.cancel(false)) Thread.interrupted(); // THE POOL THREAD GOES ON WITHOUT THE INTERRUPT OF THIS ABORT
+            timer.cancel(false);
+            limit.free();
         }
     }
 
     // THE FIRST PICTURE FROM timeMs ON, UPRIGHT AND SCALED. A KEYFRAME ALONE IS ENOUGH FOR ALMOST EVERY CODEC AND SAVES READING ITS GROUP, AND
-    // ONE THAT GIVES NOTHING THAT WAY IS DECODED IN ORDER
-    private static Frame picture(final Demuxer demuxer, final MediaInfo.Track track, final long timeMs, final int rotation, final FFAbort abort) throws IOException {
+    // ONE THAT GIVES NOTHING THAT WAY IS DECODED IN ORDER. A SOURCE THAT CANNOT GO BACK TO IT IS DECODED IN ORDER FROM THE START
+    private static Frame picture(final Demuxer demuxer, final MediaInfo.Track track, final long timeMs, final boolean live, final int rotation, final Limit limit) throws IOException {
         demuxer.select(track);
         // ONE THREAD OF THE CPU, SO A THUMBNAIL NEVER COMPETES WITH WHAT PLAYS
         try (final Decoder decoder = demuxer instanceof final FFDemuxer ffmpeg && !track.cover() && FFCodecs.decodes(track.codec())
                 ? ffmpeg.decoder(track, new FFDecoder.Target(true, false, 1, null)) : demuxer.decoder(track)) {
             for (final boolean alone: new boolean[] { true, false }) {
-                if (timeMs > 0L || !alone) demuxer.seek(timeMs);
+                if (alone && live || !demuxer.seek(timeMs) && alone) continue;
                 boolean started = false;
                 for (Packet packet; (packet = demuxer.packet()) != null;) {
-                    if (abort.aborted()) {
+                    if (limit.passed) {
                         packet.close();
                         throw new IOException(DataTool.errCode(WaterMedia.ERR_THUMBNAIL_ABORTED) + "Failed to decode the thumbnail, it was aborted");
                     }
@@ -313,6 +311,28 @@ final class Thumbnails {
     }
 
     // NESTED TYPES
+    // ENDS THE WORK OF ITS THREAD: IT IS INTERRUPTED WHILE IT WAITS OUTSIDE THE DEMUXER, AND FFMPEG IS CUT WHERE IT IS LOADED
+    private static final class Limit implements Runnable {
+        private final FFAbort abort = CodecsAPI.ffmpegLoaded() ? new FFAbort() : null;
+        private Thread waiter = Thread.currentThread(); // GUARDED BY this
+        private volatile boolean passed;
+
+        @Override
+        public void run() {
+            synchronized (this) {
+                this.passed = true;
+                if (this.waiter != null) this.waiter.interrupt();
+            }
+            if (this.abort != null) this.abort.abort();
+        }
+
+        // NO INTERRUPT COMES FROM HERE ON, AND THE POOL THREAD GOES ON WITHOUT THE ONE THAT CAME. ON THE THREAD THAT WAITS
+        private synchronized void free() {
+            if (this.waiter != null && this.passed) Thread.interrupted();
+            this.waiter = null;
+        }
+    }
+
     record Address(String hash, int index) {}
 
     private record Head(boolean storable, byte[] bytes) {}

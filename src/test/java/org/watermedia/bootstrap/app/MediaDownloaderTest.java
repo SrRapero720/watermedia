@@ -24,6 +24,7 @@ import org.watermedia.api.util.SampleType;
 import org.watermedia.api.util.Track;
 import org.watermedia.natives.ffmpeg.global.avcodec;
 import org.watermedia.natives.ffmpeg.global.avutil;
+import org.watermedia.test.support.Fixtures;
 import org.watermedia.test.support.MediaBootstrap;
 import org.watermedia.test.support.MediaProbe;
 import org.watermedia.test.support.PlayerWait;
@@ -307,6 +308,60 @@ public class MediaDownloaderTest {
             compatible.preset(MediaDownloader.Preset.COMPATIBILITY);
             assertNull(compatible.video, "H.264 is already what every device plays");
             assertNull(compatible.audio, "so is AAC");
+        }
+
+        @Test
+        @DisplayName("The compatibility preset encodes an H.264 above 60 fps, whose copy would keep its rate, and a copied video has no limit")
+        void fastVideo(@TempDir final Path folder) throws IOException {
+            final Path fast = folder.resolve("fast.mp4");
+            try (final Muxer muxer = CodecsAPI.muxer(Muldex.MP4, fast)) {
+                muxer.video(WIDTH, HEIGHT, 120f, Codec.H264);
+                for (int f = 0; f < 120; f++) {
+                    final ByteBuffer pixels = ByteBuffer.allocateDirect(WIDTH * HEIGHT * 4);
+                    while (pixels.hasRemaining()) pixels.put((byte) (pixels.position() + f * 4));
+                    muxer.frame(Frame.of(pixels.flip(), WIDTH, HEIGHT, PixelFormat.BGRA));
+                }
+            }
+            final Loop loop = new Loop();
+            final MediaDownloader downloader = this.opened(loop, folder, fast, null);
+            downloader.preset(MediaDownloader.Preset.COMPATIBILITY);
+            assertEquals(60, downloader.fps);
+            assertEquals(Codec.H264, downloader.video, "the limit only takes effect when it encodes");
+            downloader.start();
+            assertTrue(loop.await(() -> !downloader.working), "the download must end");
+            assertNull(downloader.error);
+            assertEquals(60, MediaProbe.read(downloader.file).track(avutil.AVMEDIA_TYPE_VIDEO).packets(), 1, "pictures in one second");
+
+            downloader.back();
+            downloader.video = null;
+            downloader.changed();
+            assertEquals(0, downloader.fps, "a copy keeps every picture, so the dialog shows no limit");
+        }
+
+        @Test
+        @DisplayName("A codec nobody here encodes is neither offered nor chosen, but a track in it is still copied")
+        void withoutEncoder(@TempDir final Path folder) throws IOException {
+            final Path old = Fixtures.transportSegments(folder, WIDTH, HEIGHT, 25, SECONDS, 1, 8).get(0); // MPEG-2
+            final MediaDownloader downloader = this.opened(new Loop(), folder, old, null);
+            assertEquals(Muldex.MKV, downloader.container, "only Matroska takes it");
+            assertNull(downloader.video, "copied");
+            assertTrue(downloader.videoAllowed(null));
+            assertTrue(downloader.ready());
+
+            downloader.container = new Muldex("MKV", "MPEG2VIDEO", Codec.H264, Codec.VORBIS, Codec.OPUS);
+            assertFalse(downloader.videoAllowed("MPEG2VIDEO"), "the format carries it, nothing encodes it");
+            assertTrue(downloader.videoAllowed(Codec.H264));
+            assertFalse(downloader.audioAllowed(Codec.VORBIS));
+            assertTrue(downloader.audioAllowed(Codec.OPUS));
+
+            downloader.container = new Muldex("MP4", "MPEG1VIDEO", Codec.H264);
+            downloader.video = "MPEG1VIDEO";
+            downloader.changed();
+            assertEquals(Codec.H264, downloader.video, "the first one with an encoder");
+            downloader.container = new Muldex("MP4", "MPEG1VIDEO", "MP2");
+            downloader.changed();
+            assertNull(downloader.video);
+            assertFalse(downloader.ready(), "it is neither copied nor encoded");
         }
 
         @Test

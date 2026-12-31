@@ -1,5 +1,6 @@
 package org.watermedia.api.player;
 
+import me.srrapero720.waterconfig.WaterConfig;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.core.LogEvent;
 import org.junit.jupiter.api.AfterEach;
@@ -7,12 +8,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.watermedia.WaterMedia;
 import org.watermedia.WaterMediaConfig;
 import org.watermedia.api.codecs.Codec;
 import org.watermedia.api.codecs.CodecsAPI;
+import org.watermedia.api.codecs.Decoder;
 import org.watermedia.api.codecs.Demuxer;
 import org.watermedia.api.codecs.Frame;
+import org.watermedia.api.codecs.IFrame;
 import org.watermedia.api.codecs.MediaInfo;
 import org.watermedia.api.codecs.Muldex;
 import org.watermedia.api.codecs.Muxer;
@@ -33,6 +37,7 @@ import org.watermedia.test.support.Origin;
 import org.watermedia.test.support.PlayerWait;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -40,6 +45,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
@@ -279,8 +285,11 @@ public class ThumbnailsTest {
             final URI thumbnail = loaded(bare.toUri()).source(0).thumbnail();
             try (final LogCapture log = new LogCapture(WaterMedia.ID)) {
                 assertSame(MRL.Status.ERROR, settled(PlayerAPI.mrl(thumbnail)).status());
-                final List<LogEvent> lines = log.events().stream().filter(event -> event.getMessage().getFormattedMessage().contains(bare.getFileName().toString())
+                // THE STATUS IS PUBLISHED BEFORE ITS LINE
+                final Supplier<List<LogEvent>> said = () -> log.events().stream().filter(event -> event.getMessage().getFormattedMessage().contains(bare.getFileName().toString())
                         && event.getMessage().getFormattedMessage().startsWith("No thumbnail")).toList();
+                assertTrue(PlayerWait.awaitCondition(() -> !said.get().isEmpty(), TIMEOUT_MS));
+                final List<LogEvent> lines = said.get();
                 assertEquals(1, lines.size(), "one line says it");
                 assertSame(Level.DEBUG, lines.get(0).getLevel());
                 assertNull(lines.get(0).getThrown());
@@ -291,14 +300,118 @@ public class ThumbnailsTest {
         @Test
         @DisplayName("A registered format is read by its own demuxer")
         void registered() throws Exception {
-            CodecsAPI.register(new Muldex("THUMBNAILS_TEST", "PNG"), MediaType.VIDEO, "WMTHUMB1".getBytes(StandardCharsets.US_ASCII), WrappedPng.class, null);
-            final byte[] png = Fixtures.readAll(Fixtures.PNG_STATIC);
-            final byte[] media = ByteBuffer.allocate(8 + png.length).put("WMTHUMB1".getBytes(StandardCharsets.US_ASCII)).put(png).array();
-            final MRL mrl = local(media, ".wmthumb");
+            final MRL mrl = local(wrapped(), ".wmthumb");
             assertSame(MediaType.VIDEO, mrl.source(0).type());
             final Frame frame = picture(mrl.source(0).thumbnail());
             assertEquals("64x40", frame.width() + "x" + frame.height());
         }
+
+        @Test
+        @DisplayName("One that cannot seek, with a single keyframe whose decoder wants the packet behind it, still gives its picture")
+        void withoutSeek() throws Exception {
+            CodecsAPI.register("THUMBNAILS_LATE", MediaType.VIDEO, LateDecoder.class, null);
+            CodecsAPI.register(new Muldex("THUMBNAILS_FORWARD", "THUMBNAILS_LATE"), MediaType.VIDEO, "WMTHUMB2".getBytes(StandardCharsets.US_ASCII), ForwardOnly.class, null);
+            final MRL mrl = local(Arrays.copyOf("WMTHUMB2".getBytes(StandardCharsets.US_ASCII), 64), ".wmthumb");
+            final Frame frame = picture(mrl.source(0).thumbnail());
+            assertEquals("8x8", frame.width() + "x" + frame.height());
+            assertEquals(1, gray(frame), "the picture of the keyframe, not a later one");
+        }
+
+        @Test
+        @DisplayName("Without FFmpeg a registered format gives its picture, and one whose server never ends costs the time limit")
+        void withoutFFmpeg(@TempDir final Path directory) throws Exception { MediaBootstrap.runProbe(ThumbnailsTest.class, directory, "no-ffmpeg", false); }
+    }
+
+    // A PICTURE OF 64x40 IN A FORMAT NOBODY KNEW, WHICH IT REGISTERS
+    private static byte[] wrapped() throws IOException {
+        CodecsAPI.register(new Muldex("THUMBNAILS_TEST", "PNG"), MediaType.VIDEO, "WMTHUMB1".getBytes(StandardCharsets.US_ASCII), WrappedPng.class, null);
+        // THE FIXTURES ARE UNDER THE PROJECT, WHICH IS NOT WHERE A CHILD JVM RUNS
+        try (final InputStream png = ThumbnailsTest.class.getResourceAsStream("/png/static.png")) {
+            final byte[] bytes = png.readAllBytes();
+            return ByteBuffer.allocate(8 + bytes.length).put("WMTHUMB1".getBytes(StandardCharsets.US_ASCII)).put(bytes).array();
+        }
+    }
+
+    // CHILD-JVM PROBE: THE THUMBNAILS OF REGISTERED FORMATS WHERE FFMPEG IS NOT LOADED
+    public static void main(final String[] arguments) throws Exception {
+        final Path root = Path.of("").toAbsolutePath();
+        WaterConfig.setPath(root.resolve("config"));
+        WaterMediaConfig.codecs.ffmpeg.disable = true;
+        WaterMediaConfig.network.server = WaterMediaConfig.Network.Server.OFF;
+        WaterMedia.start("THUMBNAILS", root.resolve("temp"), root, true);
+        if (CodecsAPI.ffmpegLoaded()) throw new AssertionError("FFmpeg is still there");
+        final byte[] media = wrapped();
+        final Frame frame = picture(local(media, ".wmthumb").source(0).thumbnail());
+        if (frame.width() != 64 || frame.height() != 40) throw new AssertionError("Another picture: " + frame);
+
+        try (final LocalHttp server = LocalHttp.start("/", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "video/webm");
+            exchange.sendResponseHeaders(200, 0);
+            try {
+                exchange.getResponseBody().write(media);
+                // THE HEAD THAT NAMES THE FORMAT COMES AT ONCE FOR THE MRL, AND THE REST TRICKLES
+                for (int i = 0; i < 1_000; i++) {
+                    exchange.getResponseBody().write(new byte[i == 0 ? 8_192 : 1]);
+                    exchange.getResponseBody().flush();
+                    Thread.sleep(500L);
+                }
+            } catch (final InterruptedException | IOException gone) {
+                exchange.close();
+            }
+        }, Executors.newCachedThreadPool(task -> { final Thread thread = new Thread(task); thread.setDaemon(true); return thread; }))) {
+            final MRL thumbnail = PlayerAPI.mrl(loaded(server.uri("/slow.wmthumb")).source(0).thumbnail());
+            final long start = System.nanoTime();
+            if (!thumbnail.await(Thumbnails.LIMIT_MS + 5_000L)) throw new AssertionError("It never ends");
+            if (System.nanoTime() - start < TimeUnit.MILLISECONDS.toNanos(Thumbnails.LIMIT_MS - 1_000L)) throw new AssertionError("It failed before its limit", thumbnail.exception());
+            if (!String.valueOf(thumbnail.exception()).contains("(wm_err:1291)")) throw new AssertionError("Another failure", thumbnail.exception());
+        }
+        // THE THREAD OF THE LIMIT GOES ON CLEAN
+        if (picture(local(media, ".wmthumb").source(0).thumbnail()).width() != 64) throw new AssertionError("The next one fails");
+        System.out.println("PROBE_OK " + arguments[0]);
+        System.exit(0);
+    }
+
+    /** Five pictures of 8x8 as bright as their number from 1, only the first a keyframe, which never go back. */
+    public static final class ForwardOnly extends Demuxer {
+        private final MediaInfo info = new MediaInfo(new Muldex("THUMBNAILS_FORWARD"), 0L, List.of(MediaInfo.Track.video(0, "THUMBNAILS_LATE", 8, 8, 25f)), null);
+        private int next;
+
+        public ForwardOnly(final ByteBuffer source) {}
+
+        @Override
+        public MediaInfo info() { return this.info; }
+        @Override
+        protected Packet read() { return this.next == 5 ? null : new Packet(this.info.video(), ByteBuffer.allocate(1).put(0, (byte) ++this.next), (this.next - 1) * 40L, 40L, this.next == 1); }
+        @Override
+        protected boolean move(final long timeMs) { return false; }
+    }
+
+    /** Gives each picture once the packet behind it came, as a codec that orders them does. */
+    public static final class LateDecoder extends Decoder {
+        private final ArrayDeque<Integer> held = new ArrayDeque<>();
+
+        public LateDecoder(final MediaInfo.Track track) { super(track); }
+
+        @Override
+        public void packet(final Packet packet) {
+            if (packet == null) return;
+            this.held.add((int) packet.data().get(0));
+            packet.close();
+        }
+
+        @Override
+        public IFrame frame() {
+            if (this.held.size() < 2) return null;
+            final ByteBuffer pixels = ByteBuffer.allocateDirect(8 * 8 * 4);
+            final int gray = this.held.remove();
+            while (pixels.hasRemaining()) pixels.putInt(gray * 0x01_01_01_00 | 0xFF);
+            return Frame.of(pixels.flip(), 8, 8, PixelFormat.BGRA);
+        }
+
+        @Override
+        public void flush() { this.held.clear(); }
+        @Override
+        public void close() { this.held.clear(); }
     }
 
     /** A PNG behind a signature of its own. */

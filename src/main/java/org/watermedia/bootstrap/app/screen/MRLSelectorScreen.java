@@ -286,9 +286,14 @@ public final class MRLSelectorScreen extends BaseScreen {
         if (this.ctx.media.selectedGroup == null) return;
         for (final MediaCatalog.TestURI uri: this.ctx.media.selectedGroup.uris()) {
             final MRL mrl = this.ctx.media.groupMRLs.get(uri.name());
-            if (mrl != null && !Previews.loaded(mrl) && this.groupSubscriptions.add(uri.name()))
-                mrl.subscribe(done -> this.ctx.requestRender());
+            if (mrl != null) this.watch(this.groupSubscriptions, uri.name(), mrl);
         }
+    }
+
+    // DRAWS THE SCREEN ONCE AN MRL SETTLES, WHICH ALSO FORGETS IT: ONE THAT LOADS AGAIN IS WATCHED AGAIN
+    private void watch(final Set<String> watched, final String key, final MRL mrl) {
+        if (mrl.status() != MRL.Status.FETCHING || !watched.add(key)) return;
+        mrl.subscribe(done -> this.ctx.execute(() -> watched.remove(key)));
     }
 
     // CREATES AND SUBSCRIBES A MISSING MRL; CALL IT FROM onUpdate OR INPUT, NEVER FROM onDraw
@@ -298,7 +303,7 @@ public final class MRLSelectorScreen extends BaseScreen {
         if (mrl != null) return mrl;
         mrl = PlayerAPI.mrl(uri.uri());
         this.ctx.media.groupMRLs.put(uri.name(), mrl);
-        if (!Previews.loaded(mrl) && this.groupSubscriptions.add(uri.name())) mrl.subscribe(done -> this.ctx.requestRender());
+        this.watch(this.groupSubscriptions, uri.name(), mrl);
         this.ctx.requestRender();
         return mrl;
     }
@@ -361,8 +366,7 @@ public final class MRLSelectorScreen extends BaseScreen {
                 final MRL.Status thumbStatus = thumbnailMrl.status();
                 if (thumbStatus == MRL.Status.FETCHING) {
                     pendingThumbnail = true;
-                    if (!Previews.loaded(thumbnailMrl) && this.thumbSubscribed.add(thumbnailUri.toString()))
-                        thumbnailMrl.subscribe(done -> this.ctx.requestRender());
+                    this.watch(this.thumbSubscribed, thumbnailUri.toString(), thumbnailMrl);
                     break;
                 }
                 if (thumbStatus != MRL.Status.LOADED) continue;
@@ -466,7 +470,7 @@ public final class MRLSelectorScreen extends BaseScreen {
         if (thumbnail != null) Previews.release(this.ctx, List.of(thumbnail));
         this.thumbAttempted.remove(name);
         this.groupSubscriptions.remove(name);
-        if (!Previews.loaded(mrl) && this.groupSubscriptions.add(name)) mrl.subscribe(done -> this.ctx.requestRender());
+        this.watch(this.groupSubscriptions, name, mrl);
         this.ctx.media.selectedMRLName = name;
         this.ctx.media.selectedMRL = mrl;
         this.ctx.requestRender();
