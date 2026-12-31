@@ -1265,7 +1265,9 @@ format, a `Codec` the coding.
   loop. The seek pending so far is its first generation, so a restart or a quality switch never reads from the beginning first.
 - `Pipeline` (package-private, one per run, knows no clock): opens the inputs over the codecs API (§6) and decodes them. `FFMediaPlayer`
   drives it and implements its `Host` as `Callbacks`. An input is an `FFDemuxer`, or a registered format whole in memory
-  (`codecs.maxRegisteredSourceSize`), found by its first `HEAD_BYTES` (64 KiB, one ranged request) and only while a mod registered one.
+  (`codecs.maxRegisteredSourceSize`), found by its signature and only while a mod registered one it can open (`Registry.signature()`).
+  - ⚠ That is one more request per HTTP input before FFmpeg opens it. It reads no more than the longest signature, because an endless source may send
+    little else, and waits in `NetworkCache.head(...)`, which the interrupt of `abort()` cuts: a socket read on the reader itself ignores it.
   - Threads: a reader per input (the main one and a separate audio `Track`) and a decoder per track, alive until `stop()`.
     ⚠ Each input has its own reader so a slow or blocked one never starves the other (waterframes#313).
   - Picks at the open: audio is the picked origin, else (`AUTO`) the separate track whose `lang` best matches the language, else track 0
@@ -1295,9 +1297,10 @@ format, a `Codec` the coding.
   - ⚠ From the beginning (a run opened at 0, a seek to 0, a repeat) the start is the earlier one and nothing is
     dropped, so a stream that starts late joins when it starts. So is it when they start over `JOIN_MS=500` apart.
   - A follower `guide` past the seek target, within `GUIDE_RANGE_MS=10 s` of it, raises the floor to where the
-    session is, so the seek lands on the session.
+    session is, so the seek lands on the session. ⚠ A decoder slower than the session never gets there: it stays BUFFERING.
 - Playing: `drainAudio` (`sfx.upload`, clock = audible position `pts + duration - sfx.pendingMs()`), one video frame
-  per iteration (a frame later than `skipThresholdMs` raises the floor to the clock). Video drives the clock only
+  per iteration (a frame later than `skipThresholdMs` raises the floor to the clock,
+  but one that lasts until after the clock with none due behind it shows however late it came, and never moves the clock). Video drives the clock only
   without audio. A picture shows up to `EARLY_MS=40` early. Sound the engine cannot play at this speed (`silent`) is not
   decoded (`decoder.mute(ms)`) and never reaches it.
 - Backwards: a codec only goes forward, so a reader takes the span of packets before the last one (`PacketQueue.Span`, at least
@@ -1309,6 +1312,7 @@ format, a `Codec` the coding.
     native memory), never kept as decoder frames: its pool would run out. A group over `SPAN_BYTES=64 MiB` only plays its start (kept on purpose).
   - ⚠ The clock reaches the decoder on every pass (`decoder.floor`): a part aimed at where the clock was arrives late whole. After a late one
     `aim(...)` starts where the clock will be, and two in a row keep one picture of every two (up to `MAX_STEP=8`).
+    A part the clock passed whole while it decodes is left there.
   - Sound: parts of 2 s decoded from `SOUND_MARGIN_MS=250` before, reversed by sample frame. ⚠ Parts join on the exact sample of a block, and spans
     start on whole seconds, or raw sound clicks. The engine plays at the absolute speed.
   - ⚠ A track with nothing near is told by how far its reader got (`videoReadMs`, `audioReadMs`), reset by the seek itself: waiting for a sound
@@ -1395,6 +1399,8 @@ format, a `Codec` the coding.
   a disabled cache. A bounded fetch fails (the caller then streams directly) without `Content-Length`, over
   `maxBytes`, on ICY streams or on a body shorter than its length. The first two and ICY are remembered (`refused`, the
   last 256) and answer null without another request until the limit grows.
+- `head(uri, headers, bytes)`: the start of an HTTP body on a worker, never stored, empty on an error status. An interrupt ends the wait at once and the
+  worker lets the connection go by itself, at the latest on its read timeout.
 - What WaterMedia makes itself (thumbnails, `TextureCache`) lives in the same store under a `water://` key: `make(key,
   bytes, expiresAt)` / `made(key)`, or `part()` → `make(key, part, expiresAt)` / `madeFile(key)` for a large body, and
   `drop(key)`. ⚠ A `part` that `make` refuses is the caller's to delete.
@@ -2145,11 +2151,13 @@ format, a `Codec` the coding.
     without OpenAL).
   - HTTP origins: `LocalHttp` (loopback `HttpServer`, `respond`, `respondRange`, `freePort`), `IdleOrigin`
     (keep-alive HTTP/1.1 that resets or goes silent on an idle connection, counts `requests`, `cuts` and
-    `connections`), `RtspOrigin` (RTSP camera that closes a silent session), `Origin` (one body under every path: ranges, an endless feed, `hold`/`release` to park requests).
+    `connections`), `RtspOrigin` (RTSP camera that closes a silent session), `Origin` (one body under every path: ranges, an endless feed, `hold(answered)`/`release` to park requests).
   - Pixels and bytes: `YuvFrames`, `ImageBytes` (PNG/RIFF builders, bit writer), `PamImage`, `PixelDiff`,
     `DdsFixture`, `BcBlocks` (decodes BCn), `Vp8BoolEncoder`, `RecordingBackend` (GPU-less `RenderBackend` that records calls).
   - Codecs: `PictureReader` (walks an image through its `Demuxer`), `CodecRoute`/`CodecRoutes` + `Recorded` (compare a
-    demuxer and its decoder with `recorded/*.txt`), `ToyFormat` (formats a mod would register, counting what stays open).
+    demuxer and its decoder with `recorded/*.txt`), `ToyFormat` (formats a mod would register, counting what stays open and what decodes),
+    `RegisteredFormats` (none or only the toy ones while it is open). ⚠ A registered format stays for the whole JVM and makes every HTTP input ask
+    once more, so a test that counts requests or holds an origin says which case it is.
     `Timeline` is a host clock for the players.
 - Fixtures (`src/test/resources`): `gif/`, `jpeg/` (`1.jpg` to `4.jpg` and `6.jpg` progressive, `7.jpg` baseline 4:2:0,
   `raw/*.pam` references), `png/` (+`raw/`), `webp/{lossless,lossy,animated}`, `netpbm/`, `svg/` (+`png/` renders),
